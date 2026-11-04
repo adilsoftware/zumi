@@ -1,0 +1,1652 @@
+// 🎨 RENDERIZAÇÃO (um frame)
+
+import { MAP, MOUNTAIN_COLOR, NIGHT_DURATION, SAND_COLOR, SAND_WIDTH } from './constants.js';
+import { desenharBau, desenharCabana, desenharCama, desenharMarcadorBase, desenharSacola } from '../ui/drawings.js';
+import { circularRiver, mountains, rivers } from '../world/map.js';
+import { SpatialGrid } from '../world/spatialGrid.js';
+import { drawAtmosphereEffects, drawWeather } from '../world/weather.js';
+import { arrows, bCtx, birds, breuCanvas, bushes, canvas, ctx, fireflies, fishes, flowers, groundDetails, isMobile, jaguars, lCtx, lightCanvas, particles, rabbitHoles, state, zombieSpits } from './state.js';
+import { luaMult } from '../entities/enemies.js';
+import { drawExplosoes } from '../entities/particles.js';
+import { ESTRUTURAS_BASE, camX, camY, drawPlayer, marcadoresBase, player } from '../entities/player.js';
+import { drawAlgae, drawRock } from '../entities/wildlife.js';
+import { drawAimJoystick, drawBloodMoonText, drawHints, drawHotbar, drawJoystick, drawLuaBanner, drawLuaIndicador, drawMinigamePesca, drawMobileHUD, drawTemperatureUI } from '../ui/hud.js';
+import { mouse } from '../ui/input.js';
+import { drawCraftingMenu, drawFullscreenInventory, drawSeletorCorMarker } from '../ui/menus.js';
+
+const stars = [];
+for(let i=0;i<400;i++){
+  stars.push({x: Math.random()*canvas.width, y: Math.random()*canvas.height, s: Math.random()*2, a: Math.random()*0.8});
+}
+const depthSortList = [];
+export function draw(){
+  ctx.save(); // Salva o estado da tela antes de tremer
+
+  // Se houver tremor ativo, desloca a renderização do Canvas de forma caótica
+  if (state.screenShake > 0) {
+      const dx = (Math.random() - 0.5) * state.screenShake;
+      const dy = (Math.random() - 0.5) * state.screenShake;
+      ctx.translate(dx, dy);
+  }
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#3f8f4d"; ctx.fillRect(-camX(),-camY(),MAP,MAP);
+  
+   groundDetails.forEach(g => {
+      // Culling: só renderiza o que de fato está aparecendo na tela para evitar qualquer lag
+      if (g.x > camX() - 40 && g.x < camX() + canvas.width + 40 &&
+          g.y > camY() - 40 && g.y < camY() + canvas.height + 40) {
+          
+          const rx = g.x - camX();
+          const ry = g.y - camY();
+
+          if (g.type === "pebble") {
+              ctx.fillStyle = "#3c3c3c";
+              ctx.globalAlpha = 0.22;
+              ctx.beginPath();
+              ctx.arc(rx, ry, g.size * 0.6, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.globalAlpha = 1.0;
+          } else {
+              // Brisa calculada diretamente nas pontas das folhas (Zero overhead de matriz)
+              const wind = Math.sin(Date.now() * 0.0025 + g.x * 0.008) * 0.25;
+              const cosW = Math.cos(wind);
+              const sinW = Math.sin(wind);
+              
+              ctx.strokeStyle = g.color;
+              ctx.lineWidth = 1.8;
+              ctx.lineCap = "round";
+              
+              ctx.beginPath();
+              // Folha central inclinada pelo vento
+              ctx.moveTo(rx, ry);
+              ctx.lineTo(rx - sinW * g.size, ry - cosW * g.size);
+              // Folha esquerda
+              ctx.moveTo(rx, ry);
+              ctx.lineTo(rx + (-0.55 * cosW + 0.75 * sinW) * g.size, ry + (-0.55 * sinW - 0.75 * cosW) * g.size);
+              // Folha direita
+              ctx.moveTo(rx, ry);
+              ctx.lineTo(rx + (0.55 * cosW + 0.75 * sinW) * g.size, ry + (0.55 * sinW - 0.75 * cosW) * g.size);
+              
+              ctx.stroke();
+          }
+      }
+  });
+flowers.forEach(f => {
+    const rx = f.x - camX();
+    const ry = f.y - camY();
+    if (rx > -50 && rx < canvas.width + 50 && ry > -50 && ry < canvas.height + 50) {
+        const petalaR = f.size * 0.85;
+        const distPetala = f.size * 1.05;
+        
+        ctx.fillStyle = f.color;
+        for (let p = 0; p < 4; p++) {
+            const ang = (Math.PI / 2) * p;
+            ctx.beginPath();
+            ctx.arc(rx + Math.cos(ang) * distPetala, ry + Math.sin(ang) * distPetala, petalaR, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        ctx.fillStyle = "#f1c40f";
+        ctx.beginPath();
+        ctx.arc(rx, ry, f.size * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+    }
+});
+  ctx.fillStyle = SAND_COLOR; 
+  ctx.fillRect(rivers[0].x-camX(), rivers[0].y-SAND_WIDTH-camY(), rivers[0].w, rivers[0].h + (SAND_WIDTH*2));
+  ctx.beginPath(); ctx.arc(circularRiver.x-camX(), circularRiver.y-camY(), circularRiver.r + SAND_WIDTH, 0, Math.PI*2); ctx.fill();
+
+  ctx.fillStyle=rivers[0].color;
+  ctx.fillRect(rivers[0].x-camX(), rivers[0].y-camY(), rivers[0].w, rivers[0].h);
+  ctx.beginPath(); ctx.arc(circularRiver.x-camX(), circularRiver.y-camY(), circularRiver.r, 0, Math.PI*2); ctx.fill();
+  // --- INÍCIO DO LOOP DE RECURSOS CORRIGIDO ---
+  state.resources.forEach(res => {
+    if(!res.alive) return;
+
+    // 🟢 CORREÇÃO: Se for fogueira, damos uma folga maior (250px) para as brasas e o fogo não sumirem!
+    let margem = (res.type === "campfire") ? 250 : 100;
+
+    if (res.x < camX() - margem || res.x > camX() + canvas.width + margem ||
+        res.y < camY() - margem || res.y > camY() + canvas.height + margem) return;
+
+    const rx = res.x - camX();
+    const ry = res.y - camY();
+
+    if(res.type === "stick"){
+      ctx.fillStyle = "#8b5a2b";
+      ctx.fillRect(
+        res.x - 12 - camX(),
+        res.y - 3 - camY(),
+        24,
+        6
+      );
+    }
+    // 🌴 DESENHO DA PALMEIRA TROPICAL (Tronco em gomos e sem sombra no chão)
+    if(res.type === "palm") {
+      const camXVal = camX();
+      const camYVal = camY();
+
+      // 1. Tronco com textura de gomos/anéis de coqueiro (Sem sombra)
+      const baseTrunkX = res.x - camXVal;
+      const baseTrunkY = res.y + 35 - camYVal;
+      const topTrunkX = res.x - camXVal;
+      const topTrunkY = res.y - 15 - camYVal;
+
+      ctx.fillStyle = "#5d4037";
+      ctx.beginPath();
+      ctx.ellipse(baseTrunkX, baseTrunkY, 10, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#795548";
+      ctx.beginPath();
+      ctx.moveTo(topTrunkX - 6, topTrunkY);
+      ctx.lineTo(topTrunkX + 6, topTrunkY);
+      ctx.lineTo(baseTrunkX + 9, baseTrunkY);
+      ctx.lineTo(baseTrunkX - 9, baseTrunkY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "#4e342e";
+      ctx.lineWidth = 1.8;
+      for (let g = 1; g <= 4; g++) {
+          const gy = topTrunkY + (baseTrunkY - topTrunkY) * (g / 5);
+          const gw = 6 + g * 0.7;
+          ctx.beginPath();
+          ctx.moveTo(baseTrunkX - gw, gy);
+          ctx.lineTo(baseTrunkX + gw, gy);
+          ctx.stroke();
+      }
+
+      let leafX = topTrunkX;
+      let leafY = topTrunkY;
+
+      // 2. --- NOVA COPA DE FOLHAS PINADAS DETALHADAS ---
+      const numFronds = 5; // 5 galhos de palmeira
+      
+      for (let i = 0; i < numFronds; i++) {
+          ctx.save();
+          ctx.translate(leafX, leafY);
+          
+          // Ângulo de rotação dos galhos com um balanço sutil independente para cada um
+          let angle = (Math.PI * 2 / numFronds) * i + Math.sin(Date.now() / 600 + i) * 0.08;
+          ctx.rotate(angle);
+
+          // Desenha a espinha/talo central do galho de folha (Verde escuro)
+          ctx.strokeStyle = "#1b5e20";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(20, -5, 45, 0); // Curva suave do galho
+          ctx.stroke();
+
+          // Desenha os folíolos (as folhas finas de palmeira em forma de agulhas)
+          ctx.fillStyle = "#2ecc71"; // Verde claro brilhante
+          ctx.strokeStyle = "#2ecc71";
+          ctx.lineWidth = 2.5;
+
+          // Espalha as agulhas ao longo do galho de forma simétrica
+          for (let j = 6; j < 45; j += 4) {
+              // As folhas do meio são maiores e as das pontas são menores (onda senoidal)
+              let leafLength = 6 + Math.sin((j / 45) * Math.PI) * 11; 
+              
+              // Folha apontando para cima (Lado esquerdo do talo)
+              ctx.beginPath();
+              ctx.moveTo(j, -1);
+              ctx.lineTo(j - 2, -leafLength); // Leve inclinação para trás
+              ctx.stroke();
+
+              // Folha apontando para baixo (Lado direito do talo)
+              ctx.beginPath();
+              ctx.moveTo(j, 1);
+              ctx.lineTo(j - 2, leafLength);
+              ctx.stroke();
+          }
+          ctx.restore();
+      }
+
+      // 3. --- NOVO: CACHO DE COCOS NO MIOLO CENTRAL ---
+      ctx.fillStyle = "#a1887f"; // Marrom claro
+      ctx.strokeStyle = "#5d4037"; // Borda escura
+      ctx.lineWidth = 1.5;
+      
+      // Desenha 3 coquinhos em posições levemente deslocadas para dar volume 3D
+      const cocos = [{x: -5, y: -2}, {x: 4, y: -4}, {x: 0, y: 5}];
+      cocos.forEach(c => {
+          ctx.beginPath();
+          ctx.arc(leafX + c.x, leafY + c.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+      });
+
+      // Desenha a barra de vida se sofrer dano (Mantido)
+      const hpPct = res.hp / res.maxHp;
+      if(hpPct < 1) {
+        const barW = 35;
+        ctx.fillStyle = "rgba(0,0,0,0.5)";
+        ctx.fillRect(res.x - barW/2 - camXVal, res.y - 80 - camYVal, barW, 5);
+        ctx.fillStyle = "#6d4c41"; 
+        ctx.fillRect(res.x - barW/2 - camXVal, res.y - 80 - camYVal, barW * hpPct, 5);
+      }
+    }
+
+    // --- DESENHO: FOGUEIRA MELHORADA NO CHÃO ---
+    else if(res.type === "campfire"){
+        let estaNaMontanha = mountains.some(m => Math.hypot(res.x - m.x, res.y - m.y) <= m.r);
+        
+        if (!estaNaMontanha) {
+            ctx.save();
+            ctx.translate(rx, ry); 
+            ctx.fillStyle = "#5d4037"; 
+            for(let i = 0; i < 8; i++) {
+                ctx.save();
+                ctx.rotate((i * 45) * Math.PI / 180); 
+                ctx.fillRect(-22.5, -4.5, 45, 9); 
+                ctx.fillStyle = "#4e342e";
+                ctx.fillRect(-22.5, 0, 45, 3);
+                ctx.restore();
+            }
+            ctx.restore();
+
+            const pulo = Math.random() * 7;
+            ctx.fillStyle = "#e67e22";
+            ctx.beginPath(); ctx.arc(rx, ry - 8, 15 + pulo, 0, Math.PI * 2); ctx.fill();
+
+            ctx.fillStyle = "#f1c40f";
+            ctx.beginPath(); ctx.arc(rx, ry - 8, 8 + pulo * 0.5, 0, Math.PI * 2); ctx.fill();
+
+            if(!state.isDay) {
+                ctx.fillStyle = "#ffcc00";
+                for(let j = 0; j < 3; j++) {
+                    let tempoBrasa = Date.now() * 0.003 + j;
+                    let bx = rx + Math.sin(tempoBrasa) * 20;
+                    let by = (ry - 15) - (Date.now() * 0.08 + j * 30) % 80;
+                    ctx.globalAlpha = 0.8;
+                    ctx.fillRect(bx, by, 2.5, 2.5);
+                    ctx.globalAlpha = 1.0;
+                }
+            }
+        }
+        // Barra de vida da fogueira ao ser atacada
+            if (res.hp < (res.maxHp || 300)) {
+                const barW = 34, barH = 5;
+                ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+                ctx.fillRect(rx - barW/2, ry - 32, barW, barH);
+                ctx.fillStyle = "#2ecc71";
+                ctx.fillRect(rx - barW/2, ry - 32, (res.hp / (res.maxHp || 300)) * barW, barH);
+            }
+    } 
+// --- DESENHO: CERCA DE PROTEÇÃO (.io Style, Sem Sombra, com Pregos e Profundidade) ---
+    else if (res.type === "wall_wood") {
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.rotate(res.angle || 0);
+
+        // 3 Postes verticais de sustentação com pontas
+        [-16, 0, 16].forEach(posX => {
+            ctx.fillStyle = "#5d4037"; 
+            ctx.beginPath();
+            ctx.moveTo(posX - 4, -18);
+            ctx.lineTo(posX, -26); 
+            ctx.lineTo(posX + 4, -18);
+            ctx.lineTo(posX + 4, 10);
+            ctx.lineTo(posX - 4, 10);
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.fillStyle = "#6d4c41";
+            ctx.fillRect(posX - 2, -18, 4, 28);
+        });
+
+        // 2 Travessas horizontais grossas cruzando os postes
+        [-6, 4].forEach(posY => {
+            ctx.fillStyle = "#8d6e63"; 
+            ctx.fillRect(-22, posY - 4, 44, 8);
+            ctx.strokeStyle = "#4e342e"; 
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(-22, posY - 4, 44, 8);
+            
+            ctx.fillStyle = "#bdc3c7";
+            [-16, 0, 16].forEach(px => {
+                ctx.beginPath();
+                ctx.arc(px, posY, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        });
+
+        if (res.hp < res.maxHp) {
+            ctx.rotate(-(res.angle || 0));
+            const barW = 34, barH = 5;
+            ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+            ctx.fillRect(-barW / 2, -35, barW, barH);
+            ctx.fillStyle = "#2ecc71";
+            ctx.fillRect(-barW / 2, -35, (res.hp / res.maxHp) * barW, barH);
+        }
+        ctx.restore();
+    }
+
+    // 🏕️ DESENHO DO TRIO DE BASE
+    if (res.type === "base_marker" || res.type === "cabin" || res.type === "bed") {
+        ctx.save();
+        ctx.translate(rx, ry);
+        if (res.type === "base_marker") desenharMarcadorBase(ctx, res.color);
+        else if (res.type === "cabin") desenharCabana(ctx);
+        else desenharCama(ctx);
+
+        if (res.type !== "base_marker" && res.hp < res.maxHp) {
+            const barW = 44, barH = 5, barY = (res.type === "cabin") ? -78 : -40;
+            ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+            ctx.fillRect(-barW / 2, barY, barW, barH);
+            ctx.fillStyle = "#2ecc71";
+            ctx.fillRect(-barW / 2, barY, (res.hp / res.maxHp) * barW, barH);
+        }
+        ctx.restore();
+    }
+
+    // 📦 DESENHO DO BAÚ
+    if (res.type === "chest") {
+        ctx.save();
+        ctx.translate(rx, ry);
+        desenharBau(ctx);
+
+        if (res.hp < res.maxHp) {
+            const barW = 44, barH = 5, barY = -34;
+            ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+            ctx.fillRect(-barW / 2, barY, barW, barH);
+            ctx.fillStyle = "#2ecc71";
+            ctx.fillRect(-barW / 2, barY, (res.hp / res.maxHp) * barW, barH);
+        }
+
+        // Aviso "abrir" quando o jogador está perto o bastante
+        if (!state.inventoryOpen && !state.placingStructure && Math.hypot(player.x - res.x, player.y - res.y) < 80) {
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 12px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText(isMobile ? "TOQUE" : "CLIQUE", 0, -40);
+        }
+        ctx.restore();
+    }
+
+    // 🎒 DESENHO DA SACOLA DE ITENS CAÍDOS
+    if (res.type === "loot_bag") {
+        ctx.save();
+        ctx.translate(rx, ry);
+        desenharSacola(ctx);
+        if (!state.inventoryOpen && !state.placingStructure && Math.hypot(player.x - res.x, player.y - res.y) < 80) {
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 12px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText(isMobile ? "TOQUE" : "CLIQUE", 0, -24);
+        }
+        ctx.restore();
+    }
+
+    // 🌱 DESENHO DA PLANTAÇÃO (Enxada) - NOVO
+    if (res.type === "plantacao") {
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.fillStyle = "#5d4037";
+        ctx.beginPath();
+        ctx.ellipse(0, 4, 16, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (res.ready) {
+            const cores = { apple: "#ff4d4d", grape: "#7d3c98", pepper: "#ff0000" };
+            ctx.fillStyle = cores[res.fruitId] || "#ff4d4d";
+            ctx.beginPath();
+            ctx.arc(0, -6, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#2ecc71";
+            ctx.fillRect(-2, -16, 4, 8);
+        } else {
+            const progresso = Math.min(1, res.growTimer / res.growTime);
+            ctx.strokeStyle = "#2ecc71";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, 2);
+            ctx.lineTo(0, 2 - 14 * progresso);
+            ctx.stroke();
+
+            const barW2 = 26, barH2 = 4;
+            ctx.fillStyle = "rgba(0,0,0,0.6)";
+            ctx.fillRect(-barW2 / 2, 14, barW2, barH2);
+            ctx.fillStyle = "#8bc34a";
+            ctx.fillRect(-barW2 / 2, 14, barW2 * progresso, barH2);
+        }
+        ctx.restore();
+    }
+
+  }); // <--- Fecha o resources.forEach original aqui
+
+  // --- DESENHO DAS MONTANHAS (SEM O LOOP DUPLICADO DE 5.000 ITENS) ---
+  mountains.forEach(m => {
+      ctx.fillStyle = m.color; 
+      ctx.beginPath(); 
+      ctx.arc(m.x - camX(), m.y - camY(), m.r, 0, Math.PI * 2); 
+      ctx.fill();
+      
+      m.goldRocks.forEach(gr => drawRock(gr, camX(), camY()));
+      m.stoneRocks.forEach(sr => drawRock(sr, camX(), camY()));
+  });
+// Desenha barra de vida de pedras e ouro que estiverem danificados na tela:
+  const visiveisMinerios = SpatialGrid.getNearby(player.x, player.y);
+  visiveisMinerios.forEach(res => {
+      if (!res.alive || (res.type !== "stone" && res.type !== "gold")) return;
+      const hpPct = res.hp / res.maxHp;
+      if (hpPct >= 1) return;
+
+      const barW = 26;
+      const barH = 4;
+      const x = res.x - barW / 2 - camX();
+      const y = res.y - res.r - 12 - camY();
+
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(x, y, barW, barH);
+
+      ctx.fillStyle = res.type === "gold" ? "#FFD700" : "#bdc3c7";
+      ctx.fillRect(x, y, barW * hpPct, barH);
+  });
+  // 🟢 CAMADA CORRETA DAS FOGUEIRAS DA MONTANHA
+  state.resources.forEach(res => {
+      if(res.type === "campfire" && res.alive) {
+          // Usamos a mesma margem segura aqui
+          if (res.x < camX() - 250 || res.x > camX() + canvas.width + 250 ||
+              res.y < camY() - 250 || res.y > camY() + canvas.height + 250) return;
+
+          let estaNaMontanha = mountains.some(m => Math.hypot(res.x - m.x, res.y - m.y) <= m.r);
+          
+          if(estaNaMontanha) {
+              const rx = res.x - camX();
+              const ry = res.y - camY();
+              
+              ctx.save();
+              ctx.translate(rx, ry); 
+              ctx.fillStyle = "#5d4037"; 
+              for(let i = 0; i < 8; i++) {
+                  ctx.save();
+                  ctx.rotate((i * 45) * Math.PI / 180); 
+                  ctx.fillRect(-22.5, -4.5, 45, 9); 
+                  ctx.fillStyle = "#4e342e";
+                  ctx.fillRect(-22.5, 0, 45, 3);
+                  ctx.restore();
+              }
+              ctx.restore();
+
+              const pulo = Math.random() * 7;
+              ctx.fillStyle = "#e67e22";
+              ctx.beginPath(); ctx.arc(rx, ry - 8, 15 + pulo, 0, Math.PI * 2); ctx.fill();
+
+              ctx.fillStyle = "#f1c40f";
+              ctx.beginPath(); ctx.arc(rx, ry - 8, 8 + pulo * 0.5, 0, Math.PI * 2); ctx.fill();
+
+              if(!state.isDay) {
+                  ctx.fillStyle = "#ffcc00";
+                  for(let j = 0; j < 3; j++) {
+                      let tempoBrasa = Date.now() * 0.003 + j;
+                      let bx = rx + Math.sin(tempoBrasa) * 20;
+                      let by = (ry - 15) - (Date.now() * 0.08 + j * 30) % 80;
+                      ctx.globalAlpha = 0.8;
+                      ctx.fillRect(bx, by, 2.5, 2.5);
+                      ctx.globalAlpha = 1.0;
+                  }
+              }
+          }
+      }
+  });
+
+// 🟢 SELETOR TRANSPARENTE (FANTASMA DA FOGUEIRA OU CERCA NO CURSOR OU FRENTE DO JOGADOR)
+  if (state.placingStructure && !state.inventoryOpen && !state.craftingOpen) {
+      ctx.save();
+      let ghostX, ghostY;
+      if (isMobile) {
+          ghostX = (player.x + Math.cos(player.angle) * 55) - camX();
+          ghostY = (player.y + Math.sin(player.angle) * 55) - camY();
+      } else {
+          const rect = canvas.getBoundingClientRect();
+          const scaleX = canvas.width / rect.width;
+          const scaleY = canvas.height / rect.height;
+          ghostX = (mouse.x - rect.left) * scaleX;
+          ghostY = (mouse.y - rect.top) * scaleY;
+      }
+
+      ctx.globalAlpha = 0.45;
+
+      if (state.placingStructure === "campfire") {
+          ctx.save();
+          ctx.translate(ghostX, ghostY);
+          ctx.fillStyle = "#5d4037";
+          for(let i = 0; i < 8; i++) {
+              ctx.save();
+              ctx.rotate((i * 45) * Math.PI / 180);
+              ctx.fillRect(-22.5, -4.5, 45, 9);
+              ctx.restore();
+          }
+          ctx.fillStyle = "#e67e22";
+          ctx.beginPath();
+          ctx.arc(0, -8, 15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+      } else if (state.placingStructure === "wall_wood") {
+          ctx.save();
+          ctx.translate(ghostX, ghostY);
+          ctx.rotate(state.currentStructureAngle);
+          
+          [-16, 0, 16].forEach(posX => {
+              ctx.fillStyle = "#5d4037";
+              ctx.beginPath();
+              ctx.moveTo(posX - 4, -18);
+              ctx.lineTo(posX, -26);
+              ctx.lineTo(posX + 4, -18);
+              ctx.lineTo(posX + 4, 10);
+              ctx.lineTo(posX - 4, 10);
+              ctx.closePath();
+              ctx.fill();
+              ctx.fillStyle = "#6d4c41";
+              ctx.fillRect(posX - 2, -18, 4, 28);
+          });
+          [-6, 4].forEach(posY => {
+              ctx.fillStyle = "#8d6e63";
+              ctx.fillRect(-22, posY - 4, 44, 8);
+              ctx.strokeStyle = "#4e342e";
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(-22, posY - 4, 44, 8);
+              ctx.fillStyle = "#bdc3c7";
+              [-16, 0, 16].forEach(px => {
+                  ctx.beginPath(); ctx.arc(px, posY, 1.5, 0, Math.PI * 2); ctx.fill();
+              });
+          });
+          
+          ctx.restore();
+      }
+
+      if (ESTRUTURAS_BASE.includes(state.placingStructure)) {
+          ctx.save();
+          ctx.translate(ghostX, ghostY);
+          if (state.placingStructure === "base_marker") desenharMarcadorBase(ctx, "#bdc3c7");
+          else if (state.placingStructure === "cabin") desenharCabana(ctx);
+          else if (state.placingStructure === "chest") desenharBau(ctx);
+          else desenharCama(ctx);
+          ctx.restore();
+      }
+
+      ctx.restore();
+  }
+state.zombies.forEach(z => {
+  if(!z.active) return;
+
+  if (z.x > camX() - 100 && z.x < camX() + canvas.width + 100 &&
+      z.y > camY() - 100 && z.y < camY() + canvas.height + 100) {
+
+      ctx.save();
+      ctx.translate(z.x - camX(), z.y - camY());
+
+      // --- 1. DESENHO DA BARRA DE VIDA DO ZUMBI ---
+      if (z.hp < (z.maxHp || 150)) {
+          let maxHpVal = z.maxHp || 150;
+          let barW = z.r * 1.8;
+          let barH = 5;
+          let yBarra = -z.r - 12;
+          
+          ctx.fillStyle = "rgba(0,0,0,0.6)";
+          ctx.fillRect(-barW/2, yBarra, barW, barH);
+          
+          let preenchimento = (z.hp / maxHpVal) * barW;
+          ctx.fillStyle = "#2ecc71"; // Verde vida
+          ctx.fillRect(-barW/2, yBarra, preenchimento, barH);
+      }
+
+      ctx.rotate(z.angle || 0); 
+
+      // DEFINIÇÃO DE CORES
+      let bodyColor, armColor, handColor, eyeColor;
+      if (z.type === "blood") {
+          bodyColor = "#800000"; 
+          armColor = "#a12222";
+          handColor = "#5c1010";
+          eyeColor = "#f1c40f";  
+      } else {
+          bodyColor = state.isBloodMoon ? "#27ae60" : "#218c4d"; 
+          armColor = "#2ecc71";
+          handColor = "#1e824c";
+          eyeColor = "#ffffff";  
+      }
+
+      // Cores dos novos tipos de zumbi
+      if (z.type === "bomber") {
+          bodyColor = "#c0661a"; armColor = "#e67e22"; handColor = "#8a3b0b"; eyeColor = "#ffeb3b";
+          if (z.fuse !== undefined && z.fuse >= 0 && Math.floor(Date.now() / 90) % 2 === 0) {
+              bodyColor = "#ffffff"; armColor = "#ffe0b2"; // pisca quando o pavio está aceso
+          }
+      } else if (z.type === "brute") {
+          bodyColor = "#3f5b4a"; armColor = "#5f7f6b"; handColor = "#2b3f33"; eyeColor = "#ff5252";
+      } else if (z.type === "runner") {
+          bodyColor = "#8bab3a"; armColor = "#b5d44a"; handColor = "#6b8a24"; eyeColor = "#ffffff";
+      }
+
+      // Escolhe a cor da roupa com base na variante sorteada (se houver)
+      // Escolhe a cor da roupa com base na variante sorteada (se houver)
+      let clothesColor = null;
+      if (z.clothesVariant > 0) {
+          const coresRoupas = [
+              null, 
+              "#4b3b8c", // 1. Roxo clássico (Steve)
+              "#962d2d", // 2. Vermelho sobrevivente
+              "#2d2d2d", // 3. Preto sombrio
+              "#e67e22", // 4. Laranja prisioneiro
+              "#d35400", // 5. Marrom terra / explorador
+              "#1abc9c", // 6. Verde-água / Teal (Novo!)
+              "#eceff1"  // 7. Branco jaleco / cientista (Novo!)
+          ];
+          clothesColor = coresRoupas[z.clothesVariant];
+      }
+
+      // Animação fluida de soco
+      let swing = (z.attackProgress || 0) * 14; 
+
+      // 2. DESENHO DAS MÃOS GIGANTES
+      [1, -1].forEach(lado => {
+          ctx.save();
+          ctx.translate(z.r - 5 + swing, 13 * lado);
+          
+          ctx.fillStyle = armColor;
+          ctx.beginPath();
+          ctx.arc(0, 0, 9, 0, Math.PI * 2); 
+          ctx.fill();
+          
+          ctx.fillStyle = handColor;
+          ctx.beginPath();
+          ctx.arc(3, 0, 8, 0, Math.PI * 2); 
+          ctx.fill();
+          
+          ctx.restore();
+      });
+
+      // 3. CORPO CENTRAL
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = "#144d24";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, z.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // --- NOVO: GLÂNDULA ÁCIDA BRILHANTE NO PEITO DO SPITTER ---
+      if (z.type === "spitter") {
+          ctx.fillStyle = "rgba(46, 204, 113, 0.4)";
+          ctx.beginPath();
+          ctx.arc(0, 0, z.r * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+      }
+
+      // 3.5 DESENHO DAS ROUPAS DINÂMICAS (Apenas se z.clothesVariant > 0)
+      if (clothesColor) {
+          ctx.fillStyle = clothesColor;
+          ctx.beginPath();
+          ctx.arc(-z.r * 0.3, 0, z.r * 0.85, -Math.PI/2, Math.PI/2, true);
+          ctx.fill();
+      }
+
+      // --- DETALHES VISUAIS DOS NOVOS ZUMBIS ---
+      if (z.type === "bomber") {
+          // Colete de dinamites + brilho pulsante
+          ctx.save();
+          ctx.shadowColor = "#ff9800";
+          ctx.shadowBlur = 10 + 6 * Math.sin(Date.now() / 120);
+          [-1, 0, 1].forEach(i => {
+              ctx.fillStyle = "#c0392b";
+              ctx.fillRect(-6, i * 9 - 4, 12, 8);
+              ctx.fillStyle = "#f1c40f";
+              ctx.fillRect(-6, i * 9 - 1, 12, 2);
+          });
+          ctx.restore();
+          // Pavio no topo da cabeça
+          ctx.strokeStyle = "#8d6e63";
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(-z.r * 0.2, 0); ctx.lineTo(-z.r * 0.2, -z.r - 6); ctx.stroke();
+          ctx.fillStyle = (Math.floor(Date.now() / 100) % 2 === 0) ? "#ffeb3b" : "#ff5722";
+          ctx.beginPath(); ctx.arc(-z.r * 0.2, -z.r - 7, 3 + (z.fuse >= 0 ? 2 : 0), 0, Math.PI * 2); ctx.fill();
+      } else if (z.type === "brute") {
+          // Ombreiras com espinhos e placa no peito
+          [1, -1].forEach(lado => {
+              ctx.fillStyle = "#78909c";
+              ctx.beginPath(); ctx.arc(2, lado * z.r * 0.85, 12, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = "#cfd8dc";
+              for (let k = -1; k <= 1; k++) {
+                  ctx.beginPath();
+                  ctx.moveTo(2 + k * 6, lado * (z.r * 0.85 + 8));
+                  ctx.lineTo(2 + k * 6 - 3, lado * (z.r * 0.85 + 2));
+                  ctx.lineTo(2 + k * 6 + 3, lado * (z.r * 0.85 + 2));
+                  ctx.fill();
+              }
+          });
+          ctx.strokeStyle = "#90a4ae";
+          ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.arc(0, 0, z.r * 0.6, -1.0, 1.0); ctx.stroke();
+      } else if (z.type === "runner") {
+          // Rastro de velocidade
+          ctx.strokeStyle = "rgba(220,255,120,0.45)";
+          ctx.lineWidth = 2;
+          [-8, 0, 8].forEach(oy => {
+              ctx.beginPath(); ctx.moveTo(-z.r - 4, oy); ctx.lineTo(-z.r - 16, oy); ctx.stroke();
+          });
+      }
+
+      // --- NOVO: CICATRIZ DE TECIDO PODRE EXPOSTO NO CRÂNIO ---
+      ctx.strokeStyle = "rgba(10, 30, 15, 0.4)";
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-z.r * 0.35, -z.r * 0.3);
+      ctx.lineTo(-z.r * 0.1, -z.r * 0.5);
+      ctx.stroke();
+
+      // 4. ROSTO E PUPILAS VERMELHAS (Sem boca)
+      ctx.fillStyle = eyeColor;
+      ctx.beginPath();
+      ctx.arc(z.r * 0.4, -6, 3, 0, Math.PI * 2); 
+      ctx.arc(z.r * 0.4, 6, 3, 0, Math.PI * 2);  
+      ctx.fill();
+
+      ctx.fillStyle = "#ff0000";
+      ctx.beginPath();
+      ctx.arc(z.r * 0.4 + 1, -6, 1.2, 0, Math.PI * 2);
+      ctx.arc(z.r * 0.4 + 1, 6, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+  }
+});
+// --- DESENHO DOS GUSPES DO ZUMBI ---
+zombieSpits.forEach(s => {
+    ctx.save();
+    const corProjetil = s.isFire ? "#ff5722" : "#2ecc71";
+    ctx.fillStyle = corProjetil;
+    ctx.shadowBlur = s.isFire ? 14 : 8;
+    ctx.shadowColor = corProjetil;
+    ctx.beginPath();
+    ctx.arc(s.x - camX(), s.y - camY(), s.isFire ? 7.5 : 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+});
+drawBloodMoonText();
+const viewMargin = 120;
+  const minX = camX() - viewMargin;
+  const maxX = camX() + canvas.width + viewMargin;
+  const minY = camY() - viewMargin;
+  const maxY = camY() + canvas.height + viewMargin;
+
+  // Reutiliza o array existente sem alocar nova memória (Zero Garbage Collection)
+  depthSortList.length = 0;
+
+  for (let i = 0; i < state.resources.length; i++) {
+    const r = state.resources[i];
+    if (r.alive && r.type === "tree" && r.x > minX && r.x < maxX && r.y > minY && r.y < maxY) {
+      r.t = 't';
+      depthSortList.push(r);
+    }
+  }
+
+  for (let i = 0; i < bushes.length; i++) {
+    const b = bushes[i];
+    if (b.x > minX && b.x < maxX && b.y > minY && b.y < maxY) {
+      b.t = 'b';
+      depthSortList.push(b);
+    }
+  }
+
+  player.t = 'p';
+  depthSortList.push(player);
+
+  depthSortList.sort((a, b) => a.y - b.y);
+
+  depthSortList.forEach(obj => {
+    if(obj.t==='b'){
+      ctx.fillStyle="#1f7a3a"; ctx.beginPath(); ctx.arc(obj.x-camX(),obj.y-camY(),obj.r,0,Math.PI*2); ctx.fill();
+      if(obj.hasFruit) {
+          ctx.save();
+          for(let i=0; i<3; i++){ 
+              let fx = obj.x - camX() + Math.cos(i * 2.1) * 18;
+              let fy = obj.y - camY() + Math.sin(i * 2.1) * 18;
+
+              if (obj.variant === "pepper") {
+                  // PIMENTA VERMELHA
+                  ctx.save();
+                  ctx.translate(fx, fy);
+                  ctx.rotate(i * 2.1 + 0.5);
+                  ctx.fillStyle = "#ff0000";
+                  ctx.beginPath();
+                  ctx.moveTo(-4, -6); 
+                  ctx.bezierCurveTo(6, -8, 8, 8, 0, 12); 
+                  ctx.bezierCurveTo(-8, 8, -6, -8, -4, -6); 
+                  ctx.fill();
+                  ctx.strokeStyle = "#1b5e20"; ctx.lineWidth = 3;
+                  ctx.beginPath(); ctx.moveTo(-2, -6); ctx.lineTo(-1, -11); ctx.stroke();
+                  ctx.restore();
+              }
+              else if (obj.variant === "grape") {
+                  // --- UVA ESTILO JOGO .IO (Sóbria, natural e sem cara de emoji) ---
+                  ctx.save();
+                  ctx.translate(fx, fy);
+                  // Cabinho de madeira escuro
+                  ctx.fillStyle = "#4a2e18";
+                  ctx.fillRect(-1, -7, 2, 4);
+                  // Cacho triangular limpo
+                  ctx.fillStyle = "#6c3483"; // Roxo uva escuro natural
+                  ctx.beginPath();
+                  ctx.arc(-3, -3, 3.5, 0, Math.PI*2);
+                  ctx.arc(3, -3, 3.5, 0, Math.PI*2);
+                  ctx.arc(0, 1, 3.5, 0, Math.PI*2);
+                  ctx.arc(0, 5, 2.5, 0, Math.PI*2);
+                  ctx.fill();
+                  // Tom de luz suave superior (estilo Moomoo/Starve)
+                  ctx.fillStyle = "#8e44ad";
+                  ctx.beginPath();
+                  ctx.arc(-3, -3, 2, 0, Math.PI*2);
+                  ctx.arc(3, -3, 2, 0, Math.PI*2);
+                  ctx.arc(0, 1, 2, 0, Math.PI*2);
+                  ctx.fill();
+                  ctx.restore();
+              }
+              else {
+                  // --- 3 MAÇÃS VERMELHAS 100% VISÍVEIS (Cor definida ANTES do desenho!) ---
+                  ctx.fillStyle = "#e74c3c"; // Vermelho maçã puro desde a 1ª fruta!
+                  ctx.beginPath(); 
+                  ctx.arc(fx, fy, 7, 0, Math.PI*2); 
+                  ctx.fill();
+
+                  // Cabinho marrom da maçã
+                  ctx.fillStyle = "#5d4037";
+                  ctx.fillRect(fx - 1, fy - 10, 2, 4);
+
+                  // Brilho leve do topo
+                  ctx.fillStyle = "rgba(255,255,255,0.35)"; 
+                  ctx.beginPath(); 
+                  ctx.arc(fx - 2, fy - 2, 2.2, 0, Math.PI*2); 
+                  ctx.fill();
+              }
+          }
+          ctx.restore();
+      }
+    } else if(obj.t==='t'){
+      ctx.fillStyle="#8b5a2b"; ctx.fillRect(obj.x-8-camX(), obj.y + 10-camY(), 16, 30); 
+      ctx.fillStyle=obj.color; ctx.beginPath(); ctx.arc(obj.x-camX(), obj.y-camY(), obj.r, 0, Math.PI*2); ctx.fill();
+   // ❤️ VIDA DA ÁRVORE (SÓ VISUAL)
+if(obj.hp < obj.maxHp){
+  const hpPct = obj.hp / obj.maxHp;
+  const barW = 34;
+  const barH = 5;
+
+  const bx = obj.x - barW/2 - camX();
+  const by = obj.y - obj.r - 14 - camY();
+
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect(bx, by, barW, barH);
+
+  ctx.fillStyle = obj.color;
+  ctx.fillRect(bx, by, barW * hpPct, barH);
+}
+ } else if(obj.t==='p') drawPlayer(ctx, player.x-camX(), player.y-camY(), player.angle, player.hidden);
+  });
+drawAlgae(camX(), camY());
+  particles.forEach(p => {
+      ctx.save();
+      ctx.translate(p.x - camX(), p.y - camY());
+      ctx.rotate(p.angle || 0);
+      ctx.fillStyle = p.color;
+      
+      // Efeito de fade-out conforme a vida da partícula diminui
+      if (p.life < 10) {
+          ctx.globalAlpha = p.life / 10;
+      }
+
+      if (p.w && p.h) {
+          // Desenha lasca retangular/irregular (madeira, pedra ou ouro)
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      } else {
+          // Círculo normal (para sangue, fumaça ou água)
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.fill();
+      }
+      ctx.restore();
+  });
+// --- DESENHO DAS TOCAS ---
+rabbitHoles.forEach(h => {
+  if (h.x > camX() - 100 && h.x < camX() + canvas.width + 100 &&
+      h.y > camY() - 100 && h.y < camY() + canvas.height + 100) {
+
+    ctx.fillStyle = "#4e342e"; // Marrom bem escuro
+    ctx.beginPath();
+    ctx.ellipse(h.x - camX(), h.y - camY() + 5, h.r, h.r * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // Borda de terra em volta
+    ctx.strokeStyle = "#3e2723";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+}});
+  state.animals.forEach(a => {
+    if (!a.alive) return;
+    if (a.x > camX() - 100 && a.x < camX() + canvas.width + 100 && 
+        a.y > camY() - 100 && a.y < camY() + canvas.height + 100) {
+
+    // --- NOVO: SE ESTIVER NA TOCA, FICA ESCONDIDO ---
+    if (a.isInHole) {
+        // Checa se é dia e se o player está longe para poder sair
+        const distPlayer = Math.hypot(player.x - a.x, player.y - a.y);
+        
+        // Se amanhecer E o player estiver longe (> 400), ele sai
+        if (state.isDay && distPlayer > 400) {
+            a.isInHole = false;
+        }
+        return; // Enquanto estiver na toca, não executa o resto do código (IA/Movimento)
+    }
+    ctx.save();
+    ctx.translate(a.x - camX(), a.y - camY());
+    // --- BARRA DE VIDA (VERDE CLARO) ---
+    if (a.hp < a.maxHp) {
+        const barW = 30; // largura da barra
+        const barH = 5;  // altura da barra
+        
+        // Fundo da barra (cinza escuro)
+        ctx.fillStyle = "#444";
+        ctx.fillRect(-barW/2, -a.r - 15, barW, barH);
+        
+        // Vida atual (verde claro)
+        ctx.fillStyle = "#90ee90"; // LightGreen
+        const currentBarW = (a.hp / a.maxHp) * barW;
+        ctx.fillRect(-barW/2, -a.r - 15, currentBarW, barH);
+    }
+    ctx.rotate(a.angle);
+
+    // --- ORELHAS (Marrom original) ---
+    ctx.fillStyle = "#8d6e63"; // Cor marrom original do coelho
+    
+    // Orelha Esquerda (Oval inclinada)
+    ctx.beginPath();
+    ctx.ellipse(-8, -10, 10, 4, -Math.PI/3, 0, Math.PI * 2);
+    ctx.fill();
+    // Interior da orelha (Rosa clarinho sutil)
+    ctx.fillStyle = "#ffcdd2";
+    ctx.beginPath();
+    ctx.ellipse(-8, -10, 7, 2, -Math.PI/3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Orelha Direita (Oval inclinada)
+    ctx.fillStyle = "#8d6e63"; // Reseta cor para marrom
+    ctx.beginPath();
+    ctx.ellipse(-8, 10, 10, 4, Math.PI/3, 0, Math.PI * 2);
+    ctx.fill();
+    // Interior da orelha
+    ctx.fillStyle = "#ffcdd2";
+    ctx.beginPath();
+    ctx.ellipse(-8, 10, 7, 2, Math.PI/3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- CORPO (O "Formato Original" ovalizado) ---
+    ctx.fillStyle = "#8d6e63"; // Marrom original
+    ctx.beginPath();
+    // Usamos ellipse em vez de arc para dar um formato mais orgânico, mas mantendo o tamanho original (~30px total)
+    ctx.ellipse(0, 0, 16, 12, 0, 0, Math.PI * 2); 
+    ctx.fill();
+
+    // --- RABINHO (Pompom branco sutil) ---
+    ctx.fillStyle = "#fafafa";
+    ctx.beginPath();
+    ctx.arc(-14, 0, 5, 0, Math.PI * 2); // Um pequeno pompom nas costas
+    ctx.fill();
+
+    // --- OLHOS (Do tamanho original) ---
+    ctx.fillStyle = "#000";
+    ctx.beginPath();
+    ctx.arc(10, -5, 1.8, 0, Math.PI * 2); // Olho esquerdo
+    ctx.arc(10, 5, 1.8, 0, Math.PI * 2);  // Olho direito
+    ctx.fill();
+
+    ctx.restore();
+}});
+// --- DESENHO DOS PÁSSAROS MoMoo STYLE ---
+birds.forEach(b => {
+    if (!b.active) return;
+
+    if (b.x > camX() - 50 && b.x < camX() + canvas.width + 50 &&
+        b.y > camY() - 50 && b.y < camY() + canvas.height + 50) {
+        
+        const freqAsa = b.resting ? 0 : (b.speed > b.maxSpeed * 1.5 ? 0.04 : 0.02);
+        const flap = b.resting ? 0.5 : Math.sin(Date.now() * freqAsa);
+        const shadowDist = b.resting ? 2 : 5;
+
+        ctx.save();
+        ctx.translate(b.x - camX(), b.y - camY());
+        
+        // Desenha a Barra de Vida ANTES de rotacionar o corpo (para ela ficar reta)
+        if (b.hp < b.maxHp) {
+            let bw = 24; let bh = 4;
+            ctx.fillStyle = "red"; ctx.fillRect(-bw/2, -b.r - 15, bw, bh);
+            ctx.fillStyle = "#00ff00"; ctx.fillRect(-bw/2, -b.r - 15, (b.hp/b.maxHp)*bw, bh);
+        }
+
+        ctx.rotate(b.angle);
+        // 1. SOMBRA
+        ctx.fillStyle = "rgba(0,0,0,0.15)";
+        ctx.beginPath();
+        ctx.arc(0, shadowDist, b.r * 1.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 2. CORPO
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 3. ROSTO E BICO
+        ctx.fillStyle = "black";
+        ctx.beginPath();
+        ctx.arc(b.r * 0.7, -3, 2, 0, Math.PI * 2); 
+        ctx.arc(b.r * 0.7, 3, 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#e67e22"; 
+        ctx.beginPath();
+        ctx.moveTo(b.r + 2, -2);
+        ctx.lineTo(b.r + 6, 0);
+        ctx.lineTo(b.r + 2, 2);
+        ctx.fill();
+
+        // 4. ASAS
+        ctx.fillStyle = b.wingColor;
+        [1, -1].forEach(lado => {
+            ctx.save();
+            ctx.translate(0, (b.r - 2) * lado);
+            // Aplica a rotação da asa (flap)
+            ctx.rotate((Math.PI / 6) * lado + flap * 0.5 * lado);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, b.r * 1.3, b.r * 0.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+
+        ctx.restore();
+    }
+});
+// --- DESENHO DO PEIXE (ESTILO CLÁSSICO COM NOVAS SKINS) ---
+fishes.forEach(f => {
+  if (!f.alive) return;
+    // Só desenha se estiver na tela (Culling)
+    if (f.x > camX() - 50 && f.x < camX() + canvas.width + 50 &&
+        f.y > camY() - 50 && f.y < camY() + canvas.height + 50) {
+        
+        ctx.save();
+        ctx.translate(f.x - camX(), f.y - camY());
+        ctx.rotate(f.angle);
+
+        if (f.isBoosting) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.5)"; 
+            ctx.beginPath();
+            ctx.arc(-f.r - 5, -3, 3, 0, Math.PI * 2);
+            ctx.arc(-f.r - 8, 2, 2.5, 0, Math.PI * 2);
+            ctx.arc(-f.r - 12, -1, 2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // --- AJUSTE DINÂMICO DE PELE/COR ---
+        let corFinal = f.color;
+        if (f.pele === 1) corFinal = "#FF8C00"; // Nemo (Força cor Laranja)
+        if (f.pele === 2) corFinal = "#f1c40f"; // Peixe Tigre (Força cor Dourada)
+
+        ctx.strokeStyle = "#000000"; ctx.lineWidth = 3; 
+        
+        // Nadadeiras
+        ctx.fillStyle = corFinal;
+        [1, -1].forEach(lado => {
+            ctx.beginPath(); ctx.arc(-2, f.r * lado, f.r * 0.4, 0, Math.PI * 2);
+            ctx.fill(); ctx.stroke();
+        });
+
+        // Corpo
+        ctx.beginPath(); ctx.arc(0, 0, f.r, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+
+        // --- DETELHES DAS LISTRAS DA PELE ---
+        if (f.pele === 1) { // Nemo: duas listras brancas verticais
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(-f.r * 0.3, -f.r * 0.7, 4, f.r * 1.4);
+            ctx.fillRect(f.r * 0.2, -f.r * 0.6, 3, f.r * 1.2);
+        } else if (f.pele === 2) { // Peixe Tigre: três listras escuras finas
+            ctx.fillStyle = "#2d2d2d";
+            ctx.fillRect(-f.r * 0.4, -f.r * 0.7, 2, f.r * 1.4);
+            ctx.fillRect(0, -f.r * 0.8, 2, f.r * 1.6);
+            ctx.fillRect(f.r * 0.4, -f.r * 0.5, 2, f.r * 1.0);
+        }
+
+        // Rabo
+        ctx.fillStyle = corFinal;
+        ctx.beginPath(); ctx.moveTo(-f.r, 0); ctx.lineTo(-f.r - 10, -8);
+        ctx.lineTo(-f.r - 10, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        // Olhos
+        ctx.fillStyle = "white";
+        ctx.beginPath(); ctx.arc(f.r * 0.5, -f.r * 0.4, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(f.r * 0.5, f.r * 0.4, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "black";
+        ctx.beginPath(); ctx.arc(f.r * 0.65, -f.r * 0.4, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(f.r * 0.65, f.r * 0.4, 2, 0, Math.PI * 2); ctx.fill();
+        
+        ctx.restore();
+    }
+});
+jaguars.forEach(j => {
+    if (!j.alive) return;
+
+    // Culling (Só desenha o que está na tela)
+    if (j.x > camX() - 150 && j.x < camX() + canvas.width + 150 &&
+        j.y > camY() - 150 && j.y < camY() + canvas.height + 150) {
+
+        ctx.save();
+        ctx.translate(j.x - camX(), j.y - camY());
+
+        // --- 1. BARRA DE VIDA (Corrigida para usar j.hp e j.maxHp) ---
+        if (j.hp < j.maxHp) { 
+            let larguraBarra = 50;
+            let alturaBarra = 7;
+            let yBarra = -j.r - 20; 
+
+            ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+            ctx.fillRect(-larguraBarra / 2, yBarra, larguraBarra, alturaBarra);
+
+            // Cálculo da porcentagem usando os nomes corretos:
+            let preenchimento = (j.hp / j.maxHp) * larguraBarra;
+            ctx.fillStyle = "#2ecc71"; 
+            ctx.fillRect(-larguraBarra / 2, yBarra, preenchimento, alturaBarra);
+        }
+
+        const breath = Math.sin(Date.now() * 0.005) * 1.5;
+        const currentR = j.r + breath;
+
+        // --- 2. SOMBRA NO CHÃO ---
+        ctx.fillStyle = "rgba(0,0,0,0.15)";
+        ctx.beginPath();
+        // Usando currentR para a sombra "pulsar" junto com o corpo
+        ctx.ellipse(0, currentR * 0.2, currentR * 1.3, currentR * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate(j.angle);
+
+        // 2. RABO (Grande e externo, com animação)
+        ctx.save();
+        ctx.translate(-currentR * 0.9, 0); 
+        const tailSwing = Math.sin(Date.now() * 0.003) * 0.15;
+        ctx.rotate(Math.PI / 2 + tailSwing + 0.15); 
+        ctx.strokeStyle = "#91711a"; 
+        ctx.lineWidth = 6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(currentR * 0.6, currentR * 0.9, 0, currentR * 1.7);
+        ctx.stroke();
+        ctx.strokeStyle = "#d3a625";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.restore();
+
+        // === 3. ORELHAS (CORRIGIDAS: NAS BORDAS E MAIS PARA FORA) ===
+        // Desenha as orelhas ANTES do corpo para "colar"
+        [1, -1].forEach(side => {
+            ctx.save();
+            ctx.scale(1, side); // Sistema de espelho
+
+            // === MELHORIA: AFASTA O PONTO DE ORIGEM ===
+            // py e px ajustados para ficarem BEM na borda e um pouco para trás
+            const py = currentR * 0.95; // Mais longe do centro (quase no raio total)
+            const px = currentR * 0.35; // Mais para a frente, longe dos olhos e rabo
+            ctx.translate(-px, py); 
+            
+            // Ângulo de inclinação para fora (espelhado)
+            ctx.rotate(-0.5); 
+
+            // Desenha a orelha (Triângulo pequeno)
+            ctx.fillStyle = "#d3a625"; // Dourado
+            ctx.strokeStyle = "#91711a"; // Borda escura
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-8, 5);  // Base Traseira (fora do corpo)
+            ctx.lineTo(0, -16); // Ponta (Pequena e visível)
+            ctx.lineTo(8, 5);   // Base Dianteira (fora do corpo)
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+
+            // Interior (Detalhe Marrom)
+            ctx.fillStyle = "#5d4037"; // Marrom escuro
+            ctx.beginPath(); ctx.moveTo(-5, 4); ctx.lineTo(0, -9); ctx.lineTo(5, 4); ctx.fill();
+            ctx.restore();
+        });
+        // 4. MÃOS (Posição do Player - Estilo Moomoo.io)
+        const drawMaoAtaque = (side) => {
+            const px = currentR * 0.85; 
+            const py = side * (currentR * 0.6); 
+            
+            ctx.fillStyle = "#111"; // GARRAS
+            for(let i = -1; i <= 1; i++) {
+                ctx.beginPath();
+                ctx.moveTo(px + 8, py + (i * 4));
+                ctx.lineTo(px + 26, py + (i * 2.5));
+                ctx.lineTo(px + 8, py + (i * 4) + 1);
+                ctx.fill();
+            }
+            ctx.fillStyle = "#d3a625";
+            ctx.strokeStyle = "#91711a";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(px, py, 11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        };
+        drawMaoAtaque(1);
+        drawMaoAtaque(-1);
+
+        // 5. CORPO PRINCIPAL (A "Bolona")
+        let grad = ctx.createRadialGradient(-currentR*0.2, -currentR*0.2, currentR*0.1, 0, 0, currentR);
+        grad.addColorStop(0, "#f1c40f"); 
+        grad.addColorStop(1, "#d3a625");
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = "#91711a";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, currentR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 6. ROSTO E OLHOS DE FÚRIA (V-Shape)
+        ctx.fillStyle = "#4e342e"; // Nariz
+        ctx.beginPath();
+        ctx.arc(currentR - 5, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        const drawFuryEye = (ey) => {
+            ctx.save();
+            ctx.translate(currentR * 0.4, ey); 
+            
+            // ÂNGULO DE BRAVEZA CORRIGIDO: Inclinando para o centro (V-shape)
+            ctx.rotate(ey > 0 ? -0.5 : 0.5);
+
+            // Fundo Branco (franzido)
+            ctx.fillStyle = "#fff";
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 12, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Pupila pequena e focada
+            ctx.fillStyle = "#000";
+            ctx.beginPath();
+            ctx.arc(4, 0, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Reflexo de luz pequeno
+            ctx.fillStyle = "#fff";
+            ctx.beginPath();
+            ctx.arc(5, -1.5, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        };
+        drawFuryEye(-12);
+        drawFuryEye(12);
+
+        ctx.restore();
+      }
+});
+// --- DENTRO DA SUA FUNÇÃO DE DESENHO (DRAW) ---
+arrows.forEach(a => {
+    ctx.save();
+    ctx.translate(a.x - camX(), a.y - camY()); 
+    ctx.rotate(a.angle);
+    
+    // Corpo da flecha (Aumentado)
+    ctx.strokeStyle = "#5d4037"; // Cor de madeira escura
+    ctx.lineWidth = 4;           // Mais grossa
+    ctx.beginPath();
+    ctx.moveTo(-20, 0);          // Começa mais atrás
+    ctx.lineTo(20, 0);           // Vai mais à frente
+    ctx.stroke();
+    
+    // Ponta da flecha (Maior)
+    ctx.fillStyle = "#90a4ae";   // Cor de pedra/ferro
+    ctx.beginPath();
+    ctx.moveTo(22, 0);
+    ctx.lineTo(12, -7);
+    ctx.lineTo(12, 7);
+    ctx.fill();
+    
+    // Penas na traseira (Detalhe visual legal)
+    ctx.fillStyle = "#eceff1";
+    ctx.fillRect(-20, -4, 6, 8);
+    
+    ctx.restore();
+});
+// 🌙 NOITE COM MÁSCARA DE LUZ (TOCHA NÃO BUGAR A FOGUEIRA)
+if(!state.isDay) {
+  // --- 1. PROGRESSÃO DE OPACIDADE (0.75, 0.80, 0.85) ---
+  let opacidadeNoite = 0.85; 
+  if (typeof state.dayCount !== 'undefined') {
+      if (state.dayCount === 1) opacidadeNoite = 0.75; 
+      else if (state.dayCount === 2) opacidadeNoite = 0.80; 
+  }
+
+// 🔥 CORREÇÃO: Transiciona a densidade da noite sem dar "pulo" de luz (conecta perfeitamente com os 20s de transição)
+  if (state.worldTime <= 20) {
+      let progress = state.worldTime / 20; // 0 a 1 suavemente
+      let factor = 0.53 + 0.47 * progress; // Começa em 53% de escuridão (igual ao pôr do sol) e vai até 100% de noite
+      opacidadeNoite *= factor;
+  } else if (state.worldTime >= NIGHT_DURATION - 20) {
+      let progress = (NIGHT_DURATION - state.worldTime) / 20; // 1 a 0 suavemente
+      let factor = 0.53 + 0.47 * progress; // Clareia aos poucos, mas para em 53% (igual ao início do amanhecer)
+      opacidadeNoite *= factor;
+  }
+
+  // 🌙 Ajuste da escuridão conforme a fase da lua
+  if (state.currentMoon) opacidadeNoite = Math.max(0.12, Math.min(0.95, opacidadeNoite * state.currentMoon.dark));
+
+  // 2. ESTRELAS
+  ctx.save();
+  stars.forEach(s => {
+    ctx.globalAlpha = Math.min(1, s.a * luaMult("stars")); ctx.fillStyle = "white";
+    ctx.fillRect(((s.x - camX()*0.1) + canvas.width) % canvas.width, ((s.y - camY()*0.1) + canvas.height) % canvas.height, s.s, s.s);
+  });
+  ctx.restore();
+
+  // --- 3. ETAPA A: PENUMBRA (Sua Etapa A original) ---
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, canvas.width, canvas.height); 
+  state.resources.forEach(res => {
+    if(res.type === "campfire" && res.alive) {
+      const fx = res.x - camX(); const fy = res.y - camY();
+      ctx.moveTo(fx + 650, fy);
+      ctx.arc(fx, fy, 650, 0, Math.PI * 2, true); 
+    }
+  });
+  if (player.weapon === 6 || player.accessory === "torch") {
+    const px = player.x - camX(); const py = player.y - camY();
+    ctx.moveTo(px + 300, py);
+    ctx.arc(px, py, 300, 0, Math.PI * 2, true);
+  }
+  ctx.clip(); 
+  ctx.fillStyle = `rgba(0, 0, 0, ${0.4 * Math.min(1.15, luaMult("dark"))})`; 
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+
+// --- 4. ETAPA B: A MÁSCARA DE LUZ OTIMIZADA (SEM ALOCAÇÃO DE MEMÓRIA) ---
+  lCtx.clearRect(0, 0, canvas.width, canvas.height);
+  bCtx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Luzes das Fogueiras
+  state.resources.forEach(res => {
+    if(res.type === "campfire" && res.alive) {
+      const fx = res.x - camX(); 
+      const fy = res.y - camY();
+      let grad = lCtx.createRadialGradient(fx, fy, 200, fx, fy, 420);
+      grad.addColorStop(0, "rgba(255, 255, 255, 1)");   
+      grad.addColorStop(0.4, "rgba(255, 255, 255, 0.6)");
+      grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      lCtx.fillStyle = grad;
+      lCtx.beginPath(); 
+      lCtx.arc(fx, fy, 420, 0, Math.PI * 2); 
+      lCtx.fill();
+    }
+  });
+
+  // Luz da Tocha
+  if (player.weapon === 6 || player.accessory === "torch") {
+    const px = player.x - camX(); 
+    const py = player.y - camY();
+    const rInner = (state.isRaining ? 60 : 70) * luaMult("torch");
+    const rOuter = (state.isRaining ? 150 : 160) * luaMult("torch");
+    let gradT = lCtx.createRadialGradient(px, py, rInner, px, py, rOuter);
+    gradT.addColorStop(0, "rgba(255, 255, 255, 1)");
+    gradT.addColorStop(1, "rgba(255, 255, 255, 0)");
+    lCtx.fillStyle = gradT;
+    lCtx.beginPath(); 
+    lCtx.arc(px, py, rOuter, 0, Math.PI * 2); 
+    lCtx.fill();
+  }
+
+  // Preenche o breu e corta os buracos de luz
+  bCtx.fillStyle = `rgba(0, 0, 0, ${opacidadeNoite})`;
+  bCtx.fillRect(0, 0, canvas.width, canvas.height);
+  bCtx.globalCompositeOperation = 'destination-out';
+  bCtx.drawImage(lightCanvas, 0, 0);
+  bCtx.globalCompositeOperation = 'source-over';
+
+  // Desenha o resultado na tela
+  ctx.drawImage(breuCanvas, 0, 0);
+
+  // --- 5. ETAPA C: CALOR, FUMAÇA E VINHETA ---
+  ctx.save();
+  const viguette = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 100, canvas.width/2, canvas.height/2, 700);
+  viguette.addColorStop(0, "transparent"); 
+  viguette.addColorStop(1, "rgba(0, 0, 0, 0.5)"); 
+  ctx.fillStyle = viguette;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  state.resources.forEach(res => {
+    if(res.type === "campfire" && res.alive) {
+      const fx = res.x - camX(); const fy = res.y - camY();
+      
+      // ✨ CALOR LARANJA (Cor por cima da luz)
+      let calor = ctx.createRadialGradient(fx, fy, 0, fx, fy, 150);
+      calor.addColorStop(0, "rgba(255, 150, 50, 0.15)"); 
+      calor.addColorStop(1, "transparent");
+      ctx.fillStyle = calor;
+      ctx.beginPath(); ctx.arc(fx, fy, 150, 0, Math.PI * 2); ctx.fill();
+
+      // Fumaça original
+      ctx.fillStyle = "rgba(15, 15, 15, 0.6)";
+      for(let i = 0; i < 3; i++) {
+        let tempo = Date.now() * 0.002;
+        let ox = Math.sin(tempo + i) * 10; 
+        let oy = (Date.now() * 0.05 + i * 25) % 100;
+        ctx.beginPath(); ctx.arc(fx + ox, (fy - 20) - oy, 7 + i*2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  });
+  ctx.restore();
+}
+fireflies.forEach(f => {
+    ctx.save();
+    ctx.globalAlpha = f.alpha;
+    
+    // Degradê radial para criar o efeito de brilho difuso neon (glow)
+    let grad = ctx.createRadialGradient(f.x - camX(), f.y - camY(), 0, f.x - camX(), f.y - camY(), f.r * 4);
+    grad.addColorStop(0, "rgba(196, 255, 40, 1)"); // Verde limão aceso
+    grad.addColorStop(0.3, "rgba(196, 255, 40, 0.4)");
+    grad.addColorStop(1, "rgba(196, 255, 40, 0)");
+    
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(f.x - camX(), f.y - camY(), f.r * 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+});
+drawExplosoes();
+drawMinigamePesca();
+drawLuaIndicador();
+drawLuaBanner();
+if(state.isBloodMoon){
+  ctx.fillStyle = "rgba(0,0,0,0.5)";
+  ctx.fillRect(
+    canvas.width/2 - 180,
+    40,
+    360,
+    60
+  );
+
+  ctx.fillStyle = "#ff2a2a";
+  ctx.font = "bold 36px Arial";
+  ctx.textAlign = "center";
+  ctx.fillText(
+    "LUA DE SANGUE",
+    canvas.width/2,
+    82
+  );
+  ctx.textAlign = "left";
+}
+drawWeather(ctx, canvas, camX(), camY());
+drawAtmosphereEffects(ctx, canvas, state.dt, state.isGameStarted, player, state.isBloodMoon, state.isDay, state.worldTime, state.dayCount, state.currentMoon);
+// --- UI MELHORADA (BARRAS GRANDES E ÍCONES TEXTURIZADOS) ---
+  if (state.isGameStarted && !player.dead && !isMobile) { 
+    ctx.save(); // --- SALVAMENTO 1 (Para todo o HUD do PC) ---
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+
+    // --- NOVO: DESENHO DO BOTÃO DE AJUSTES IN-GAME NO CANVAS ---
+    if (!state.craftingOpen && !state.inventoryOpen) {
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        
+        // Fundo translúcido
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+        ctx.strokeStyle = "rgba(46, 204, 113, 0.5)"; // Borda verde neon sutil
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(20, 25, 160, 40, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Texto e ícone do botão
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 11px Arial";
+        ctx.fillText("CONFIGURAÇÃO ⚙️", 100, 45);
+        ctx.restore();
+    }
+
+    // --- DETECÇÃO DE PROXIMIDADE (Deixa transparente se o player estiver embaixo) ---
+    const sPX = player.x - camX();
+    const sPY = player.y - camY();
+    if (sPX < 240 && sPY < 270) {
+        ctx.globalAlpha = 0.25; 
+    }
+
+    // 1. DESENHO DOS RECURSOS COM "TEXTURAS"
+    const resourcesUI = [
+      { label: "MADEIRA", value: player.wood, color: "#8b5a2b", detail: "#5d4037" },
+      { label: "GRAVETO", value: player.sticks, color: "#d2b48c", detail: "#8b5a2b" },
+      { label: "PEDRA", value: player.stone, color: "#7f8c8d", detail: "#4f5b5c" },
+      { label: "OURO", value: player.gold, color: "#f1c40f", detail: "#d4ac0d" }
+    ];
+
+    resourcesUI.forEach((res, i) => {
+      let x = 20;
+      let y = 85 + (i * 28);
+
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(x, y, 160, 24);
+
+      if (res.label === "GRAVETO") {
+        ctx.save();
+        ctx.translate(x + 13, y + 12);
+        ctx.rotate(-Math.PI / 4); 
+        ctx.fillStyle = "#8b5a2b"; 
+        ctx.fillRect(-3, -9, 6, 18); 
+        ctx.restore();
+      } else {
+        ctx.fillStyle = res.color;
+        ctx.fillRect(x + 5, y + 4, 16, 16);
+        ctx.strokeStyle = res.detail;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 5, y + 4, 16, 16);
+      }
+
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 13px Arial";
+      ctx.fillText(`${res.label}: ${res.value}`, x + 30, y + 5);
+    });
+
+    // 2. BARRAS DE STATUS (HP, STAMINA, FOME)
+    let barY = 205;
+    const bars = [
+      { name: "VIDA", color: "#e74c3c", val: player.hp, max: player.maxHp, icon: "❤️" },
+      { name: "ENERGIA", color: player.exhausted ? "#95a5a6" : "#f1c40f", val: player.stamina, max: player.maxStamina, icon: "⚡" },
+      { name: "FOME", color: "#ff9800", val: player.food, max: player.maxFood, icon: "🍗" }
+    ];
+
+    bars.forEach(bar => {
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 12px Arial";
+      ctx.fillText(`${bar.icon} ${bar.name}`, 20, barY - 2);
+      
+      ctx.fillStyle = "rgba(0,0,0,0.5)";
+      ctx.fillRect(20, barY + 12, 200, 12); 
+      
+      ctx.fillStyle = bar.color;
+      let currentWidth = 200 * (bar.val / bar.max);
+      ctx.fillRect(20, barY + 12, Math.max(0, currentWidth), 12);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.2)";
+      ctx.strokeRect(20, barY + 12, 200, 12);
+
+      barY += 35;
+    });
+
+    // --- MINIMAPA (PC) ---
+    const sz=150, p=6, mx=canvas.width-sz-p, my=p, sc=sz/MAP;
+    ctx.save(); // --- SALVAMENTO 2 (Isola a opacidade apenas do minimapa) ---
+    
+    if (sPX > canvas.width - 180 && sPY < 180) {
+        ctx.globalAlpha = 0.25; 
+    }
+
+    ctx.fillStyle="rgba(0,0,0,0.6)"; ctx.fillRect(mx, my, sz, sz);
+    ctx.fillStyle=SAND_COLOR; ctx.beginPath(); 
+    ctx.fillRect(mx + rivers[0].x*sc, my + (rivers[0].y-SAND_WIDTH)*sc, rivers[0].w*sc, (rivers[0].h+SAND_WIDTH*2)*sc);
+    ctx.arc(mx + circularRiver.x*sc, my + circularRiver.y*sc, (circularRiver.r+SAND_WIDTH)*sc, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle="#3498db"; 
+    ctx.fillRect(mx + rivers[0].x*sc, my + rivers[0].y*sc, rivers[0].w*sc, rivers[0].h*sc);
+    ctx.beginPath(); ctx.arc(mx + circularRiver.x*sc, my + circularRiver.y*sc, circularRiver.r*sc, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle=MOUNTAIN_COLOR;
+    mountains.forEach(m => { ctx.beginPath(); ctx.arc(mx + m.x*sc, my + m.y*sc, m.r*sc, 0, Math.PI*2); ctx.fill(); });
+    marcadoresBase.forEach(m => {
+        if (!m.alive || !m.color) return;
+        ctx.fillStyle = m.color;
+        ctx.beginPath(); ctx.arc(mx + m.x*sc, my + m.y*sc, 4, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.stroke();
+    });
+    ctx.fillStyle="#fff";
+    ctx.beginPath(); ctx.arc(mx + player.x*sc, my + player.y*sc, 3, 0, Math.PI*2); ctx.fill();
+
+    ctx.restore(); // --- RESTAURAÇÃO 2 (Fecha o bloco do minimapa) ---
+    ctx.restore(); // --- RESTAURAÇÃO 1 (Fecha e limpa as configurações de todo o HUD do PC) ---
+  }
+const isConfigAberto = state.configPanel && state.configPanel.style.display === "flex";
+
+if (!player.dead) {
+    drawHints();
+    drawTemperatureUI();
+
+    if (isMobile) {
+        drawMobileHUD();
+        drawJoystick();
+        drawAimJoystick();
+        
+        // SÓ DESENHA SE AS CONFIGURAÇÕES NÃO ESTIVEREM NA TELA:
+        if (!isConfigAberto) {
+            if (state.craftingOpen) {
+                drawCraftingMenu();
+            } else if (state.inventoryOpen) {
+                drawFullscreenInventory();
+            }
+        }
+    } else {
+        // SÓ DESENHA SE AS CONFIGURAÇÕES NÃO ESTIVEREM NA TELA:
+        if (!isConfigAberto) {
+            if (state.craftingOpen) {
+                drawCraftingMenu(); 
+            } else if (state.inventoryOpen) {
+                drawFullscreenInventory();
+            }
+        }
+    }
+}
+    drawHotbar();
+    drawSeletorCorMarker();
+    ctx.restore();
+  }
