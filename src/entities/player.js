@@ -48,6 +48,7 @@ arrows: 0,
   speedBuffTimer: 0,
   speedMultiplier: 1.0,
   bowCharge: 0,
+  name: ""
 };
 player.slots = new Array(27).fill(null); 
 // Variáveis para o sistema de "Arrastar" itens:
@@ -524,21 +525,25 @@ export function resetPesca(assustarPeixes) {
     player.anzolDestX = null;
     player.anzolDestY = null;
 }
-export function drawPlayer(ctxRef, x, y, angle, hidden){
+export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
   if (!state.isGameStarted) return;
   ctxRef.save();
   ctxRef.translate(x, y); 
   ctxRef.rotate(angle);
   ctxRef.globalAlpha = hidden ? 0.3 : 1;
 
-  // Pega a arma atual baseada no índice
-  const w = weapons[player.weapon] || weapons[0]; 
-  const off = player.attackProgress * 25; 
+  // Usa os dados do jogador alvo (você ou o outro sobrevivente)
+  const targetWeapon = target.weapon !== undefined ? target.weapon : 0;
+  const targetProgress = target.attackProgress !== undefined ? target.attackProgress : 0;
+  const targetRadius = target.r || 20;
+  const w = weapons[targetWeapon] || weapons[0]; 
+  const off = targetProgress * 25; 
 
   // --- 1. ACESSÓRIO (Tocha no ombro/corpo) ---
-  if (player.accessory === "torch" && player.weapon !== 6) {
+  const targetAccessory = target.accessory;
+  if (targetAccessory === "torch" && targetWeapon !== 6) {
      ctxRef.save();
-     const torchX = player.r - 15;
+     const torchX = targetRadius - 15;
      const torchY = 0; 
 
      ctxRef.fillStyle = "#5d4037";
@@ -557,57 +562,59 @@ export function drawPlayer(ctxRef, x, y, angle, hidden){
      ctxRef.restore();
   }
 
-  // --- 2. ANIMAÇÃO DE COMER / ITENS VISÍVEIS NA MÃO ---
-  if (player.eatAnim > 0) {
-      player.eatAnim -= 1 * state.dt;
-      if (player.eatAnim <= 0) {
-          player.eatingItem = null;
-          player.isLastFruit = false;
+  // --- 2. ANIMAÇÃO DE COMER / ITENS VISÍVEIS NA MÃO (Apenas quando for o seu player local) ---
+  if (target === player) {
+      if (player.eatAnim > 0) {
+          player.eatAnim -= 1 * state.dt;
+          if (player.eatAnim <= 0) {
+              player.eatingItem = null;
+              player.isLastFruit = false;
+          }
       }
-  }
 
-  const itemNoSlot = player.slots[state.activeSlot];
-  const key = (player.eatAnim > 0 && player.eatingItem) ? player.eatingItem : (itemNoSlot ? itemNoSlot.id : null);
+      const itemNoSlot = player.slots[state.activeSlot];
+      const key = (player.eatAnim > 0 && player.eatingItem) ? player.eatingItem : (itemNoSlot ? itemNoSlot.id : null);
 
-  if (key) {
-      const offSoco = player.attackProgress * 15;
-      const visiveis = ["apple", "grape", "pepper", "sticks", "stone", "gold", "wood", "meat", "fish", "coconut", "arrow"];
+      if (key) {
+          const offSoco = player.attackProgress * 15;
+          const visiveis = ["apple", "grape", "pepper", "sticks", "stone", "gold", "wood", "meat", "fish", "coconut", "arrow"];
 
-      if (visiveis.includes(key)) {
-          ctxRef.save();
+          if (visiveis.includes(key)) {
+              ctxRef.save();
 
-          let progresso = player.eatAnim > 0 ? (player.eatAnim / 40) : 0;
-          let distComer = 0;
+              let progresso = player.eatAnim > 0 ? (player.eatAnim / 40) : 0;
+              let distComer = 0;
 
-          if (player.isLastFruit) {
-              let avancoBoca = 1 - progresso; 
-              distComer = avancoBoca * 22;
-              if (progresso < 0.15) ctxRef.globalAlpha = 0; 
-          } else {
-              distComer = Math.sin(progresso * Math.PI) * 18;
+              if (player.isLastFruit) {
+                  let avancoBoca = 1 - progresso; 
+                  distComer = avancoBoca * 22;
+                  if (progresso < 0.15) ctxRef.globalAlpha = 0; 
+              } else {
+                  distComer = Math.sin(progresso * Math.PI) * 18;
+              }
+
+              ctxRef.translate(targetRadius + 15 + offSoco - distComer, 0);
+
+              if (key === "wood") {
+                  drawItemPreview(ctxRef, 0, 0, key, 0.6);
+              } else if (key === "sticks" || key === "pepper" || key === "grape") {
+                  ctxRef.rotate(Math.PI / 4);
+                  drawItemPreview(ctxRef, 0, 0, key, 0.8);
+              } else if (key === "arrow") {
+                  ctxRef.rotate(Math.PI / 4);
+                  drawItemPreview(ctxRef, 0, 0, key, 0.9);
+              } else {
+                  drawItemPreview(ctxRef, 0, 0, key, 0.8);
+              }
+
+              ctxRef.restore();
           }
-
-          ctxRef.translate(player.r + 15 + offSoco - distComer, 0);
-
-          if (key === "wood") {
-              drawItemPreview(ctxRef, 0, 0, key, 0.6);
-          } else if (key === "sticks" || key === "pepper" || key === "grape") {
-              ctxRef.rotate(Math.PI / 4);
-              drawItemPreview(ctxRef, 0, 0, key, 0.8);
-          } else if (key === "arrow") {
-              ctxRef.rotate(Math.PI / 4);
-              drawItemPreview(ctxRef, 0, 0, key, 0.9);
-          } else {
-              drawItemPreview(ctxRef, 0, 0, key, 0.8);
-          }
-
-          ctxRef.restore();
       }
   }
 
   // --- 3. DEFINIÇÃO DE CORES DAS FERRAMENTAS ---
-  const isStone = (player.weapon === 3 || player.weapon === 4 || player.weapon === 9);
-  const isGold = (player.weapon === 10 || player.weapon === 11 || player.weapon === 12 || player.weapon === 13);
+  const isStone = (targetWeapon === 3 || targetWeapon === 4 || targetWeapon === 9);
+  const isGold = (targetWeapon === 10 || targetWeapon === 11 || targetWeapon === 12 || targetWeapon === 13);
   const headColor = isGold ? "#f1c40f" : (isStone ? "#7f8c8d" : "#8d6e63"); 
   const woodColor = "#5d4037";
 
@@ -619,26 +626,25 @@ export function drawPlayer(ctxRef, x, y, angle, hidden){
   if (isTwoHanded) {
       ctxRef.save();
 
-      // Posição de repouso com inclinação sutil à direita (+0.06 rad):
       let swingAngle = 0.06;
       let forwardImpulse = 0;
 
-      if (player.attackProgress > 0) {
-          let p = 1 - player.attackProgress; 
+      if (targetProgress > 0) {
+          let p = 1 - targetProgress; 
           let swingCurve = Math.sin(p * Math.PI); 
           swingAngle = 0.06 - 0.35 + (swingCurve * (Math.PI / 2 + 0.35)); 
           forwardImpulse = swingCurve * 10; 
       }
 
-      ctxRef.translate(player.r + 2.5 + forwardImpulse, 0);
+      ctxRef.translate(targetRadius + 2.5 + forwardImpulse, 0);
       ctxRef.rotate(swingAngle);
 
       const posX = 0;
 
-      // A) AS DUAS MÃOS (Tamanho 6.5, afastadas a -14 e +14)
+      // A) AS DUAS MÃOS (Com borda cinza escura suave estilo Zombs.io)
       ctxRef.fillStyle = "#d2b48c";
-      ctxRef.strokeStyle = "rgba(0, 0, 0, 0.25)";
-      ctxRef.lineWidth = 1.2;
+      ctxRef.strokeStyle = "#3a3a3a"; // Borda cinza suave estilo Zombs
+      ctxRef.lineWidth = 2;
 
       // Mão Direita
       ctxRef.beginPath();
@@ -676,17 +682,13 @@ export function drawPlayer(ctxRef, x, y, angle, hidden){
           ctxRef.lineTo(posX + 21, -24);
           ctxRef.stroke();
       } 
-else if (w.style === "pickaxe") {
-          // --- CABEÇA DA PICARETA (Mesmo tamanho e espessura, pontas só um pouquinho menos longas) ---
+      else if (w.style === "pickaxe") {
+          // --- CABEÇA DA PICARETA ---
           ctxRef.fillStyle = headColor;
           ctxRef.beginPath();
-          // Ponta esquerda/traseira recolhida só um pouco
           ctxRef.moveTo(posX - 24, -24);
-          // Arco externo com o mesmo tamanho imponente
           ctxRef.quadraticCurveTo(posX + 3, -58, posX + 30, -24);
-          // Ponta direita chanfrada
           ctxRef.lineTo(posX + 26, -28);
-          // Arco interno mantendo os 16px de espessura perfeita e firme no cabo
           ctxRef.quadraticCurveTo(posX + 3, -42, posX - 20, -28);
           ctxRef.closePath();
           ctxRef.fill();
@@ -695,60 +697,61 @@ else if (w.style === "pickaxe") {
       ctxRef.restore();
   }
   else if (w.style !== "hand") {
-      // (Outras ferramentas de 1 mão: faca, lança, tocha, vara, arco)
+      // (Outras ferramentas de 1 mão: faca, enxada, lança, tocha, vara, arco)
       if(w.style === "knife") {
           ctxRef.fillStyle = woodColor;
-          ctxRef.fillRect(player.r + off, -1.5, 15, 3); 
+          ctxRef.fillRect(targetRadius + off, -1.5, 15, 3); 
           ctxRef.fillStyle = "#2d2d2d";
-          ctxRef.fillRect(player.r + off + 14, -5, 2.5, 10); 
+          ctxRef.fillRect(targetRadius + off + 14, -5, 2.5, 10); 
           ctxRef.fillStyle = headColor;
           ctxRef.beginPath();
-          ctxRef.moveTo(player.r + off + 16, -2);
-          ctxRef.lineTo(player.r + off + 31, -2); 
-          ctxRef.quadraticCurveTo(player.r + off + 37, 0, player.r + off + 31, 2);
-          ctxRef.lineTo(player.r + off + 16, 2);
+          ctxRef.moveTo(targetRadius + off + 16, -2);
+          ctxRef.lineTo(targetRadius + off + 31, -2); 
+          ctxRef.quadraticCurveTo(targetRadius + off + 37, 0, targetRadius + off + 31, 2);
+          ctxRef.lineTo(targetRadius + off + 16, 2);
           ctxRef.closePath();
           ctxRef.fill();
       }
       else if(w.style === "hoe") {
           ctxRef.fillStyle = woodColor;
-          ctxRef.fillRect(player.r + off, -2, 38, 4);
+          ctxRef.fillRect(targetRadius + off, -2, 38, 4);
           ctxRef.fillStyle = headColor;
-          ctxRef.fillRect(player.r + off + 34, -10, 8, 20);
+          ctxRef.fillRect(targetRadius + off + 34, -10, 8, 20);
       }
       else if(w.style === "spear") {
           ctxRef.fillStyle = woodColor;
-          ctxRef.fillRect(player.r + off, -2, 60, 4); 
+          ctxRef.fillRect(targetRadius + off, -2, 60, 4); 
           ctxRef.fillStyle = headColor;
           ctxRef.beginPath();
-          ctxRef.moveTo(player.r + 60 + off, -6);
-          ctxRef.lineTo(player.r + 75 + off, 0);
-          ctxRef.lineTo(player.r + 60 + off, 6);
+          ctxRef.moveTo(targetRadius + 60 + off, -6);
+          ctxRef.lineTo(targetRadius + 75 + off, 0);
+          ctxRef.lineTo(targetRadius + 60 + off, 6);
           ctxRef.fill();
       }
       else if(w.style === "torch") {
-          const offT = player.attackProgress * 15;
+          const offT = targetProgress * 15;
           ctxRef.fillStyle = "#5d4037";
-          ctxRef.fillRect(player.r + offT, -3, 25, 6);
+          ctxRef.fillRect(targetRadius + offT, -3, 25, 6);
           const flicker = Math.sin(Date.now() * 0.02) * 4;
           ctxRef.fillStyle = "#ff7043";
           ctxRef.beginPath();
-          ctxRef.arc(player.r + 25 + offT, 0, 8 + flicker/2, 0, Math.PI * 2);
+          ctxRef.arc(targetRadius + 25 + offT, 0, 8 + flicker/2, 0, Math.PI * 2);
           ctxRef.fill();
           ctxRef.fillStyle = "#fff176";
           ctxRef.beginPath();
-          ctxRef.arc(player.r + 25 + offT, 0, 4, 0, Math.PI * 2);
+          ctxRef.arc(targetRadius + 25 + offT, 0, 4, 0, Math.PI * 2);
           ctxRef.fill();
       }
       else if(w.style === "fishing_rod") {
-          const offF = player.attackProgress * 20;
+          const offF = targetProgress * 20;
           ctxRef.fillStyle = "#8b4513";
-          ctxRef.fillRect(player.r + offF, -2, 70, 4); 
+          ctxRef.fillRect(targetRadius + offF, -2, 70, 4); 
           ctxRef.fillStyle = "#5d4037";
-          ctxRef.fillRect(player.r + 70 + offF, -1, 15, 2);
+          ctxRef.fillRect(targetRadius + 70 + offF, -1, 15, 2);
 
-          if (state.isFishing) {
-              const pontaX = player.r + 85 + offF;
+          const isLocalPesca = (target === player && state.isFishing);
+          if (isLocalPesca) {
+              const pontaX = targetRadius + 85 + offF;
               const pontaY = 0;
               const dx = player.anzolDestX - player.x;
               const dy = player.anzolDestY - player.y;
@@ -774,28 +777,32 @@ else if (w.style === "pickaxe") {
           ctxRef.strokeStyle = "#8b4513";
           ctxRef.lineWidth = 4;
           ctxRef.beginPath();
-          ctxRef.arc(player.r + 5, 0, 25, -Math.PI/2, Math.PI/2);
+          ctxRef.arc(targetRadius + 5, 0, 25, -Math.PI/2, Math.PI/2);
           ctxRef.stroke();
-          const tension = (player.bowCharge || 0) * 18;
+          const tension = (target === player ? (player.bowCharge || 0) : 0) * 18;
           ctxRef.strokeStyle = "#eee";
           ctxRef.lineWidth = 1;
           ctxRef.beginPath();
-          ctxRef.moveTo(player.r + 5, -25);
-          ctxRef.lineTo(player.r + 5 - tension, 0);
-          ctxRef.lineTo(player.r + 5, 25);
+          ctxRef.moveTo(targetRadius + 5, -25);
+          ctxRef.lineTo(targetRadius + 5 - tension, 0);
+          ctxRef.lineTo(targetRadius + 5, 25);
           ctxRef.stroke();
       }
   }
 
-  // --- 4. CORPO DO PLAYER (CÍRCULO) ---
+  // --- 4. CORPO DO PLAYER COM BORDA ESTILO ZOMBS.IO ---
   ctxRef.fillStyle = "#d2b48c"; 
   ctxRef.beginPath(); 
-  ctxRef.arc(0, 0, player.r, 0, Math.PI*2); 
+  ctxRef.arc(0, 0, targetRadius, 0, Math.PI*2); 
   ctxRef.fill();
+  // Borda cinza escura suave (2px)
+  ctxRef.strokeStyle = "#3a3a3a";
+  ctxRef.lineWidth = 2.2;
+  ctxRef.stroke();
   
   // --- 5. MÃOS PADRÃO (SÓ SÃO DESENHADAS SE NÃO ESTIVER USANDO MACHADO/PICARETA) ---
   if (!isTwoHanded) {
-      const hands = [{x: player.r, y: -14}, {x: player.r, y: 14}];
+      const hands = [{x: targetRadius, y: -14}, {x: targetRadius, y: 14}];
       hands.forEach(h => {
           ctxRef.save(); 
           ctxRef.translate(h.x + off, h.y);
@@ -803,6 +810,10 @@ else if (w.style === "pickaxe") {
           ctxRef.beginPath(); 
           ctxRef.arc(0, 0, 7, 0, Math.PI*2); 
           ctxRef.fill();
+          // Borda nas mãos também
+          ctxRef.strokeStyle = "#3a3a3a";
+          ctxRef.lineWidth = 1.8;
+          ctxRef.stroke();
           ctxRef.restore();
       });
   }

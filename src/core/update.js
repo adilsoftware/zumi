@@ -16,6 +16,7 @@ import { atualizarVagalumes, cleanDeadFishes, handleFishRespawn, spawnAnimal, sp
 import { hintSystem } from '../ui/hud.js';
 import { joystick, keys, lerGamepad, mouse, touchAim, touchMove } from '../ui/input.js';
 import { atualizarCursorGamepad, bauMaisProximo, devolverItemArrastado, fecharInventario, prepararTelaDeMorte, removerSacola, renascerNaCama } from '../ui/menus.js';
+import { otherPlayers, causarDanoPvP } from '../net/multiplayer.js';
 
 export function update(){
     const agora = Date.now();
@@ -835,8 +836,9 @@ if(isMobile && touchMove.active){
 const nearbyStuff = SpatialGrid.getNearby(player.x, player.y);
 
 nearbyStuff.forEach(res => {
-    if (res.type === "stick" || res.type === "feather") return; // Itens de coleta não barram o player
-    if (ESTRUTURAS_ATRAVESSAVEIS.includes(res.type)) return;      // Cabana, cama e localizador: dá para entrar/passar
+    if (!res.alive) return; // ✅ CORREÇÃO: Árvores e pedras destruídas NUNCA mais barram o player!
+    if (res.type === "stick" || res.type === "feather") return; 
+    if (ESTRUTURAS_ATRAVESSAVEIS.includes(res.type)) return;      
 
     const dx = player.x - res.x;
     const dy = player.y - (res.type === "palm" ? res.y + 10 : res.y);
@@ -850,6 +852,22 @@ nearbyStuff.forEach(res => {
         const overlap = (player.r + colRadius) - dist;
         player.x += Math.cos(angle) * overlap;
         player.y += Math.sin(angle) * overlap;
+    }
+});
+
+// 👥 COLISÃO SÓLIDA COM OUTROS JOGADORES (Um não atravessa o outro)
+Object.keys(otherPlayers).forEach(id => {
+    const op = otherPlayers[id];
+    const dx = player.x - op.x;
+    const dy = player.y - op.y;
+    const dist = Math.hypot(dx, dy);
+    const minDist = player.r + 20;
+
+    if (dist < minDist && dist > 0) {
+        const angleCol = Math.atan2(dy, dx);
+        const overlap = minDist - dist;
+        player.x += Math.cos(angleCol) * overlap;
+        player.y += Math.sin(angleCol) * overlap;
     }
 });
 // Colisão OTIMIZADA: Apenas fogueiras se afastam de objetos
@@ -1463,7 +1481,15 @@ if (tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.crafti
                 }
             }
         });
-
+// --- E. PVP: DANO NO OUTRO JOGADOR BASEADO NA ARMA (SEM KNOCKBACK) ---
+        Object.keys(otherPlayers).forEach(id => {
+            const op = otherPlayers[id];
+            const distHit = Math.hypot(hx - op.x, hy - op.y);
+            if (distHit < 20 + 20) { // Se a ponta da arma encostar no outro jogador
+                causarDanoPvP(id, w.damage);
+                createParticles(hx, hy, "#ff4d4d", 6, 1.0, player.angle, true);
+            }
+        });
         // --- D. ENXADA (NOVO): colhe plantação pronta ou planta semente nova ---
         if (w.style === "hoe") {
             const plantacaoAlvo = state.resources.find(res => res.alive && res.type === "plantacao" && res.ready &&

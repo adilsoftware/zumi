@@ -1,5 +1,5 @@
 // 🧟 ZUMI.IO — ponto de entrada
-import './style.css';
+
 import { getAudioContext } from './audio/sounds.js';
 import { MAP } from './core/constants.js';
 import { findSafeSpawn, isInRiver, isInSand, mountains } from './world/map.js';
@@ -12,6 +12,7 @@ import { update } from './core/update.js';
 import { corPicker, player } from './entities/player.js';
 import { semearFlores, spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
 import { entrarFullscreen } from './ui/hud.js';
+import { conectarMultiplayer, enviarPosicao } from './net/multiplayer.js';
 
 function loop(timestamp) {
   if (!state.running) return;
@@ -24,13 +25,11 @@ function loop(timestamp) {
   state.dt = Math.min(deltaTimeMS / 16.67, 2.0);
 
   update(); 
+  enviarPosicao();
   draw(); 
 
   requestAnimationFrame(loop);
 }
-// 🔥 O SEGREDO: O mundo começa a rodar sozinho IMEDIATAMENTE (Solto do botão)
-state.running = true;
-requestAnimationFrame(loop);
 // === INICIAR JOGO AO CLICAR NO BOTÃO ===
 const btnIniciar = document.getElementById("startBtn");
 if (btnIniciar) {
@@ -81,22 +80,19 @@ if (btnIniciar) {
         player.stamina = player.maxStamina;
         player.dead = false;
 
-        // Posição segura garantida:
-        if (typeof findSafeSpawn === "function") {
-            try {
-                const safeStart = findSafeSpawn();
-                if (safeStart && safeStart.x !== undefined) {
-                    player.x = safeStart.x;
-                    player.y = safeStart.y;
-                }
-            } catch (err) {
-                player.x = MAP / 2;
-                player.y = MAP / 2 - 2500;
-            }
-        }
+        // Posição segura garantida no centro do mapa para teste multiplayer
+        player.x = 13000 + (Math.random() > 0.5 ? 50 : -50);
+        player.y = 10500;
+
+        state.worldTime = 0;
+        state.isDay = true;      // Força começar de dia
+        state.isRaining = false;  // Sem chuva
+        state.currentWeather = "clear";
+        state.cloudCoverage = 0;
 
         // ESCONDE O MENU E LIBERA O CONTROLE DO JOGADOR:
         state.isGameStarted = true;
+        conectarMultiplayer();
         const menuOverlay = document.getElementById("overlay");
         if (menuOverlay) menuOverlay.style.display = "none";
 
@@ -247,3 +243,5 @@ function inicializarMundo() {
   }
 }
 inicializarMundo();
+state.running = true;
+requestAnimationFrame(loop);

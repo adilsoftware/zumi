@@ -48,7 +48,7 @@ export const state = {
   zombies: [],
   resources: [],
   animals: [],
-  running: false,
+  running: true,
   lastTime: 0,
   dt: 1,
   passaroSoundTimer: 0,

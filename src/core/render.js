@@ -1,5 +1,5 @@
 // 🎨 RENDERIZAÇÃO (um frame)
-
+import { desenharOutrosJogadores } from '../net/multiplayer.js';
 import { MAP, MOUNTAIN_COLOR, NIGHT_DURATION, SAND_COLOR, SAND_WIDTH } from './constants.js';
 import { desenharBau, desenharCabana, desenharCama, desenharMarcadorBase, desenharSacola } from '../ui/drawings.js';
 import { circularRiver, mountains, rivers } from '../world/map.js';
@@ -887,6 +887,7 @@ if(obj.hp < obj.maxHp){
 }
  } else if(obj.t==='p') drawPlayer(ctx, player.x-camX(), player.y-camY(), player.angle, player.hidden);
   });
+desenharOutrosJogadores(ctx, camX(), camY());
 drawAlgae(camX(), camY());
   particles.forEach(p => {
       ctx.save();

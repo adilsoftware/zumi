@@ -823,3 +823,16 @@ if (state.isGameStarted && !isMobile && !state.inventoryOpen && !state.craftingO
         }
     }
 });
+// Impede o zoom com Ctrl + Rodinha do mouse
+window.addEventListener("wheel", (e) => {
+    if (e.ctrlKey) {
+        e.preventDefault();
+    }
+}, { passive: false });
+
+// Impede o zoom com teclas de atalho (Ctrl + '+' ou '-')
+window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && (e.key === "+" || e.key === "-" || e.key === "=" || e.key === "0")) {
+        e.preventDefault();
+    }
+});
