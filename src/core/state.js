@@ -88,6 +88,9 @@ export const state = {
   currentServer: "brasil",
   mapResourcesByIdx: [],
   bushesByIdx: [],
+  isMultiplayer: false,
+  chatMessages: [],
+  chatOpen: false,
 };
 
 export const canvas = document.getElementById("game");

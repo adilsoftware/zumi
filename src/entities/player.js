@@ -13,7 +13,7 @@ import { createParticles } from './particles.js';
 import { hintSystem } from '../ui/hud.js';
 import { mouse } from '../ui/input.js';
 import { criarSacolaDeItens } from '../ui/menus.js';
-import { enviarEstrutura, enviarEstruturaDestruida, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
+import { enviarDanoEstrutura, enviarEstrutura, enviarEstruturaDestruida, enviarTiroFlecha, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
 
 export const player = {
   x: MAP / 2, 
@@ -198,11 +198,14 @@ export function flechaBateuEmObstaculo(a) {
                     createParticles(px, py, "#ffeb3b", 4, 1.8); // faíscas
                     tocarSom(SONS.ferramenta_fraca);
                 } else if (tipo === "wall_wood") {
-                    res.hp -= a.damage || 15;
+                    if (!a.isRemote) {
+                        res.hp -= a.damage || 15;
+                        if (res.hp <= 0) destruirEstrutura(res);
+                        else if (res.id) enviarDanoEstrutura(res.id, res.hp);
+                    }
                     createParticles(px, py, "#8d6e63", 6, 1.3);
                     createParticles(px, py, "#ffeb3b", 3, 1.6);
                     tocarSom(SONS.ferramenta_fraca);
-                    if (res.hp <= 0) destruirEstrutura(res);
                 } else {
                     createParticles(px, py, tipo === "palm" ? "#27ae60" : "#6d4c41", 6, 1.2);
                     createParticles(px, py, "#8d6e63", 3, 1.0);
@@ -363,7 +366,13 @@ export function shootArrowCharged(charge) {
         active: true,
         damage: Math.round(15 + charge * 25)
     });
-
+        enviarTiroFlecha({
+        x: player.x, y: player.y, angle: player.angle,
+        vx: Math.cos(player.angle) * arrowSpeed,
+        vy: Math.sin(player.angle) * arrowSpeed,
+        maxDist: 400 + charge * 400,
+        damage: Math.round(15 + charge * 25)
+    });
     gastarDoInventario("arrow", 1); // Gasta a flecha real da mochila!
     contarFlechas();
     tocarSom(SONS.selecionar); 

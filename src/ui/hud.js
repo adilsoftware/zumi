@@ -424,6 +424,23 @@ ctx.fillStyle = "#fff";
 ctx.font = "30px Arial";
 ctx.textAlign = "center";
 ctx.fillText("⚙️", configBtnX + configBtnW/2, configBtnY + configBtnH/2 + 10);
+const chatBtnX = canvas.width - 310;
+const chatBtnY = 15;
+const chatBtnW = 60;
+const chatBtnH = 60;
+
+ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+ctx.strokeStyle = "#3498db";
+ctx.lineWidth = 2;
+ctx.beginPath();
+ctx.roundRect(chatBtnX, chatBtnY, chatBtnW, chatBtnH, 10);
+ctx.fill();
+ctx.stroke();
+
+ctx.fillStyle = "#fff";
+ctx.font = "28px Arial";
+ctx.textAlign = "center";
+ctx.fillText("💬", chatBtnX + chatBtnW / 2, chatBtnY + chatBtnH / 2 + 10);
 
 const itemAtivoM = player.slots[state.activeSlot];
 const consumiveisM = ["apple", "grape", "pepper", "meat", "fish", "coconut"];

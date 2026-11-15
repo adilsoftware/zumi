@@ -1,5 +1,5 @@
 // 🎨 RENDERIZAÇÃO (um frame)
-import { desenharOutrosJogadores } from '../net/multiplayer.js';
+import { desenharBalaoFala, desenharOutrosJogadores } from '../net/multiplayer.js';
 import { MAP, MOUNTAIN_COLOR, NIGHT_DURATION, SAND_COLOR, SAND_WIDTH } from './constants.js';
 import { desenharBau, desenharCabana, desenharCama, desenharMarcadorBase, desenharSacola } from '../ui/drawings.js';
 import { circularRiver, mountains, rivers } from '../world/map.js';
@@ -887,6 +887,7 @@ if(obj.hp < obj.maxHp){
 }
  } else if(obj.t==='p') {
      drawPlayer(ctx, player.x-camX(), player.y-camY(), player.angle, player.hidden);
+     if (player.chatTimer > 0) player.chatTimer -= state.dt;
      if (state.isGameStarted && !player.dead && !player.hidden) {
          ctx.save();
          ctx.fillStyle = "#ffffff";
@@ -898,6 +899,9 @@ if(obj.hp < obj.maxHp){
          ctx.strokeText(nomeLocal, player.x - camX(), player.y - camY() - 34);
          ctx.fillText(nomeLocal, player.x - camX(), player.y - camY() - 34);
          ctx.restore();
+         if (player.chatText && player.chatTimer > 0) {
+             desenharBalaoFala(ctx, player.x - camX(), player.y - camY() - 50, player.chatText);
+         }
      }
  }  });
 desenharOutrosJogadores(ctx, camX(), camY());

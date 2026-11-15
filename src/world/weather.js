@@ -28,13 +28,10 @@ for (let i = 0; i < 10; i++) {
     });
 }
 
-// ==========================================
 // 1. ATUALIZAÇÃO LÓGICA DO CLIMA
-// ==========================================
-export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem, isGameStarted, createParticles, addScreenShake) {
-    if (!isGameStarted || player.dead) return;
+export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem, isGameStarted, createParticles, addScreenShake, isMultiplayer = false) {    if (!isGameStarted || player.dead) return;
 
-    if (passouUmSegundo) {
+    if (!isMultiplayer && passouUmSegundo) {
         weatherState.timer--;
 
         if (weatherState.timer <= 0) {
@@ -79,7 +76,7 @@ export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem,
     weatherState.cloudCoverage += (targetCoverage - weatherState.cloudCoverage) * 0.015 * dt;
 
     // LÓGICA DE RAIOS REAIS DURANTE A TEMPESTADE
-    if (weatherState.current === "storm") {
+    if (!isMultiplayer && weatherState.current === "storm") {
         weatherState.nextLightningTimer -= 1 * dt;
         if (weatherState.nextLightningTimer <= 0) {
             weatherState.lightningFlash = 1.0;

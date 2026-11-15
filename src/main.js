@@ -13,7 +13,7 @@ import { update } from './core/update.js';
 import { corPicker, marcadoresBase, player } from './entities/player.js';
 import { semearFlores, spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
 import { entrarFullscreen } from './ui/hud.js';
-import { aplicarEstruturaRede, conectarMultiplayer, enviarPosicao } from './net/multiplayer.js';
+import { aplicarEstruturaRede, aplicarEstadoMundo, conectarMultiplayer, enviarChat, enviarPosicao, fecharChat, sincronizarEntidadesRede } from './net/multiplayer.js';
 import { validarENormalizarNome } from './net/nameFilter.js';
 
 function loop(timestamp) {
@@ -46,11 +46,46 @@ function acharSpawnPerto(cx, cy) {
 }
 
 function iniciarPartida(worldData = null) {
+  state.isMultiplayer = Boolean(worldData);
+
   if (worldData && worldData.seed !== undefined && worldData.seed !== state.worldSeed) {
     inicializarMundo(worldData.seed);
   }
 
+  player.slots = new Array(27).fill(null);
+  player.weapon = 0;
+  player.wood = 0; player.stone = 0; player.gold = 0; player.sticks = 0; player.feather = 0;
+  player.daysSurvived = 1;
+  player.kills = 0;
+  player.chatText = "";
+  player.chatTimer = 0;
+
+  state.worldTime = 0;
+  resetWeather();
+  state.currentWeather = "clear";
+  state.isRaining = false;
+  state.isDay = true;
+  state.dayCount = 1;
+  state.zombieSpawnTimer = 0;
+  state.bloodMoonTimer = 0;
+  state.isBloodMoon = false;
+  state.avisouAnoitecer = false;
+  state.avisouAmanhecer = false;
+  state.currentMoon = null;
+  state.moonBannerTimer = 0;
+  state.explosions = [];
+  state.avisouBomber = false;
+  state.avisouBrute = false;
+  state.chatMessages = [];
+
   if (worldData) {
+    // Em multiplayer, zumbis, onças e coelhos vêm do servidor
+    state.zombies = [];
+    state.animals = [];
+    jaguars.length = 0;
+
+    aplicarEstadoMundo(worldData);
+
     if (Array.isArray(worldData.destroyedResources)) {
       worldData.destroyedResources.forEach(idx => {
         const res = state.mapResourcesByIdx[idx];
@@ -69,28 +104,10 @@ function iniciarPartida(worldData = null) {
     if (Array.isArray(worldData.structures)) {
       worldData.structures.forEach(obj => aplicarEstruturaRede(obj));
     }
+    if (worldData.entities) {
+      sincronizarEntidadesRede(worldData.entities);
+    }
   }
-
-  player.slots = new Array(27).fill(null);
-  player.weapon = 0;
-  player.wood = 0; player.stone = 0; player.gold = 0; player.sticks = 0; player.feather = 0;
-
-  state.worldTime = 0;
-  resetWeather();
-  state.currentWeather = "clear";
-  state.isRaining = false;
-  state.isDay = true;
-  state.dayCount = 1;
-  state.zombieSpawnTimer = 0;
-  state.bloodMoonTimer = 0;
-  state.isBloodMoon = false;
-  state.avisouAnoitecer = false;
-  state.avisouAmanhecer = false;
-  state.currentMoon = null;
-  state.moonBannerTimer = 0;
-  state.explosions = [];
-  state.avisouBomber = false;
-  state.avisouBrute = false;
 
   player.knockVX = 0;
   player.knockVY = 0;
@@ -105,7 +122,6 @@ function iniciarPartida(worldData = null) {
   player.temp = 100;
   player.dead = false;
 
-  // Posição segura garantida no centro do mapa
   const posSegura = acharSpawnPerto(13000 + (Math.random() > 0.5 ? 50 : -50), 10500);
   player.x = posSegura.x;
   player.y = posSegura.y;
@@ -124,6 +140,33 @@ function iniciarPartida(worldData = null) {
   }, 3000);
 
   if (isMobile) entrarFullscreen();
+}
+
+// === CHAT RÁPIDO ===
+const chatInput = document.getElementById("chatInput");
+const chatSendBtn = document.getElementById("chatSendBtn");
+
+function confirmarEnvioChat() {
+  if (!chatInput) return;
+  const txt = chatInput.value.trim();
+  if (txt) enviarChat(txt);
+  fecharChat();
+}
+
+if (chatInput) {
+  chatInput.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      confirmarEnvioChat();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      fecharChat();
+    }
+  });
+}
+if (chatSendBtn) {
+  chatSendBtn.addEventListener("click", confirmarEnvioChat);
 }
 
 // === MENU: NOME SALVO E INÍCIO DO JOGO ===
@@ -165,7 +208,7 @@ if (btnIniciar) {
     } catch (e) {
       console.warn("Erro ao iniciar áudio:", e);
     }
-
+    if (isMobile) entrarFullscreen();
     btnIniciar.disabled = true;
     btnIniciar.textContent = "Conectando...";
 
@@ -195,7 +238,6 @@ export function inicializarMundo(seed = null) {
   state.worldSeed = seed;
   const rng = seed != null ? criarPRNG(seed) : Math.random;
 
-  // Limpa qualquer estado anterior antes de gerar pela seed
   state.resources = [];
   state.animals = [];
   state.zombies = [];
@@ -308,7 +350,6 @@ export function inicializarMundo(seed = null) {
     }
   }
 
-  // Índices determinísticos para sincronizar quebra/respawn entre jogadores
   state.resources.forEach((r, idx) => {
     r._mapIdx = idx;
     state.mapResourcesByIdx[idx] = r;

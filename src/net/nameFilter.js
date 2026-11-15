@@ -1,4 +1,4 @@
-// 🛡️ VALIDAÇÃO E FILTRO DE NOMES DO JOGADOR
+// 🛡️ VALIDAÇÃO DE NOMES E FILTRO DE CHAT
 const PALAVRAS_PROIBIDAS = [
   "porra", "caralho", "cacete", "buceta", "xoxota", "xereca", "pussy",
   "puta", "puto", "vadia", "vagabunda", "vagabundo", "piranha", "rapariga",
@@ -34,9 +34,7 @@ export function validarENormalizarNome(raw) {
     .trim()
     .slice(0, 16);
 
-  if (!limpo) {
-    return { ok: true, name: "Zumi.io" };
-  }
+  if (!limpo) return { ok: true, name: "Zumi.io" };
 
   const norm = normalizarParaFiltro(limpo);
   const proibida = PALAVRAS_PROIBIDAS.some((p) => {
@@ -49,4 +47,22 @@ export function validarENormalizarNome(raw) {
   }
 
   return { ok: true, name: limpo };
+}
+
+export function limparTextoChat(raw) {
+  let limpo = String(raw || "")
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+
+  if (!limpo) return "";
+
+  const norm = normalizarParaFiltro(limpo);
+  const temProibida = PALAVRAS_PROIBIDAS.some((p) => {
+    const pn = normalizarParaFiltro(p);
+    return pn.length >= 3 && norm.includes(pn);
+  });
+
+  return temProibida ? "***" : limpo;
 }

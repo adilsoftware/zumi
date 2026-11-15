@@ -9,7 +9,7 @@ import { canvas, gpBotoesAnteriores, isMobile, state } from '../core/state.js';
 import { ESTRUTURAS_ATRAVESSAVEIS, ESTRUTURAS_BASE, camX, camY, cancelarPescaria, colocarEstruturaBase, corPicker, fecharAtaques, gastarDoInventario, pescaGame, pescaPuxar, player, resetPesca, tentarComerFruta } from '../entities/player.js';
 import { hintSystem } from './hud.js';
 import { MENU_TOGGLE_COOLDOWN, checkCraftClick, fecharInventario, getCraftItemPos, getDisplayRecipes, getInvLayout, handleChestSlotClick, handleSlotMovement, renascerNaCama, tentarAbrirBau, tratarCliqueSeletorCor, tryCraft } from './menus.js';
-import { enviarEstrutura, gerarIdEstrutura } from '../net/multiplayer.js';
+import { abrirChat, enviarEstrutura, gerarIdEstrutura } from '../net/multiplayer.js';
 
 function getTouchPos(touch){
   const rect = canvas.getBoundingClientRect();
@@ -56,7 +56,13 @@ if(isMobile){
           tocarSom(SONS.selecionar);
           continue;
       }
-
+      // 💬 Botão de Chat (Topo Direito)
+      const chatX = canvas.width - 310, chatY = 15, chatW = 60, chatH = 60;
+      if (tx >= chatX && tx <= chatX + chatW && ty >= chatY && ty <= chatY + chatH) {
+          abrirChat(keys, mouse);
+          tocarSom(SONS.selecionar);
+          continue;
+      }
       // 🎣 Minigame de pesca: toque na metade direita (fora da hotbar) puxa a linha
       if (!state.inventoryOpen && !state.craftingOpen && player.weapon === 7 && pescaGame.ativa &&
           tx > canvas.width * 0.5 && ty < canvas.height - 95) {
@@ -464,6 +470,12 @@ export function lerGamepad() {
     return resultado;
 }
 onkeydown = e => {
+    if (document.activeElement && document.activeElement.id === "chatInput") return;
+  if (e.key === "Enter" && state.isGameStarted && !player.dead && !state.inventoryOpen && !state.craftingOpen) {
+      e.preventDefault();
+      abrirChat(keys, mouse);
+      return;
+  }
   // 🛏️ Tela de morte com cama: Enter volta para a cama
   if (e.key === "Enter" && state.bedRespawnDisponivel && player.dead) { e.preventDefault(); renascerNaCama(); return; }
   // CORREÇÃO DO BUG: Se o jogo ainda não começou (câmera rodando no menu), ignora qualquer entrada do teclado!
@@ -572,6 +584,7 @@ window.addEventListener("contextmenu", e => {
     }
 });
 onkeyup = e => {
+    if (document.activeElement && document.activeElement.id === "chatInput") return;
   const k = e.key.toLowerCase();
   keys[k] = false;
   if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
