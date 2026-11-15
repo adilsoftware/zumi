@@ -1,4 +1,4 @@
-// 🗺️ GERAÇÃO DO AMBIENTE ESTÁTICO DO MAPA
+// 🗺️ GERAÇÃO DO AMBIENTE ESTÁTICO DO MAPA (Suporte a Seed)
 import { MAP, SAND_WIDTH, MOUNTAIN_COLOR } from '../core/constants.js';
 
 export const rivers = [];
@@ -46,19 +46,19 @@ export function findSafeSpawn() {
     return { x: spawnX, y: spawnY };
 }
 
-// 4. CRIAÇÃO DE PEDRAS E OURO (Helper)
-function makeRock(x, y, radius, color, type = "stone") {
+// 4. CRIAÇÃO DE PEDRAS E OURO (Helper com seed)
+function makeRock(x, y, radius, color, type = "stone", rng = Math.random) {
     const points = [];
-    const n = 6 + Math.floor(Math.random() * 5);
+    const n = 6 + Math.floor(rng() * 5);
     for (let i = 0; i < n; i++) {
         const angle = (Math.PI * 2 / n) * i;
-        const rad = radius * (0.7 + Math.random() * 0.6);
+        const rad = radius * (0.7 + rng() * 0.6);
         points.push({ x: Math.cos(angle) * rad, y: Math.sin(angle) * rad });
     }
     return { x, y, r: radius, color, points, type, hp: 100, active: true, respawnTimer: 0 };
 }
 
-// 5. GERAÇÃO DAS MONTANHAS (Com Pedras e Ouro)
+// 5. GERAÇÃO DAS MONTANHAS E ALGAS POR SEED
 const M_RADIUS = 1875;
 const mPos = [
     { x: M_RADIUS, y: M_RADIUS }, 
@@ -67,42 +67,50 @@ const mPos = [
     { x: MAP - M_RADIUS, y: MAP - M_RADIUS }
 ];
 
-mPos.forEach(pos => {
-    const m = { x: pos.x, y: pos.y, r: M_RADIUS, color: MOUNTAIN_COLOR, goldRocks: [], stoneRocks: [] };
-    for (let i = 0; i < 25; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const d = m.r * (0.4 + Math.random() * 0.5);
-        m.goldRocks.push(makeRock(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, 25, "#FFD700", "gold"));
-
-        const a2 = Math.random() * Math.PI * 2;
-        const d2 = m.r * (0.4 + Math.random() * 0.5);
-        m.stoneRocks.push(makeRock(m.x + Math.cos(a2) * d2, m.y + Math.sin(a2) * d2, 30, "#7f8c8d", "stone"));
-    }
-    mountains.push(m);
-});
-
-// 6. GERAÇÃO DAS ALGAS DO RIO
-function spawnAlgae(amount) {
+function spawnAlgae(amount, rng = Math.random) {
     if (!rivers || rivers.length === 0) return;
     const coresAlgas = ["#1b5e20", "#2ecc71", "#16a085", "#0a3d1d", "#27ae60"];
     const r = rivers[0];
 
     for (let i = 0; i < amount; i++) {
-        let clusterX = r.x + Math.random() * r.w;
-        let clusterY = r.y + Math.random() * r.h;
-        let numStalks = Math.floor(Math.random() * 3) + 1;
+        let clusterX = r.x + rng() * r.w;
+        let clusterY = r.y + rng() * r.h;
+        let numStalks = Math.floor(rng() * 3) + 1;
 
         let stalks = [];
         for (let j = 0; j < numStalks; j++) {
             stalks.push({
-                offX: (Math.random() - 0.5) * 25,
-                size: 30 + Math.random() * 40,
-                width: 6 + Math.random() * 6,
-                phase: Math.random() * Math.PI * 2,
-                color: coresAlgas[Math.floor(Math.random() * coresAlgas.length)]
+                offX: (rng() - 0.5) * 25,
+                size: 30 + rng() * 40,
+                width: 6 + rng() * 6,
+                phase: rng() * Math.PI * 2,
+                color: coresAlgas[Math.floor(rng() * coresAlgas.length)]
             });
         }
-        algae.push({ x: clusterX, y: clusterY, stalks: stalks, speed: 0.002 + Math.random() * 0.002 });
+        algae.push({ x: clusterX, y: clusterY, stalks: stalks, speed: 0.002 + rng() * 0.002 });
     }
 }
-spawnAlgae(150);
+
+export function gerarAmbienteEstatico(rng = Math.random) {
+    mountains.length = 0;
+    algae.length = 0;
+
+    mPos.forEach(pos => {
+        const m = { x: pos.x, y: pos.y, r: M_RADIUS, color: MOUNTAIN_COLOR, goldRocks: [], stoneRocks: [] };
+        for (let i = 0; i < 25; i++) {
+            const a = rng() * Math.PI * 2;
+            const d = m.r * (0.4 + rng() * 0.5);
+            m.goldRocks.push(makeRock(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, 25, "#FFD700", "gold", rng));
+
+            const a2 = rng() * Math.PI * 2;
+            const d2 = m.r * (0.4 + rng() * 0.5);
+            m.stoneRocks.push(makeRock(m.x + Math.cos(a2) * d2, m.y + Math.sin(a2) * d2, 30, "#7f8c8d", "stone", rng));
+        }
+        mountains.push(m);
+    });
+
+    spawnAlgae(150, rng);
+}
+
+// Gera uma prévia inicial para a câmera do menu
+gerarAmbienteEstatico(Math.random);

@@ -9,6 +9,7 @@ import { canvas, gpBotoesAnteriores, isMobile, state } from '../core/state.js';
 import { ESTRUTURAS_ATRAVESSAVEIS, ESTRUTURAS_BASE, camX, camY, cancelarPescaria, colocarEstruturaBase, corPicker, fecharAtaques, gastarDoInventario, pescaGame, pescaPuxar, player, resetPesca, tentarComerFruta } from '../entities/player.js';
 import { hintSystem } from './hud.js';
 import { MENU_TOGGLE_COOLDOWN, checkCraftClick, fecharInventario, getCraftItemPos, getDisplayRecipes, getInvLayout, handleChestSlotClick, handleSlotMovement, renascerNaCama, tentarAbrirBau, tratarCliqueSeletorCor, tryCraft } from './menus.js';
+import { enviarEstrutura, gerarIdEstrutura } from '../net/multiplayer.js';
 
 function getTouchPos(touch){
   const rect = canvas.getBoundingClientRect();
@@ -315,11 +316,12 @@ canvas.addEventListener("touchend", e => {
                     if (state.placingStructure === "campfire") {
     const novaFogueira = {
         type: "campfire", x: posX, y: posY,
-        r: 30, hp: 180, maxHp: 180, alive: true, fuel: 1000, id: Date.now()
+        r: 30, hp: 180, maxHp: 180, alive: true, fuel: 1000, id: gerarIdEstrutura()
     };
     state.resources.push(novaFogueira);
     SpatialGrid.insertStatic(novaFogueira); // <--- ADICIONE ESTA LINHA
- } 
+    enviarEstrutura(novaFogueira);
+} 
                         else if (state.placingStructure === "wall_wood") {
                         // 🧲 ENCAIXE INTELIGENTE NO MOBILE
                         const cercaPerto = state.resources.find(r => r.alive && r.type === "wall_wood" && Math.hypot(posX - r.x, posY - r.y) < 48);
@@ -341,10 +343,11 @@ canvas.addEventListener("touchend", e => {
                         const novaCerca = {
         type: "wall_wood", x: posX, y: posY,
         r: 24, hp: 400, maxHp: 400, alive: true,
-        angle: state.currentStructureAngle, id: Date.now()
+        angle: state.currentStructureAngle, id: gerarIdEstrutura()
     };
     state.resources.push(novaCerca);
     SpatialGrid.insertStatic(novaCerca); // <--- ADICIONE ESTA LINHA
+    enviarEstrutura(novaCerca);
 } else if (ESTRUTURAS_BASE.includes(state.placingStructure)) {
                         colocarEstruturaBase(state.placingStructure, posX, posY);
 }
@@ -744,10 +747,11 @@ if (state.isGameStarted && !isMobile && !state.inventoryOpen && !state.craftingO
             if (state.placingStructure === "campfire") {
     const novaFogueira = {
         type: "campfire", x: worldX, y: worldY,
-        r: 30, hp: 180, maxHp: 180, alive: true, fuel: 1000, id: Date.now()
+        r: 30, hp: 180, maxHp: 180, alive: true, fuel: 1000, id: gerarIdEstrutura()
     };
     state.resources.push(novaFogueira);
     SpatialGrid.insertStatic(novaFogueira); // <--- ADICIONE ESTA LINHA
+    enviarEstrutura(novaFogueira);
 } else if (state.placingStructure === "wall_wood") {
                 // 🧲 ENCAIXE INTELIGENTE DA CERCA (Conecta em Quina ou Reta)
                 const cercaPerto = state.resources.find(r => r.alive && r.type === "wall_wood" && Math.hypot(worldX - r.x, worldY - r.y) < 48);
@@ -769,10 +773,11 @@ if (state.isGameStarted && !isMobile && !state.inventoryOpen && !state.craftingO
                 const novaCerca = {
         type: "wall_wood", x: worldX, y: worldY,
         r: 24, hp: 400, maxHp: 400, alive: true,
-        angle: state.currentStructureAngle, id: Date.now()
+        angle: state.currentStructureAngle, id: gerarIdEstrutura()
     };
     state.resources.push(novaCerca);
     SpatialGrid.insertStatic(novaCerca); // <--- ADICIONE ESTA LINHA
+    enviarEstrutura(novaCerca);
 } else if (ESTRUTURAS_BASE.includes(state.placingStructure)) {
                 colocarEstruturaBase(state.placingStructure, worldX, worldY);
 }

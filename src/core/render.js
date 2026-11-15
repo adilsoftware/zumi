@@ -885,8 +885,21 @@ if(obj.hp < obj.maxHp){
   ctx.fillStyle = obj.color;
   ctx.fillRect(bx, by, barW * hpPct, barH);
 }
- } else if(obj.t==='p') drawPlayer(ctx, player.x-camX(), player.y-camY(), player.angle, player.hidden);
-  });
+ } else if(obj.t==='p') {
+     drawPlayer(ctx, player.x-camX(), player.y-camY(), player.angle, player.hidden);
+     if (state.isGameStarted && !player.dead && !player.hidden) {
+         ctx.save();
+         ctx.fillStyle = "#ffffff";
+         ctx.strokeStyle = "rgba(0, 0, 0, 0.75)";
+         ctx.lineWidth = 3;
+         ctx.font = "bold 13px Arial";
+         ctx.textAlign = "center";
+         const nomeLocal = player.name || "Zumi.io";
+         ctx.strokeText(nomeLocal, player.x - camX(), player.y - camY() - 34);
+         ctx.fillText(nomeLocal, player.x - camX(), player.y - camY() - 34);
+         ctx.restore();
+     }
+ }  });
 desenharOutrosJogadores(ctx, camX(), camY());
 drawAlgae(camX(), camY());
   particles.forEach(p => {

@@ -13,6 +13,7 @@ import { createParticles } from './particles.js';
 import { hintSystem } from '../ui/hud.js';
 import { mouse } from '../ui/input.js';
 import { criarSacolaDeItens } from '../ui/menus.js';
+import { enviarEstrutura, enviarEstruturaDestruida, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
 
 export const player = {
   x: MAP / 2, 
@@ -266,53 +267,62 @@ export function camaAtiva() {
     if (!player.respawnPoint) return null;
     return state.resources.find(r => r.alive && r.type === "bed" && r.id === player.respawnPoint.bedId) || null;
 }
-export function colocarEstruturaBase(tipo, x, y) {
-    const id = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+export function colocarEstruturaBase(tipo, x, y, fromNetwork = false, netObj = null) {
+    const id = netObj ? netObj.id : gerarIdEstrutura();
+    const ownerId = netObj ? netObj.ownerId : getMeuSocketId();
     let obj;
     if (tipo === "base_marker") {
-        obj = { type: "base_marker", x, y, r: 14, hp: 100, maxHp: 100, alive: true, color: null, id };
+        obj = { type: "base_marker", x, y, r: 14, hp: netObj?.hp ?? 100, maxHp: 100, alive: true, color: netObj?.color ?? null, id, ownerId };
     } else if (tipo === "cabin") {
-        obj = { type: "cabin", x, y, r: 55, hp: 600, maxHp: 600, alive: true, id };
+        obj = { type: "cabin", x, y, r: 55, hp: netObj?.hp ?? 600, maxHp: 600, alive: true, id, ownerId };
     } else if (tipo === "chest") {
-        obj = { type: "chest", x, y, r: 24, hp: 400, maxHp: 400, alive: true, id, slots: new Array(10).fill(null) };
+        const slots = netObj?.slots ? netObj.slots.map(s => s ? { ...s } : null) : new Array(10).fill(null);
+        obj = { type: "chest", x, y, r: 24, hp: netObj?.hp ?? 400, maxHp: 400, alive: true, id, ownerId, slots };
     } else {
-        obj = { type: "bed", x, y, r: 26, hp: 250, maxHp: 250, alive: true, id };
+        obj = { type: "bed", x, y, r: 26, hp: netObj?.hp ?? 250, maxHp: 250, alive: true, id, ownerId };
     }
     state.resources.push(obj);
     SpatialGrid.insertStatic(obj);
 
     if (tipo === "base_marker") {
         marcadoresBase.push(obj);
-        corPicker.ativo = true;      // abre o seletor de cores
-        corPicker.marker = obj;
-    } else if (tipo === "cabin") {
-        hintSystem.show("CABANA PRONTA! Dentro dela você se esconde dos zumbis e se aquece.", "tip");
-    } else if (tipo === "chest") {
-        hintSystem.show(isMobile ? "BAÚ PRONTO! Chegue perto e toque nele para abrir." : "BAÚ PRONTO! Chegue perto e clique nele para abrir.", "tip");
-    } else {
-        // Só existe uma cama ativa: a antiga é desmontada
+        if (!fromNetwork) {
+            corPicker.ativo = true;
+            corPicker.marker = obj;
+        }
+    } else if (tipo === "bed") {
         state.resources.forEach(r => {
-            if (r !== obj && r.alive && r.type === "bed") {
+            if (r !== obj && r.alive && r.type === "bed" && (!r.ownerId || r.ownerId === ownerId)) {
                 r.alive = false;
                 r.destroyedFx = true;
                 SpatialGrid.removeStatic(r);
                 createParticles(r.x, r.y, "#8d6e63", 8, 1.0);
             }
         });
-        player.respawnPoint = { x: obj.x, y: obj.y, bedId: obj.id };
-        hintSystem.show("CAMA POSICIONADA! Se você morrer, poderá renascer aqui.", "tip");
+        if (!fromNetwork) {
+            player.respawnPoint = { x: obj.x, y: obj.y, bedId: obj.id };
+            hintSystem.show("CAMA POSICIONADA! Se você morrer, poderá renascer aqui.", "tip");
+        }
+    } else if (!fromNetwork) {
+        if (tipo === "cabin") {
+            hintSystem.show("CABANA PRONTA! Dentro dela você se esconde dos zumbis e se aquece.", "tip");
+        } else if (tipo === "chest") {
+            hintSystem.show(isMobile ? "BAÚ PRONTO! Chegue perto e toque nele para abrir." : "BAÚ PRONTO! Chegue perto e clique nele para abrir.", "tip");
+        }
     }
-    createParticles(x, y, "#8d6e63", 8, 1.0);
+
+    if (!fromNetwork) {
+        createParticles(x, y, "#8d6e63", 8, 1.0);
+        enviarEstrutura(obj);
+    }
     return obj;
 }
-// ===========================================================================
-
-// 🧱 Destrói cerca/fogueira com feedback visual/sonoro e tira da SpatialGrid
-export function destruirEstrutura(res) {
+export function destruirEstrutura(res, fromNetwork = false) {
   if (!res || res.destroyedFx) return;
   res.destroyedFx = true;
   res.alive = false;
   SpatialGrid.removeStatic(res);
+  if (!fromNetwork && res.id !== undefined) enviarEstruturaDestruida(res.id);
   if (res.type === "chest" && res.slots && res.slots.some(s => s)) criarSacolaDeItens(res.x, res.y, res.slots); // 🎒 itens caem no chão
   createParticles(res.x, res.y, res.type === "campfire" ? "#e67e22" : "#8d6e63", 14, 1.6);
   createParticles(res.x, res.y, "#5d4037", 10, 1.2);

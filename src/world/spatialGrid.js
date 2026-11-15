@@ -3,7 +3,11 @@ export const SpatialGrid = {
     cellSize: 250,
     staticCells: new Map(),
     dynamicCells: new Map(),
-    nearbyBuffer: [], // Reutiliza sempre o mesmo array para evitar criar lixo de memória
+    nearbyBuffer: [],
+
+    clearStatic() {
+        this.staticCells.clear();
+    },
 
     insertStatic(obj) {
         const cx = Math.floor(obj.x / this.cellSize);
@@ -13,7 +17,6 @@ export const SpatialGrid = {
         this.staticCells.get(key).push(obj);
     },
 
-    // Remove um objeto estático da grade (ex.: cerca/fogueira destruída), evitando hitbox invisível
     removeStatic(obj) {
         const cx = Math.floor(obj.x / this.cellSize);
         const cy = Math.floor(obj.y / this.cellSize);
@@ -21,7 +24,6 @@ export const SpatialGrid = {
         let lista = this.staticCells.get(key);
         let idx = lista ? lista.indexOf(obj) : -1;
         if (idx === -1) {
-            // Objeto pode ter sido empurrado de célula (fogueiras deslizam): procura nas células vizinhas
             for (let i = -1; i <= 1 && idx === -1; i++) {
                 for (let j = -1; j <= 1 && idx === -1; j++) {
                     const l2 = this.staticCells.get(`${cx + i},${cy + j}`);
@@ -33,7 +35,7 @@ export const SpatialGrid = {
             }
         }
         if (lista && idx !== -1) {
-            lista[idx] = lista[lista.length - 1]; // troca com o último e remove (O(1))
+            lista[idx] = lista[lista.length - 1];
             lista.pop();
         }
     },
@@ -51,19 +53,17 @@ export const SpatialGrid = {
     },
 
     getNearby(x, y) {
-        this.nearbyBuffer.length = 0; // Limpa o buffer sem desalocar
+        this.nearbyBuffer.length = 0;
         const cx = Math.floor(x / this.cellSize);
         const cy = Math.floor(y / this.cellSize);
 
         for (let i = -1; i <= 1; i++) {
             for (let j = -1; j <= 1; j++) {
                 const key = `${cx + i},${cy + j}`;
-                
                 const statics = this.staticCells.get(key);
                 if (statics) {
                     for (let k = 0; k < statics.length; k++) this.nearbyBuffer.push(statics[k]);
                 }
-                
                 const dynamics = this.dynamicCells.get(key);
                 if (dynamics) {
                     for (let k = 0; k < dynamics.length; k++) this.nearbyBuffer.push(dynamics[k]);

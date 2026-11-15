@@ -12,6 +12,7 @@ import { createParticles } from '../entities/particles.js';
 import { CORES_MARCADOR, adicionarAoInventario, camaAtiva, corPicker, fecharAtaques, gastarDoInventario, player, resetPesca } from '../entities/player.js';
 import { hintSystem, wrapText } from './hud.js';
 import { mouse } from './input.js';
+import { enviarBauAtualizado, enviarCorEstrutura } from '../net/multiplayer.js';
 
 const startBtn = document.getElementById("startBtn"); // você já deve ter esse
 const manualBtn = document.getElementById("manualBtn");
@@ -137,6 +138,9 @@ export function tratarCliqueSeletorCor(mx, my) {
         const bx = L.cx0 + i * L.passo;
         if (Math.hypot(mx - bx, my - L.cy) <= L.raio + 8) {
             if (corPicker.marker) corPicker.marker.color = CORES_MARCADOR[i].cor;
+            if (corPicker.marker && corPicker.marker.id) {
+    enviarCorEstrutura(corPicker.marker.id, corPicker.marker.color);
+}
             corPicker.ativo = false;
             corPicker.marker = null;
             tocarSom(SONS.selecionar);
@@ -345,6 +349,7 @@ export function handleChestSlotClick(slotIndex) {
     // Se a mão veio da hotbar, atualiza a arma equipada
     const itemAtivo = player.slots[state.activeSlot];
     player.weapon = getWeaponIndexFromKey(itemAtivo ? itemAtivo.id : "hand");
+    if (bau.type === "chest" && bau.id) enviarBauAtualizado(bau.id, bau.slots);
 }
 function desenharCaixaSlotBau(x, y, size, i) {
     const bau = state.activeChest;
@@ -811,6 +816,7 @@ export function devolverItemArrastado() {
                 if (livre !== -1) bauOrigem.slots[livre] = player.draggingItem;
                 else adicionarAoInventario(player.draggingItem.id, player.draggingItem.count);
             }
+            if (bauOrigem.type === "chest" && bauOrigem.id) enviarBauAtualizado(bauOrigem.id, bauOrigem.slots);
         }
         // Se o slot de onde saiu estiver livre, devolve para ele:
         else if (player.draggingSourceIndex !== null && player.slots[player.draggingSourceIndex] === null) {

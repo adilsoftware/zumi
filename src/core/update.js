@@ -16,7 +16,7 @@ import { atualizarVagalumes, cleanDeadFishes, handleFishRespawn, spawnAnimal, sp
 import { hintSystem } from '../ui/hud.js';
 import { joystick, keys, lerGamepad, mouse, touchAim, touchMove } from '../ui/input.js';
 import { atualizarCursorGamepad, bauMaisProximo, devolverItemArrastado, fecharInventario, prepararTelaDeMorte, removerSacola, renascerNaCama } from '../ui/menus.js';
-import { otherPlayers, causarDanoPvP } from '../net/multiplayer.js';
+import { otherPlayers, causarDanoPvP, avisarMorteServidor, enviarArbustoColhido, enviarRecursoDanificado, enviarRecursoDestruido } from '../net/multiplayer.js';
 
 export function update(){
     const agora = Date.now();
@@ -139,7 +139,6 @@ if (state.isGameStarted && !player.dead) {
     }};
 // 🔒 Trava a simulação fora de partida (menu) ou após a morte: nada de dano/IA/entidades rodando à toa
 if (!state.isGameStarted || player.dead) return;
-
 // 📦 Baú aberto: fecha sozinho se você se afastar, se ele for destruído ou se a mochila fechar
 if (state.activeChest) {
     const distBau = Math.hypot(player.x - state.activeChest.x, player.y - state.activeChest.y);
@@ -752,6 +751,7 @@ if(player.hp <= 0 && !player.dead) {
   
   prepararTelaDeMorte(); // 🛏️ Game Over diferenciado se houver cama viva
   document.getElementById("gameOver").style.display = "flex";
+  avisarMorteServidor();
 }
 // === CONTROLE DE STAMINA (APÓS UPDATE) ===
 if (player.stamina <= 0) {
@@ -1262,6 +1262,7 @@ if(res.type === "stick"){
   if(Math.hypot(player.x - res.x, player.y - res.y) < player.r + res.r){
     if(player.sticks < LIMITES.recursos) {
       res.alive = false;
+      if (res._mapIdx !== undefined) enviarRecursoDestruido(res._mapIdx, res.type);
       res.respawnTimer = 0;
       player.sticks = Math.min(LIMITES.recursos, player.sticks + 1);
       adicionarAoInventario("sticks", 1); // <- Aparece na mochila!
@@ -1342,6 +1343,7 @@ if (tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.crafti
 
                     const coletado = adicionarAoInventario(fruitId, 1); 
                     if (coletado) {
+                        if (b._bushIdx !== undefined) enviarArbustoColhido(b._bushIdx);
                         tocarSom(SONS.fruta);
                         createParticles(hx, hy, b.fruitColor || "#ff4d4d", 8, 1, null, true);
                     } else {
@@ -1373,6 +1375,8 @@ if (tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.crafti
                         createParticles(hx, hy, res.type === "tree" ? "#6d4c41" : "#27ae60", 6, 1.0, player.angle);
 
                         if (res.hp <= 0) {
+                            if (res._mapIdx !== undefined) enviarRecursoDestruido(res._mapIdx, res.type);
+
                             res.alive = false;
                             res.respawnTimer = 0;
                             state.screenShake = Math.max(state.screenShake, 11); 
@@ -1392,10 +1396,12 @@ if (tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.crafti
                                 adicionarAoInventario("coconut", 1);
                                 createParticles(res.x, res.y, "#ffffff", 8, 1.2, player.angle);
                             }
+                        } else if (res._mapIdx !== undefined) {
+                            enviarRecursoDanificado(res._mapIdx, res.hp);
                         }
                     }
                 }
-            } 
+            }
             // --- MINERAÇÃO DE PEDRA / OURO ---
             else if (res.type === "stone" || res.type === "gold") {
                 if (w.style === "pickaxe") {
@@ -1406,6 +1412,8 @@ if (tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.crafti
                         createParticles(hx, hy, res.type === "gold" ? "#FFD700" : "#7f8c8d", 8, 1.0, player.angle);
 
                         if (res.hp <= 0) {
+                            if (res._mapIdx !== undefined) enviarRecursoDestruido(res._mapIdx, res.type);
+
                             res.alive = false;
                             res.respawnTimer = 0;
                             state.screenShake = Math.max(state.screenShake, 14); 
@@ -1419,6 +1427,8 @@ if (tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.crafti
                                 adicionarAoInventario("stone", 1);
                             }
                             if (res.ref) res.ref.active = false;
+                        } else if (res._mapIdx !== undefined) {
+                            enviarRecursoDanificado(res._mapIdx, res.hp);
                         }
                     }
                 }

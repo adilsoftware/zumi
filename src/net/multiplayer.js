@@ -1,29 +1,67 @@
-
 // src/net/multiplayer.js
 import { io } from "https://cdn.socket.io/4.8.4/socket.io.esm.min.js";
-import { player, drawPlayer } from '../entities/player.js';
+import { ESTRUTURAS_BASE, colocarEstruturaBase, destruirEstrutura, drawPlayer, marcadoresBase, player } from '../entities/player.js';
 import { canvas, state } from '../core/state.js';
 import { createParticles } from '../entities/particles.js';
 import { SONS, tocarSom } from '../audio/sounds.js';
+import { SpatialGrid } from '../world/spatialGrid.js';
+
+export const SERVERS = {
+    brasil: { name: "🇧🇷 Brasil", room: "brasil", url: null }
+};
 
 let socket = null;
+let onWorldInitCallback = null;
+let pendingJoin = null;
 export const otherPlayers = {};
 
-function getServerUrl() {
-    // Se a página foi aberta pelo IP externo, local ou localhost, ele pega o IP e usa a porta 3001 do seu pai!
+export function getMeuSocketId() {
+    return socket?.id || "local";
+}
+
+export function gerarIdEstrutura() {
+    return `${getMeuSocketId()}_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+}
+
+function getServerUrl(serverId = "brasil") {
+    const srv = SERVERS[serverId];
+    if (srv && srv.url) return srv.url;
     const host = window.location.hostname || "localhost";
     return `http://${host}:3001`;
 }
 
-export function conectarMultiplayer() {
-    if (socket && socket.connected) return;
+export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
+    const serverId = joinInfo.serverId || state.currentServer || "brasil";
+    const playerName = joinInfo.playerName || player.name || "Zumi.io";
 
-    socket = io(getServerUrl(), {
+    onWorldInitCallback = onWorldInit;
+    pendingJoin = { serverId, name: playerName };
+
+    if (socket && socket.connected) {
+        socket.emit("join-server", pendingJoin);
+        return;
+    }
+
+    if (socket) {
+        socket.disconnect();
+        socket = null;
+    }
+
+    socket = io(getServerUrl(serverId), {
         transports: ["websocket", "polling"]
     });
 
     socket.on("connect", () => {
         console.log("🟢 CONECTADO AO MULTIPLAYER! ID:", socket.id);
+        if (pendingJoin) socket.emit("join-server", pendingJoin);
+    });
+
+    socket.on("world-init", (data) => {
+        if (onWorldInitCallback) {
+            const cb = onWorldInitCallback;
+            onWorldInitCallback = null;
+            cb(data);
+        }
         enviarPosicao();
     });
 
@@ -50,6 +88,8 @@ export function conectarMultiplayer() {
                     otherPlayers[id].hp = sP.hp;
                     otherPlayers[id].maxHp = sP.maxHp || 100;
                     otherPlayers[id].dead = sP.dead || false;
+                    otherPlayers[id].hidden = sP.hidden || false;
+                    otherPlayers[id].name = sP.name || "Zumi.io";
                 }
             }
         });
@@ -71,7 +111,6 @@ export function conectarMultiplayer() {
         enviarPosicao();
     });
 
-    // 💀 Outro jogador morreu: efeito visual de eliminação
     socket.on("player-eliminated", (id) => {
         if (otherPlayers[id]) {
             createParticles(otherPlayers[id].x, otherPlayers[id].y, "#ff4d4d", 16, 1.5, null, true);
@@ -82,6 +121,118 @@ export function conectarMultiplayer() {
     socket.on("player-disconnected", (id) => {
         delete otherPlayers[id];
     });
+
+    // 🧱 ESTRUTURAS RECEBIDAS DA REDE
+    socket.on("structure-placed", (obj) => {
+        aplicarEstruturaRede(obj);
+    });
+
+    socket.on("structure-updated", ({ id, color }) => {
+        const r = state.resources.find(item => item.id === id && item.alive);
+        if (r && color) r.color = color;
+    });
+
+    socket.on("chest-updated", ({ id, slots }) => {
+        const r = state.resources.find(item => item.id === id && item.alive);
+        if (r && r.type === "chest" && Array.isArray(slots)) {
+            r.slots = slots.map(s => (s ? { ...s } : null));
+        }
+    });
+
+    socket.on("structure-destroyed", ({ id }) => {
+        const r = state.resources.find(item => item.id === id && item.alive);
+        if (r) destruirEstrutura(r, true);
+    });
+
+    // 🌲 RECURSOS E ARBUSTOS RECEBIDOS DA REDE
+    socket.on("resource-damaged", ({ mapIdx, hp }) => {
+        const res = state.mapResourcesByIdx[mapIdx];
+        if (res && res.alive) res.hp = hp;
+    });
+
+    socket.on("resource-destroyed", ({ mapIdx }) => {
+        const res = state.mapResourcesByIdx[mapIdx];
+        if (res && res.alive) {
+            res.alive = false;
+            res.respawnTimer = 0;
+            if (res.ref) res.ref.active = false;
+        }
+    });
+
+    socket.on("resource-respawned", ({ mapIdx }) => {
+        const res = state.mapResourcesByIdx[mapIdx];
+        if (res && !res.alive) {
+            res.alive = true;
+            res.respawnTimer = 0;
+            res.hp = res.maxHp || 100;
+            if (res.ref) res.ref.active = true;
+        }
+    });
+
+    socket.on("bush-picked", ({ bushIdx }) => {
+        const b = state.bushesByIdx[bushIdx];
+        if (b && b.isBerryBush) {
+            b.hasFruit = false;
+            b.respawnTimer = 0;
+        }
+    });
+
+    socket.on("bush-respawned", ({ bushIdx }) => {
+        const b = state.bushesByIdx[bushIdx];
+        if (b && b.isBerryBush) {
+            b.hasFruit = true;
+            b.respawnTimer = 0;
+        }
+    });
+}
+
+export function aplicarEstruturaRede(obj) {
+    if (!obj || !obj.id) return;
+    if (state.resources.some(r => r.id === obj.id)) return;
+
+    if (ESTRUTURAS_BASE.includes(obj.type)) {
+        colocarEstruturaBase(obj.type, obj.x, obj.y, true, obj);
+    } else {
+        const nova = { ...obj, alive: true };
+        state.resources.push(nova);
+        SpatialGrid.insertStatic(nova);
+        if (nova.type === "base_marker") marcadoresBase.push(nova);
+    }
+}
+
+export function enviarEstrutura(obj) {
+    if (!socket || !socket.connected || !obj) return;
+    socket.emit("place-structure", obj);
+}
+
+export function enviarCorEstrutura(id, color) {
+    if (!socket || !socket.connected) return;
+    socket.emit("update-structure-color", { id, color });
+}
+
+export function enviarBauAtualizado(id, slots) {
+    if (!socket || !socket.connected) return;
+    socket.emit("chest-update", { id, slots });
+}
+
+export function enviarEstruturaDestruida(id) {
+    if (!socket || !socket.connected) return;
+    socket.emit("destroy-structure", { id });
+}
+
+export function enviarRecursoDanificado(mapIdx, hp) {
+    if (!socket || !socket.connected || mapIdx === undefined) return;
+    socket.emit("damage-resource", { mapIdx, hp });
+}
+
+export function enviarRecursoDestruido(mapIdx, type) {
+    if (!socket || !socket.connected || mapIdx === undefined) return;
+    socket.emit("destroy-resource", { mapIdx, type });
+}
+
+export function enviarArbustoColhido(bushIdx) {
+    if (!socket || !socket.connected || bushIdx === undefined) return;
+    socket.emit("pick-bush", { bushIdx });
 }
 
 export function avisarMorteServidor() {
@@ -95,7 +246,7 @@ export function causarDanoPvP(targetId, damage) {
 }
 
 export function enviarPosicao() {
-    if (!socket || !socket.connected) return;
+    if (!socket || !socket.connected || !state.isGameStarted) return;
     socket.emit("player-movement", {
         x: player.x,
         y: player.y,
@@ -106,7 +257,9 @@ export function enviarPosicao() {
         attackProgress: player.attackProgress || 0,
         hp: player.hp,
         maxHp: player.maxHp,
-        dead: player.dead
+        dead: player.dead,
+        hidden: player.hidden,
+        name: player.name || "Zumi.io"
     });
 }
 
@@ -149,7 +302,9 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
         const screenX = p.x - camX;
         const screenY = p.y - camY;
 
-        drawPlayer(ctx, screenX, screenY, p.angle, false, p);
+        drawPlayer(ctx, screenX, screenY, p.angle, p.hidden, p);
+
+        if (p.hidden) return; // Escondido no arbusto/cabana não entrega a barra e o nome
 
         // Barra de Vida e Nome
         const barW = 38;
@@ -166,9 +321,13 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
         ctx.strokeRect(screenX - barW / 2, screenY - 32, barW, barH);
 
         ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.75)";
+        ctx.lineWidth = 3;
         ctx.font = "bold 12px Arial";
         ctx.textAlign = "center";
-        ctx.fillText("Sobrevivente", screenX, screenY - 38);
+        const nome = p.name || "Zumi.io";
+        ctx.strokeText(nome, screenX, screenY - 39);
+        ctx.fillText(nome, screenX, screenY - 39);
         ctx.restore();
     });
 }

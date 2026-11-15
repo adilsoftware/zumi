@@ -84,6 +84,10 @@ export const state = {
   screenShake: 0,
   lastFishRespawn: Date.now(),
   jaTestouSorteNoPeriodo: false,
+  worldSeed: null,
+  currentServer: "brasil",
+  mapResourcesByIdx: [],
+  bushesByIdx: [],
 };
 
 export const canvas = document.getElementById("game");

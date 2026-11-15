@@ -233,12 +233,11 @@ export function atualizarVagalumes() {
     }
 }
 const flowerColors = ["#ff4d4d", "#a29bfe", "#fdcb6e", "#e84393"];
-export function semearFlores() {
+export function semearFlores(rng = Math.random){
     for(let i = 0; i < 1000; i++){
-        let x = Math.random() * MAP;
-        let y = Math.random() * MAP;
+        let x = rng() * MAP;
+        let y = rng() * MAP;
 
-        // Agora sim, as montanhas e rios já foram criados e o código pode checar
         let inMountain = mountains.some(m => Math.hypot(x-m.x, y-m.y) < m.r);
         let inWater = isInRiver(x,y) || isInSand(x,y);
         let inTree = state.resources.some(r => r.type === "tree" && Math.hypot(x - r.x, y - r.y) < 80);
@@ -246,8 +245,8 @@ export function semearFlores() {
         if(!inWater && !inMountain && !inTree){
             flowers.push({
                 x: x, y: y,
-                color: flowerColors[Math.floor(Math.random() * flowerColors.length)],
-                size: 3 + Math.random() * 3
+                color: flowerColors[Math.floor(rng() * flowerColors.length)],
+                size: 3 + rng() * 3
             });
         }
     }
