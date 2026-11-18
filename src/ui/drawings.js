@@ -181,6 +181,12 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
         ctx.strokeStyle = "#3e2723"; ctx.lineWidth = 1.2;
         ctx.strokeRect(-18, -8, 36, 6); ctx.strokeRect(-18, 2, 36, 6);
     }
+    else if (key === "gate_wood") {
+        ctx.fillStyle = "#5d4037"; ctx.fillRect(-18, -14, 7, 28); ctx.fillRect(11, -14, 7, 28);
+        ctx.fillStyle = "#a1887f"; ctx.fillRect(-11, -10, 22, 20);
+        ctx.strokeStyle = "#3e2723"; ctx.lineWidth = 1.5; ctx.strokeRect(-11, -10, 22, 20);
+        ctx.fillStyle = "#f1c40f"; ctx.beginPath(); ctx.arc(6, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
     else if (key === "chest") {
         ctx.save(); ctx.scale(0.95, 0.95); desenharBau(ctx); ctx.restore();
     }

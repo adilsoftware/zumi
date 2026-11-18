@@ -18,41 +18,42 @@ const startBtn = document.getElementById("startBtn"); // você já deve ter esse
 const manualBtn = document.getElementById("manualBtn");
 const manualPanel = document.getElementById("manualPanel");
 const closeManualBtn = document.getElementById("closeManualBtn");
-// Quando clicar em "Como Jogar", mostra o painel
+
 function mostrarManual() {
     const guia = document.getElementById("guiaConteudo");
     
     if (isMobile) {
-        // --- TEXTO PARA CELULAR ---
         guia.innerHTML = `
-            <div style="background:rgba(255,255,255,0.05); padding:20px; border-radius:15px;">
+            <div style="background:rgba(255,255,255,0.08); padding:18px; border-radius:15px;">
                 <h3 style="color:#3498db;">📱 CONTROLES TOUCH</h3>
-                <p>• <b>Andar:</b> Use o lado esquerdo da tela.</p>
-                <p>• <b>Atacar/Ação:</b> Toque no lado direito.</p>
-                <p>• <b>Equipar Tocha:</b> No Inventário, toque 2x nela para usar como acessório.</p>
+                <p>• <b>Andar:</b> Analógico no lado esquerdo da tela.</p>
+                <p>• <b>Mirar e Atacar:</b> Analógico no lado direito. Para pescar, toque na água com a Vara.</p>
+                <p>• <b>Botões do Topo:</b> <b>CRAFTING</b> (criar), <b>ITENS</b> (mochila), 🛡️ (clãs), 💬 (chat) e ⚙️ (ajustes).</p>
+                <p>• <b>Construir:</b> Selecione a estrutura na barra inferior e dê um toque rápido. Use 🔄 para girar cercas e portões.</p>
                 <hr>
-                <h3 style="color:#e67e22;">🌳 SOBREVIVÊNCIA</h3>
-                <p>• <b>Esconder:</b> Entre em arbustos para fugir da Onça.</p>
-                <p>• <b>Crafting:</b> Use o botão verde no topo para fabricar itens.</p>
-                <p>• <b>Dica:</b> Pegue gravetos no chão antes de tentar fabricar o Machado.</p>
+                <h3 style="color:#e67e22;">🌳 SOBREVIVÊNCIA & MULTIPLAYER</h3>
+                <p>• <b>Clãs (🛡️):</b> Crie um grupo ou peça entrada. Aliados não se acertam, aparecem no minimapa e passam pelos portões!</p>
+                <p>• <b>Base:</b> Use Cabana (abrigo contra frio e zumbis), Cama (renascer), Baú (guardar itens) e Localizador.</p>
+                <p>• <b>Esconder:</b> Entre em arbustos ou na Cabana para fugir de Onças e Zumbis.</p>
             </div>
         `;
     } else {
-        // --- TEXTO PARA PC ---
         guia.innerHTML = `
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
-                <div style="background:rgba(255,255,255,0.05); padding:20px; border-radius:15px;">
-                    <h3 style="color:#3498db;">⌨️ TECLADO</h3>
-                    <p>• <b>WASD:</b> Movimentação.</p>
-                    <p>• <b>E:</b> Abrir Inventário.</p>
-                    <p>• <b>C:</b> Menu de Crafting (Construções).</p>
-                    <p>• <b>Shift:</b> Correr (Cuidado com a Stamina!).</p>
+                <div style="background:rgba(255,255,255,0.08); padding:20px; border-radius:15px;">
+                    <h3 style="color:#3498db;">⌨️ TECLADO & MOUSE</h3>
+                    <p>• <b>WASD / Setas:</b> Movimentação &nbsp;|&nbsp; <b>Shift:</b> Correr</p>
+                    <p>• <b>C:</b> Abrir Crafting (2 abas) &nbsp;|&nbsp; <b>E:</b> Abrir Mochila</p>
+                    <p>• <b>1 a 7:</b> Trocar item da barra &nbsp;|&nbsp; <b>Botão Direito:</b> Comer item na mão</p>
+                    <p>• <b>R:</b> Girar Cerca/Portão &nbsp;|&nbsp; <b>F:</b> Equipar Tocha no corpo</p>
+                    <p>• <b>K:</b> Abrir Clãs/Equipes &nbsp;|&nbsp; <b>Enter:</b> Chat rápido</p>
                 </div>
-                <div style="background:rgba(255,255,255,0.05); padding:20px; border-radius:15px;">
-                    <h3 style="color:#e67e22;">💡 DICAS REAIS</h3>
-                    <p>• <b>Fuga:</b> A Onça perde você de vista se você entrar em um <b>Arbusto</b>.</p>
-                    <p>• <b>Tocha:</b> No inventário, aperte 2x na tocha para iluminar ao redor enquanto anda.</p>
-                    <p>• <b>Recursos:</b> Gravetos são o primeiro passo para qualquer ferramenta.</p>
+                <div style="background:rgba(255,255,255,0.08); padding:20px; border-radius:15px;">
+                    <h3 style="color:#e67e22;">💡 DICAS DE SOBREVIVÊNCIA</h3>
+                    <p>• <b>Clãs & Portões:</b> Aliados do clã aparecem em azul no minimapa, não sofrem fogo amigo e abrem seus <b>Portões de Madeira</b>.</p>
+                    <p>• <b>Base Segura:</b> Crie uma <b>Cabana</b> (protege do frio e dos zumbis), <b>Cama</b> (ponto de respawn) e <b>Baú</b>.</p>
+                    <p>• <b>Furtividade:</b> Entre em arbustos para despistar Onças e ocultar seu nome.</p>
+                    <p>• <b>Plantio & Pesca:</b> Use a <b>Enxada</b> com frutas na mochila para plantar, e a <b>Vara</b> nos rios para pescar!</p>
                 </div>
             </div>
         `;
@@ -98,16 +99,14 @@ const UI_CRAFT = {
     startX: 0,
     startY: 120
 };
-// Como tem 2 colunas, só vão 8 itens grandes por vez no mobile!
 export function getDisplayRecipes() {
-    if (state.craftPage === 2) {
-        return ["base_marker", "cabin", "bed", "chest"]; // 🏕️ Página da Base
-    }
     if (isMobile) {
         if (state.craftPage === 0) {
             return ["axe_wood", "pickaxe_wood", "spear", "campfire", "torch", "wood_convert", "wall_wood", "fishing_rod"];
+        } else if (state.craftPage === 1) {
+            return ["bow", "arrow", "axe_stone", "pickaxe_stone", "spear_stone", "axe_gold", "pickaxe_gold", "spear_gold"];
         } else {
-            return ["bow", "arrow", "axe_stone", "pickaxe_stone", "spear_stone", "axe_gold", "pickaxe_gold", "spear_gold", "knife_gold", "hoe_wood"];
+            return ["knife_gold", "hoe_wood", "base_marker", "cabin", "bed", "chest", "gate_wood"];
         }
     } else {
         if (state.craftPage === 0) {
@@ -117,7 +116,11 @@ export function getDisplayRecipes() {
                 "bow", "arrow", "axe_stone", "pickaxe_stone"
             ];
         } else {
-            return ["spear_stone", "axe_gold", "pickaxe_gold", "spear_gold", "knife_gold", "hoe_wood"];
+            return [
+                "spear_stone", "axe_gold", "pickaxe_gold", "spear_gold",
+                "knife_gold", "hoe_wood", "base_marker", "cabin",
+                "bed", "chest", "gate_wood"
+            ];
         }
     }
 }
@@ -584,6 +587,7 @@ export function drawFullscreenInventory() {
             sticks: "Gravetos recolhidos do chão. Base essencial de todas as receitas.",
             campfire: "Fogueira. Aquece o corpo no frio e afasta a escuridão da noite.",
             wall_wood: "Cerca de Madeira (400 HP). Bloqueia a passagem de monstros e predadores. [R para girar]",
+            gate_wood: "Portão de Madeira (450 HP). Abre automaticamente para você e seu clã, mas bloqueia zumbis e inimigos. [R para girar]",
             base_marker: "Localizador de Terreno. Marca sua base no minimapa com a cor que você escolher.",
             cabin: "Cabana de Abrigo (600 HP). Dentro dela você se esconde dos zumbis e da onça e se aquece do frio e da chuva.",
             bed: "Cama de Madeira. Se você morrer, poderá renascer nela com 50% de vida e fome.",
@@ -729,8 +733,9 @@ export function checkCraftClick(mx, my) {
     const arrowY = canvas.height / 2;
     const arrowRadius = isMobile ? 25 : 45;
     
+    const totalPages = isMobile ? 3 : 2;
     if (Math.hypot(mx - arrowX, my - arrowY) <= arrowRadius) {
-        state.craftPage = (state.craftPage + 1) % 3;
+        state.craftPage = (state.craftPage + 1) % totalPages;
         tocarSom(SONS.selecionar);
         return;
     }
@@ -963,7 +968,8 @@ export function drawCraftingMenu() {
     ctx.fillStyle = "#2ecc71";
     ctx.beginPath(); ctx.arc(arrowX, arrowY, isMobile ? 25 : 36, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.font = `bold ${isMobile ? 20 : 28}px Arial`; ctx.textAlign = "center";
-    ctx.fillText(state.craftPage === 2 ? "←" : "→", arrowX, arrowY + (isMobile ? 7 : 10));
+    const lastPage = isMobile ? 2 : 1;
+    ctx.fillText(state.craftPage === lastPage ? "←" : "→", arrowX, arrowY + (isMobile ? 7 : 10));
 
     ctx.restore();
 }

@@ -1,5 +1,4 @@
 // 🎨 RENDERIZAÇÃO (um frame)
-import { desenharBalaoFala, desenharOutrosJogadores } from '../net/multiplayer.js';
 import { MAP, MOUNTAIN_COLOR, NIGHT_DURATION, SAND_COLOR, SAND_WIDTH } from './constants.js';
 import { desenharBau, desenharCabana, desenharCama, desenharMarcadorBase, desenharSacola } from '../ui/drawings.js';
 import { circularRiver, mountains, rivers } from '../world/map.js';
@@ -13,6 +12,7 @@ import { drawAlgae, drawRock } from '../entities/wildlife.js';
 import { drawAimJoystick, drawBloodMoonText, drawHints, drawHotbar, drawJoystick, drawLuaBanner, drawLuaIndicador, drawMinigamePesca, drawMobileHUD, drawTemperatureUI } from '../ui/hud.js';
 import { mouse } from '../ui/input.js';
 import { drawCraftingMenu, drawFullscreenInventory, drawSeletorCorMarker } from '../ui/menus.js';
+import { desenharBalaoFala, desenharOutrosJogadores, nomeComTag, otherPlayers, podeAtravessarPortao } from '../net/multiplayer.js';
 
 const stars = [];
 for(let i=0;i<400;i++){
@@ -324,7 +324,40 @@ flowers.forEach(f => {
         }
         ctx.restore();
     }
+    else if (res.type === "gate_wood") {
+        const aberto = podeAtravessarPortao(res) && Math.hypot(player.x - res.x, player.y - res.y) < 80;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.rotate(res.angle || 0);
 
+        // Postes laterais
+        ctx.fillStyle = "#5d4037";
+        ctx.fillRect(-24, -8, 8, 16);
+        ctx.fillRect(16, -8, 8, 16);
+
+        // Folha do portão (gira 75° quando aberto para aliado)
+        ctx.save();
+        ctx.translate(-16, 0);
+        if (aberto) ctx.rotate(-1.3);
+        ctx.fillStyle = aberto ? "#a1887f" : "#8d6e63";
+        ctx.fillRect(0, -5, 32, 10);
+        ctx.strokeStyle = aberto ? "#2ecc71" : "#3e2723";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, -5, 32, 10);
+        ctx.fillStyle = "#f1c40f";
+        ctx.beginPath(); ctx.arc(26, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        if (res.hp < res.maxHp) {
+            ctx.rotate(-(res.angle || 0));
+            const barW = 34, barH = 5;
+            ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+            ctx.fillRect(-barW / 2, -30, barW, barH);
+            ctx.fillStyle = "#2ecc71";
+            ctx.fillRect(-barW / 2, -30, (res.hp / res.maxHp) * barW, barH);
+        }
+        ctx.restore();
+    }
     // 🏕️ DESENHO DO TRIO DE BASE
     if (res.type === "base_marker" || res.type === "cabin" || res.type === "bed") {
         ctx.save();
@@ -526,7 +559,7 @@ flowers.forEach(f => {
           ctx.arc(0, -8, 15, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
-      } else if (state.placingStructure === "wall_wood") {
+      } else if (state.placingStructure === "wall_wood" || state.placingStructure === "gate_wood") {
           ctx.save();
           ctx.translate(ghostX, ghostY);
           ctx.rotate(state.currentStructureAngle);
@@ -558,7 +591,6 @@ flowers.forEach(f => {
           
           ctx.restore();
       }
-
       if (ESTRUTURAS_BASE.includes(state.placingStructure)) {
           ctx.save();
           ctx.translate(ghostX, ghostY);
@@ -895,7 +927,7 @@ if(obj.hp < obj.maxHp){
          ctx.lineWidth = 3;
          ctx.font = "bold 13px Arial";
          ctx.textAlign = "center";
-         const nomeLocal = player.name || "Zumi.io";
+         const nomeLocal = nomeComTag(player.name, player.clanTag);
          ctx.strokeText(nomeLocal, player.x - camX(), player.y - camY() - 34);
          ctx.fillText(nomeLocal, player.x - camX(), player.y - camY() - 34);
          ctx.restore();
@@ -1515,7 +1547,7 @@ drawAtmosphereEffects(ctx, canvas, state.dt, state.isGameStarted, player, state.
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
 
-    // --- NOVO: DESENHO DO BOTÃO DE AJUSTES IN-GAME NO CANVAS ---
+   // --- NOVO: DESENHO DO BOTÃO DE AJUSTES IN-GAME NO CANVAS ---
     if (!state.craftingOpen && !state.inventoryOpen) {
         ctx.save();
         ctx.textAlign = "center";
@@ -1534,9 +1566,21 @@ drawAtmosphereEffects(ctx, canvas, state.dt, state.isGameStarted, player, state.
         ctx.fillStyle = "#fff";
         ctx.font = "bold 11px Arial";
         ctx.fillText("CONFIGURAÇÃO ⚙️", 100, 45);
+
+        // Botão de Clãs ao lado da Configuração
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+        ctx.strokeStyle = "rgba(52, 152, 219, 0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(190, 25, 95, 40, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 11px Arial";
+        ctx.fillText("🛡️ CLÃ [K]", 237, 45);
         ctx.restore();
     }
-
     // --- DETECÇÃO DE PROXIMIDADE (Deixa transparente se o player estiver embaixo) ---
     const sPX = player.x - camX();
     const sPY = player.y - camY();
@@ -1627,6 +1671,13 @@ drawAtmosphereEffects(ctx, canvas, state.dt, state.isGameStarted, player, state.
         ctx.fillStyle = m.color;
         ctx.beginPath(); ctx.arc(mx + m.x*sc, my + m.y*sc, 4, 0, Math.PI*2); ctx.fill();
         ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.stroke();
+    });
+    Object.values(otherPlayers).forEach(op => {
+        if (!op.dead && op.clanId && player.clanId && op.clanId === player.clanId) {
+            ctx.fillStyle = "#00e5ff";
+            ctx.beginPath(); ctx.arc(mx + op.x * sc, my + op.y * sc, 3.8, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.stroke();
+        }
     });
     ctx.fillStyle="#fff";
     ctx.beginPath(); ctx.arc(mx + player.x*sc, my + player.y*sc, 3, 0, Math.PI*2); ctx.fill();

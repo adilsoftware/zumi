@@ -14,6 +14,7 @@ export const recipes = {
   pickaxe_stone: { name: "Picareta de Pedra", wood: 3, stone: 4, sticks: 2, weaponIndex: 4 },
   campfire: { name: "Fogueira", wood: 2, sticks: 10, isPlaceable: true },
   wall_wood: { name: "Cerca de Madeira", wood: 4, sticks: 4, isPlaceable: true },
+  gate_wood: { name: "Portão de Madeira", wood: 6, sticks: 4, isPlaceable: true },
   base_marker: { name: "Localizador de Terreno", wood: 4, stone: 3, isPlaceable: true },
   cabin: { name: "Cabana de Abrigo", wood: 14, sticks: 8, feather: 8, isPlaceable: true },
   bed: { name: "Cama de Madeira", wood: 8, feather: 10, isPlaceable: true },
@@ -42,6 +43,7 @@ export function getLimiteItem(id) {
   if (id === "arrow") return 30;
   if (id === "campfire") return 5;
   if (id === "wall_wood") return 20;
+  if (id === "gate_wood") return 10;
   if (id === "base_marker") return 5;
   if (id === "cabin" || id === "bed" || id === "chest") return 3;
   return 50;

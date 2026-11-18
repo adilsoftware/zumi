@@ -24,7 +24,134 @@ const BLOOD_MOON_CHANCE = 0.10;
 const BLOOD_MOON_DURATION = 8 * 60;
 const SAFE_SPAWN_DIST = 1200;
 const ZOMBIE_SPREAD_DIST = 150;
+const MAX_PLAYERS_PER_ROOM = 50;
+const SAND_WIDTH = 450;
 
+function isInSand(x, y) {
+    if (isInRiver(x, y)) return false;
+    if (y > (riverRect.y - SAND_WIDTH) && y < (riverRect.y + riverRect.h + SAND_WIDTH)) return true;
+    if (Math.hypot(x - circularRiver.x, y - circularRiver.y) < circularRiver.r + SAND_WIDTH) return true;
+    return false;
+}
+
+function hashSeedSrv(seed) {
+    const str = String(seed ?? "brasil");
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+}
+
+function criarPRNGSrv(seed) {
+    let a = typeof seed === "number" ? (seed >>> 0) : hashSeedSrv(seed);
+    if (a === 0) a = 123456789;
+    return function rng() {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function gridInsert(grid, obj) {
+    const cx = Math.floor(obj.x / 250);
+    const cy = Math.floor(obj.y / 250);
+    const key = `${cx},${cy}`;
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(obj);
+}
+
+function gridNearby(grid, x, y) {
+    const res = [];
+    const cx = Math.floor(x / 250);
+    const cy = Math.floor(y / 250);
+    for (let i = -1; i <= 1; i++) {
+        for (let j = -1; j <= 1; j++) {
+            const lista = grid.get(`${cx + i},${cy + j}`);
+            if (lista) for (let k = 0; k < lista.length; k++) res.push(lista[k]);
+        }
+    }
+    return res;
+}
+
+function gerarObstaculosDaSala(seed) {
+    const rng = criarPRNGSrv(seed);
+    const obsGrid = new Map();
+    const tempGrid = new Map();
+    const mGold = [[], [], [], []];
+    const mStone = [[], [], [], []];
+
+    mountains.forEach((m, mi) => {
+        for (let i = 0; i < 25; i++) {
+            const a = rng() * Math.PI * 2;
+            const d = m.r * (0.4 + rng() * 0.5);
+            const n1 = 6 + Math.floor(rng() * 5);
+            for (let k = 0; k < n1; k++) rng();
+            mGold[mi].push({ type: "gold", x: m.x + Math.cos(a) * d, y: m.y + Math.sin(a) * d, r: 25 });
+
+            const a2 = rng() * Math.PI * 2;
+            const d2 = m.r * (0.4 + rng() * 0.5);
+            const n2 = 6 + Math.floor(rng() * 5);
+            for (let k = 0; k < n2; k++) rng();
+            mStone[mi].push({ type: "stone", x: m.x + Math.cos(a2) * d2, y: m.y + Math.sin(a2) * d2, r: 30 });
+        }
+    });
+
+    for (let i = 0; i < 150; i++) {
+        rng(); rng();
+        const numStalks = Math.floor(rng() * 3) + 1;
+        for (let j = 0; j < numStalks; j++) { rng(); rng(); rng(); rng(); rng(); }
+        rng();
+    }
+
+    let mapIdx = 0;
+    for (let mi = 0; mi < 4; mi++) {
+        mGold[mi].forEach(r => { r.mapIdx = mapIdx++; gridInsert(obsGrid, r); });
+        mStone[mi].forEach(r => { r.mapIdx = mapIdx++; gridInsert(obsGrid, r); });
+    }
+
+    for (let i = 0; i < 9500; i++) {
+        const x = rng() * MAP;
+        const y = rng() * MAP;
+        const inM = mountains.some(m => Math.hypot(x - m.x, y - m.y) < m.r);
+        let tooClose = false;
+        const perto = gridNearby(tempGrid, x, y);
+        for (let k = 0; k < perto.length; k++) {
+            const p = perto[k];
+            if (Math.hypot(x - p.x, y - p.y) < p.lim) { tooClose = true; break; }
+        }
+        if (!isInRiver(x, y) && !isInSand(x, y) && !inM && !tooClose) {
+            if (rng() < 0.50) {
+                const isLarge = rng() > 0.7;
+                const tree = { type: "tree", x, y, r: isLarge ? 75 : 54, mapIdx: mapIdx++, lim: 160 };
+                gridInsert(obsGrid, tree);
+                gridInsert(tempGrid, tree);
+            } else {
+                rng();
+                gridInsert(tempGrid, { x, y, lim: 140 });
+            }
+        }
+    }
+
+    const palmGrid = new Map();
+    for (let i = 0; i < 2400; i++) {
+        const x = rng() * MAP;
+        const y = rng() * MAP;
+        if (isInSand(x, y)) {
+            const pertoP = gridNearby(palmGrid, x, y);
+            if (!pertoP.some(p => Math.hypot(x - p.x, y - p.y) < 80)) {
+                const palm = { type: "palm", x, y, r: 20, mapIdx: mapIdx++ };
+                gridInsert(obsGrid, palm);
+                gridInsert(palmGrid, palm);
+            }
+        }
+    }
+
+    return obsGrid;
+}
 const LUAS_META = [
     { id: "new",     peso: 14, minDia: 2, spawn: 1.15, hp: 1,   vel: 1 },
     { id: "full",    peso: 22, minDia: 1, spawn: 1,    hp: 1,   vel: 1 },
@@ -57,7 +184,6 @@ function inMountain(x, y, pad = 20) {
     return mountains.some(m => Math.hypot(x - m.x, y - m.y) < m.r + pad);
 }
 
-// Filtro de nomes e chat no servidor
 const PALAVRAS_PROIBIDAS = [
     "porra", "caralho", "cacete", "buceta", "xoxota", "xereca", "pussy",
     "puta", "puto", "vadia", "vagabunda", "vagabundo", "piranha", "rapariga",
@@ -237,6 +363,7 @@ function getRoom(serverId = "brasil") {
             id,
             seed: Math.floor(100000 + Math.random() * 899999),
             players: {},
+            clans: {}, // clanId -> { id, tag, name, ownerId, members: [socketId] }
             structures: {},
             destroyedResources: {},
             pickedBushes: {},
@@ -254,25 +381,82 @@ function getRoom(serverId = "brasil") {
             jaguars: [],
             animals: [],
             nextEntityId: 1,
-            lastTick: Date.now()
+            lastTick: Date.now(),
+            emptySince: null
         };
+        room.obsGrid = gerarObstaculosDaSala(room.seed);
         for (let i = 0; i < 30; i++) criarCoelho(room);
         for (let i = 0; i < 10; i++) criarOnca(room);
         rooms[id] = room;
         console.log(`🌍 Sala "${id}" criada com seed:`, room.seed);
     }
+    rooms[id].emptySince = null;
     return rooms[id];
 }
+app.get("/api/servers", (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    const info = {};
+    ["brasil", "argentina", "eua", "europa", "japao"].forEach(id => {
+        const r = rooms[id];
+        info[id] = {
+            players: r ? Object.keys(r.players).length : 0,
+            max: MAX_PLAYERS_PER_ROOM
+        };
+    });
+    res.json(info);
+});
+["brasil", "argentina", "eua", "europa", "japao"].forEach(id => getRoom(id));
 
-getRoom("brasil");
+function serializarClas(room) {
+    return Object.values(room.clans).map(c => ({
+        id: c.id,
+        tag: c.tag,
+        name: c.name,
+        ownerId: c.ownerId,
+        members: c.members.map(mid => ({
+            id: mid,
+            name: room.players[mid]?.name || "Zumi.io"
+        })),
+        requests: Object.values(c.requests || {})
+    }));
+}
 
+function emitirClas(room) {
+    io.to(room.id).emit("clans-update", serializarClas(room));
+}
+
+function removerDoClaAtual(room, socketId) {
+    const p = room.players[socketId];
+    if (!p || !p.clanId) return;
+    const clan = room.clans[p.clanId];
+    p.clanId = null;
+    p.clanTag = "";
+    if (!clan) return;
+
+    clan.members = clan.members.filter(m => m !== socketId);
+    if (clan.members.length === 0) {
+        delete room.clans[clan.id];
+    } else if (clan.ownerId === socketId) {
+        clan.ownerId = clan.members[0];
+    }
+    emitirClas(room);
+}
+function limparPedidosDoJogador(room, socketId) {
+    let mudou = false;
+    Object.values(room.clans).forEach(c => {
+        if (c.requests && c.requests[socketId]) {
+            delete c.requests[socketId];
+            mudou = true;
+        }
+    });
+    return mudou;
+}
 function explodirZumbiServidor(room, z) {
     if (z.exploded) return;
     z.exploded = true;
     const R = 140;
     io.to(room.id).emit("zombie-exploded", { id: z.id, x: z.x, y: z.y, r: R });
 
-    // Dano nos jogadores próximos
     Object.entries(room.players).forEach(([pid, p]) => {
         if (p.dead) return;
         const dp = Math.hypot(p.x - z.x, p.y - z.y);
@@ -284,7 +468,6 @@ function explodirZumbiServidor(room, z) {
         }
     });
 
-    // Dano em outros zumbis
     room.zombies.forEach(o => {
         if (o === z || !o.active) return;
         const dz = Math.hypot(o.x - z.x, o.y - z.y);
@@ -294,9 +477,8 @@ function explodirZumbiServidor(room, z) {
         }
     });
 
-    // Dano em estruturas
     Object.values(room.structures).forEach(res => {
-        if (!["wall_wood", "campfire", "cabin", "bed", "chest"].includes(res.type)) return;
+        if (!["wall_wood", "gate_wood", "campfire", "cabin", "bed", "chest"].includes(res.type)) return;
         const dr = Math.hypot(res.x - z.x, res.y - z.y);
         if (dr < R) {
             res.hp -= 20 + 80 * (1 - dr / R);
@@ -326,11 +508,16 @@ io.on("connection", (socket) => {
 
     socket.on("join-server", (data = {}) => {
         const room = getRoom(data.serverId || "brasil");
+        if (!room.players[socket.id] && Object.keys(room.players).length >= MAX_PLAYERS_PER_ROOM) {
+            socket.emit("server-full", `Este servidor atingiu o limite de ${MAX_PLAYERS_PER_ROOM} jogadores! Escolha outra região.`);
+            return;
+        }
         const nomeSeguro = sanitizarNomeServidor(data.name);
 
         if (socket.data.roomId && socket.data.roomId !== room.id) {
             const oldRoom = rooms[socket.data.roomId];
             if (oldRoom) {
+                removerDoClaAtual(oldRoom, socket.id);
                 delete oldRoom.players[socket.id];
                 socket.to(oldRoom.id).emit("player-disconnected", socket.id);
             }
@@ -341,20 +528,11 @@ io.on("connection", (socket) => {
         socket.join(room.id);
 
         room.players[socket.id] = {
-            x: 13000,
-            y: 10500,
-            angle: 0,
-            weapon: 0,
-            accessory: null,
-            attacking: false,
-            attackProgress: 0,
-            hp: 100,
-            maxHp: 100,
-            dead: false,
-            hidden: false,
-            inCabin: false,
-            daysSurvived: 1,
-            kills: 0,
+            x: 13000, y: 10500, angle: 0, weapon: 0, accessory: null,
+            attacking: false, attackProgress: 0, hp: 100, maxHp: 100,
+            dead: false, hidden: false, inCabin: false,
+            daysSurvived: 1, kills: 0,
+            clanId: null, clanTag: "",
             name: nomeSeguro
         };
 
@@ -370,6 +548,7 @@ io.on("connection", (socket) => {
             structures: Object.values(room.structures),
             destroyedResources: Object.keys(room.destroyedResources).map(Number),
             pickedBushes: Object.keys(room.pickedBushes).map(Number),
+            clans: serializarClas(room),
             entities: {
                 zombies: room.zombies,
                 jaguars: room.jaguars,
@@ -385,9 +564,7 @@ io.on("connection", (socket) => {
         if (!room || !room.players[socket.id] || !data) return;
 
         const p = room.players[socket.id];
-        p.x = data.x;
-        p.y = data.y;
-        p.angle = data.angle;
+        p.x = data.x; p.y = data.y; p.angle = data.angle;
         p.weapon = data.weapon || 0;
         p.accessory = data.accessory || null;
         p.attacking = data.attacking || false;
@@ -402,12 +579,118 @@ io.on("connection", (socket) => {
         if (data.name !== undefined) p.name = sanitizarNomeServidor(data.name);
     });
 
+    // 🛡️ CLÃS
+    socket.on("create-clan", ({ tag, name } = {}) => {
+        const room = rooms[socket.data.roomId];
+        if (!room || !room.players[socket.id]) return;
+
+        const tagLimpa = String(tag || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 4);
+        const nomeLimpo = String(name || "").replace(/[\u0000-\u001F\u007F]/g, "").replace(/\s+/g, " ").trim().slice(0, 14);
+
+        if (tagLimpa.length < 2 || nomeLimpo.length < 2) {
+            socket.emit("clan-error", "Tag e nome precisam ter pelo menos 2 caracteres.");
+            return;
+        }
+        if (temPalavraProibida(tagLimpa) || temPalavraProibida(nomeLimpo)) {
+            socket.emit("clan-error", "Nome ou tag de clã não permitido!");
+            return;
+        }
+        const jaExiste = Object.values(room.clans).some(c => c.tag === tagLimpa || c.name.toLowerCase() === nomeLimpo.toLowerCase());
+        if (jaExiste) {
+            socket.emit("clan-error", "Já existe um clã com essa TAG ou nome nessa sala.");
+            return;
+        }
+
+        removerDoClaAtual(room, socket.id);
+        const clanId = "clan_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
+        room.clans[clanId] = {
+            id: clanId,
+            tag: tagLimpa,
+            name: nomeLimpo,
+            ownerId: socket.id,
+            members: [socket.id],
+            requests: {}
+        };
+        room.players[socket.id].clanId = clanId;
+        room.players[socket.id].clanTag = tagLimpa;
+        emitirClas(room);
+    });
+
+    socket.on("join-clan", ({ clanId } = {}) => {
+        const room = rooms[socket.data.roomId];
+        const p = room?.players[socket.id];
+        const clan = room?.clans[clanId];
+        if (!room || !p || !clan) return;
+        if (p.clanId === clanId) return;
+
+        if (!clan.requests) clan.requests = {};
+        if (clan.requests[socket.id]) {
+            socket.emit("clan-error", "Você já enviou um pedido! Aguarde a resposta do líder.");
+            return;
+        }
+
+        const agora = Date.now();
+        if (!p.clanReqAt) p.clanReqAt = {};
+        if (agora - (p.clanReqAt[clanId] || 0) < 15000) {
+            const falta = Math.ceil((15000 - (agora - p.clanReqAt[clanId])) / 1000);
+            socket.emit("clan-error", `Aguarde ${falta}s para pedir novamente a este clã.`);
+            return;
+        }
+
+        p.clanReqAt[clanId] = agora;
+        clan.requests[socket.id] = { id: socket.id, name: p.name || "Zumi.io" };
+
+        io.to(clan.ownerId).emit("clan-join-request", {
+            clanId: clan.id,
+            requesterId: socket.id,
+            requesterName: p.name || "Zumi.io"
+        });
+        emitirClas(room);
+    });
+
+    socket.on("respond-clan-request", ({ clanId, requesterId, accept } = {}) => {
+        const room = rooms[socket.data.roomId];
+        const clan = room?.clans[clanId];
+        if (!room || !clan || clan.ownerId !== socket.id) return;
+        if (!clan.requests || !clan.requests[requesterId]) return;
+
+        delete clan.requests[requesterId];
+        const alvo = room.players[requesterId];
+        const tagNome = `[${clan.tag}] ${clan.name}`;
+
+        if (accept && alvo) {
+            limparPedidosDoJogador(room, requesterId);
+            removerDoClaAtual(room, requesterId);
+            if (!clan.members.includes(requesterId)) clan.members.push(requesterId);
+            alvo.clanId = clan.id;
+            alvo.clanTag = clan.tag;
+            io.to(requesterId).emit("clan-request-result", { clanId, accepted: true, clanName: tagNome });
+        } else if (alvo) {
+            io.to(requesterId).emit("clan-request-result", { clanId, accepted: false, clanName: tagNome });
+        }
+        emitirClas(room);
+    });
+
+    socket.on("leave-clan", () => {
+        const room = rooms[socket.data.roomId];
+        if (!room || !room.players[socket.id]) return;
+        if (limparPedidosDoJogador(room, socket.id)) emitirClas(room);
+        removerDoClaAtual(room, socket.id);
+    });
+
     socket.on("pvp-hit", (data) => {
         const room = rooms[socket.data.roomId];
         if (!room || !data?.targetId) return;
 
+        const attacker = room.players[socket.id];
+        const targetPlayer = room.players[data.targetId];
         const target = io.sockets.sockets.get(data.targetId);
-        if (target && room.players[data.targetId]) {
+
+        if (attacker && targetPlayer && attacker.clanId && attacker.clanId === targetPlayer.clanId) {
+            return; // 🛡️ Sem fogo amigo no mesmo clã!
+        }
+
+        if (target && targetPlayer) {
             target.emit("take-damage", {
                 damage: data.damage,
                 attackerId: socket.id
@@ -430,15 +713,16 @@ io.on("connection", (socket) => {
         io.to(room.id).emit("player-eliminated", socket.id);
     });
 
-    // 💬 CHAT RÁPIDO
     socket.on("chat-message", (data) => {
         const room = rooms[socket.data.roomId];
         if (!room || !room.players[socket.id]) return;
         const text = sanitizarChatServidor(data?.text);
         if (!text) return;
+        const p = room.players[socket.id];
+        const nomeComTag = p.clanTag ? `[${p.clanTag}] ${p.name}` : (p.name || "Zumi.io");
         io.to(room.id).emit("chat-message", {
             id: socket.id,
-            name: room.players[socket.id].name || "Zumi.io",
+            name: nomeComTag,
             text
         });
     });
@@ -448,7 +732,12 @@ io.on("connection", (socket) => {
         const room = rooms[socket.data.roomId];
         if (!room || !obj || !obj.id || !obj.type) return;
 
-        room.structures[obj.id] = { ...obj, ownerId: obj.ownerId || socket.id };
+        const p = room.players[socket.id];
+        room.structures[obj.id] = {
+            ...obj,
+            ownerId: obj.ownerId || socket.id,
+            clanId: obj.clanId ?? (p ? p.clanId : null)
+        };
         socket.to(room.id).emit("structure-placed", room.structures[obj.id]);
     });
 
@@ -502,7 +791,7 @@ io.on("connection", (socket) => {
         socket.to(room.id).emit("bush-picked", { bushIdx });
     });
 
-    // 🧟 DANO EM ZUMBIS / ONÇAS / COELHOS DO SERVIDOR
+    // 🧟 DANO EM ENTIDADES
     socket.on("entity-hit", ({ kind, id, damage }) => {
         const room = rooms[socket.data.roomId];
         if (!room || !id || !damage) return;
@@ -528,13 +817,15 @@ io.on("connection", (socket) => {
         console.log("JOGADOR SAIU:", socket.id);
         const room = rooms[socket.data.roomId];
         if (room) {
+            if (limparPedidosDoJogador(room, socket.id)) emitirClas(room);
+            removerDoClaAtual(room, socket.id);
             delete room.players[socket.id];
             io.to(room.id).emit("player-disconnected", socket.id);
+            if (Object.keys(room.players).length === 0) room.emptySince = Date.now();
         }
     });
 });
 
-// Envia posições dos jogadores a cada 30ms
 setInterval(() => {
     Object.values(rooms).forEach((room) => {
         if (Object.keys(room.players).length > 0) {
@@ -543,11 +834,15 @@ setInterval(() => {
     });
 }, 30);
 
-// Tick de 1 segundo: Relógio Dia/Noite, Lua, Clima, Raios e Respawns
 setInterval(() => {
     const agora = Date.now();
-    Object.values(rooms).forEach((room) => {
-        // Respawn de recursos e arbustos
+    Object.entries(rooms).forEach(([roomId, room]) => {
+        // Limpa salas privadas vazias após 10 minutos
+        if (roomId.startsWith("priv_") && room.emptySince && agora - room.emptySince > 600000) {
+            delete rooms[roomId];
+            return;
+        }
+
         for (const [idx, info] of Object.entries(room.destroyedResources)) {
             if (agora >= info.respawnAt) {
                 delete room.destroyedResources[idx];
@@ -561,10 +856,23 @@ setInterval(() => {
             }
         }
 
-        const temJogadores = Object.keys(room.players).length > 0;
-        if (!temJogadores) return;
+        if (Object.keys(room.players).length === 0) {
+            // Se ninguém estiver jogando há 15s, reseta o ciclo e limpa zumbis acumulados
+            if (room.emptySince && agora - room.emptySince >= 15000 && (room.zombies.length > 0 || !room.isDay || room.dayCount > 1)) {
+                room.worldTime = 0;
+                room.isDay = true;
+                room.dayCount = 1;
+                room.isBloodMoon = false;
+                room.bloodMoonTimer = 0;
+                room.currentMoonId = null;
+                room.zombieSpawnTimer = 0;
+                room.zombies = [];
+            }
+            return;
+        }
+        // Se todos os jogadores da sala estiverem mortos no Game Over, pausa o tempo/spawn
+        if (!Object.values(room.players).some(p => !p.dead)) return;
 
-        // Relógio do mundo
         room.worldTime++;
         if (room.isDay && room.worldTime >= DAY_DURATION) {
             room.isDay = false;
@@ -595,7 +903,6 @@ setInterval(() => {
             room.zombieSpawnTimer = 0;
         }
 
-        // Clima sincronizado
         room.weatherTimer--;
         if (room.weatherTimer <= 0) {
             if (room.weather === "clear") {
@@ -628,7 +935,6 @@ setInterval(() => {
             }
         }
 
-        // Spawn periódico de zumbis à noite
         if (!room.isDay) {
             room.zombieSpawnTimer++;
             if (room.isBloodMoon) {
@@ -646,7 +952,6 @@ setInterval(() => {
             }
         }
 
-        // Respawn de coelhos e onças
         room.animals = room.animals.filter(a => a.alive);
         if (room.animals.length < 15) criarCoelho(room);
 
@@ -657,7 +962,46 @@ setInterval(() => {
     });
 }, 1000);
 
-// Tick de 50ms (20Hz): IA leve de Zumbis, Onças e Coelhos
+function empurrarDeObstaculos(room, ent, radiusEnt) {
+    if (!room.obsGrid) return;
+    const perto = gridNearby(room.obsGrid, ent.x, ent.y);
+    for (let i = 0; i < perto.length; i++) {
+        const obs = perto[i];
+        if (room.destroyedResources[obs.mapIdx]) continue;
+        const dx = ent.x - obs.x;
+        const dy = ent.y - (obs.type === "palm" ? obs.y + 10 : obs.y);
+        const minD = radiusEnt + obs.r;
+        if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
+            const d = Math.hypot(dx, dy);
+            if (d < minD && d > 0) {
+                const ang = Math.atan2(dy, dx);
+                ent.x += Math.cos(ang) * (minD - d);
+                ent.y += Math.sin(ang) * (minD - d);
+            }
+        }
+    }
+}
+
+function spitterTemVisaoLivreSrv(room, ox, oy, ax, ay) {
+    const estruturas = Object.values(room.structures);
+    for (let i = 1; i <= 6; i++) {
+        const px = ox + (ax - ox) * (i / 6);
+        const py = oy + (ay - oy) * (i / 6);
+        if (room.obsGrid) {
+            const perto = gridNearby(room.obsGrid, px, py);
+            for (const obs of perto) {
+                if (room.destroyedResources[obs.mapIdx]) continue;
+                if (Math.hypot(px - obs.x, py - obs.y) < obs.r) return false;
+            }
+        }
+        for (const st of estruturas) {
+            if (["wall_wood", "gate_wood", "campfire", "chest"].includes(st.type) &&
+                Math.hypot(px - st.x, py - st.y) < (st.r || 24)) return false;
+        }
+    }
+    return true;
+}
+
 setInterval(() => {
     const agora = Date.now();
     Object.values(rooms).forEach((room) => {
@@ -669,8 +1013,8 @@ setInterval(() => {
 
         const estruturasSolidas = Object.values(room.structures);
         const solBloqueado = (room.weather === "cloudy" || room.weather === "rain" || room.weather === "storm");
+        const chovendo = (room.weather === "rain" || room.weather === "storm");
 
-        // 1) ZUMBIS
         room.zombies.forEach(z => {
             if (!z.active) return;
 
@@ -695,7 +1039,7 @@ setInterval(() => {
                 alvoY = z.y + Math.sin(z.wanderAng) * 600;
             } else if (z.isSaboteur && dist > 110) {
                 const estPerto = estruturasSolidas.find(r =>
-                    ["wall_wood", "campfire", "cabin", "bed", "chest"].includes(r.type) &&
+                    ["wall_wood", "gate_wood", "campfire", "cabin", "bed", "chest"].includes(r.type) &&
                     Math.hypot(z.x - r.x, z.y - r.y) < 350
                 );
                 if (estPerto) { alvoX = estPerto.x; alvoY = estPerto.y; }
@@ -706,9 +1050,9 @@ setInterval(() => {
             const isBurning = room.isDay && !inWater && !solBloqueado;
 
             if (isBurning) {
-                z.hp -= (room.weather === "rain" || room.weather === "storm" ? 0.25 : 0.8) * dt;
+                z.hp -= (chovendo ? 0.25 : 0.8) * dt;
                 if (z.hp <= 0) { z.active = false; z.noExplode = true; return; }
-                z.angle = (z.rainBehavior === "flee" || !(room.weather === "rain" || room.weather === "storm"))
+                z.angle = (z.rainBehavior === "flee" || !chovendo)
                     ? Math.atan2(z.y - alvoP.y, z.x - alvoP.x)
                     : Math.atan2(alvoY - z.y, alvoX - z.x);
             } else {
@@ -716,8 +1060,8 @@ setInterval(() => {
             }
 
             const distAlvo = Math.hypot(alvoX - z.x, alvoY - z.y);
-            const spitterParado = (z.type === "spitter" && distAlvo < 420 && !isBurning);
-            if (!spitterParado) {
+            const spitterParado = (z.type === "spitter" && distAlvo < 420 && !isBurning && spitterTemVisaoLivreSrv(room, z.x, z.y, alvoX, alvoY));
+            if (!spitterParado && (isBurning || distAlvo > z.r + 16)) {
                 z.x += Math.cos(z.angle) * speedZ * dt;
                 z.y += Math.sin(z.angle) * speedZ * dt;
             }
@@ -737,7 +1081,8 @@ setInterval(() => {
                 }
             }
 
-            // Colisão com estruturas
+            empurrarDeObstaculos(room, z, z.r);
+
             for (const res of estruturasSolidas) {
                 if (!room.structures[res.id]) continue;
                 if (["base_marker", "cabin", "bed", "loot_bag"].includes(res.type)) {
@@ -761,9 +1106,10 @@ setInterval(() => {
                     const ang = Math.atan2(dy, dx);
                     z.x += Math.cos(ang) * (minD - d);
                     z.y += Math.sin(ang) * (minD - d);
-                    if (["wall_wood", "campfire", "chest"].includes(res.type) && z.atkCooldown <= 0) {
+                    if (["wall_wood", "gate_wood", "campfire", "chest"].includes(res.type) && z.atkCooldown <= 0) {
                         z.attackProgress = 1.0; z.atkCooldown = 55;
                         res.hp -= (z.type === "blood" ? 18 : z.type === "brute" ? 22 : z.type === "runner" ? 5 : 9);
+                        if (res.type === "campfire") z.burnTimer = 60;
                         if (res.hp <= 0) {
                             delete room.structures[res.id];
                             io.to(room.id).emit("structure-destroyed", { id: res.id });
@@ -771,6 +1117,16 @@ setInterval(() => {
                             io.to(room.id).emit("structure-damaged", { id: res.id, hp: res.hp });
                         }
                     }
+                }
+            }
+
+            if (z.burnTimer > 0) {
+                if (inWater) {
+                    z.burnTimer = 0;
+                } else {
+                    z.burnTimer -= (chovendo ? 2.5 : 1.0) * dt;
+                    z.hp -= 0.40 * dt;
+                    if (z.hp <= 0) { z.active = false; z.noExplode = true; return; }
                 }
             }
 
@@ -782,7 +1138,7 @@ setInterval(() => {
                 }
             }
 
-            if (z.type !== "bomber" && !(alvoP.inCabin && z.type !== "blood") && dist < 20 + z.r && z.atkCooldown <= 0) {
+            if (z.type !== "bomber" && !(alvoP.inCabin && z.type !== "blood") && dist < 24 + z.r && z.atkCooldown <= 0) {
                 z.attackProgress = 1.0;
                 z.atkCooldown = (z.type === "brute") ? 80 : 60;
                 const dmg = (z.type === "blood") ? 12 : (z.type === "brute") ? 16 : (z.type === "runner") ? 3.5 : 5;
@@ -794,6 +1150,27 @@ setInterval(() => {
             z.y = Math.max(z.r, Math.min(MAP - z.r, z.y));
         });
 
+        // Colisão zumbi vs zumbi (impede acumularem no mesmo ponto)
+        for (let i = 0; i < room.zombies.length; i++) {
+            const z1 = room.zombies[i];
+            if (!z1.active) continue;
+            for (let k = i + 1; k < room.zombies.length; k++) {
+                const z2 = room.zombies[k];
+                if (!z2.active) continue;
+                const dx = z1.x - z2.x, dy = z1.y - z2.y;
+                const minD = z1.r + z2.r;
+                if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
+                    const d = Math.hypot(dx, dy);
+                    if (d < minD) {
+                        const ang = d > 0 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+                        const ov = (minD - d) * 0.5;
+                        z1.x += Math.cos(ang) * ov; z1.y += Math.sin(ang) * ov;
+                        z2.x -= Math.cos(ang) * ov; z2.y -= Math.sin(ang) * ov;
+                    }
+                }
+            }
+        }
+
         room.zombies.forEach(z => {
             if (!z.active && z.type === "bomber" && !z.exploded && !z.noExplode) {
                 explodirZumbiServidor(room, z);
@@ -801,7 +1178,6 @@ setInterval(() => {
         });
         room.zombies = room.zombies.filter(z => z.active);
 
-        // 2) ONÇAS
         room.jaguars.forEach(j => {
             if (!j.alive) return;
             if (j.biteCooldown > 0) j.biteCooldown -= dt;
@@ -824,7 +1200,7 @@ setInterval(() => {
                 if (j.isDashing && agora > j.dashEndTime) j.isDashing = false;
                 moveSpeed = j.isDashing ? j.speed * 1.8 : j.speed;
 
-                if (dist < j.r + 20 && j.biteCooldown <= 0) {
+                if (dist < j.r + 22 && j.biteCooldown <= 0) {
                     j.biteCooldown = 45;
                     j.isDashing = false;
                     j.lastDash = agora;
@@ -847,10 +1223,26 @@ setInterval(() => {
             }
 
             if (isInRiver(j.x, j.y)) moveSpeed /= 2;
-            if (dist > 10 || j.estado === "vadiando") {
+            if (dist > j.r + 18 || j.estado === "vadiando") {
                 j.x += Math.cos(j.angle) * moveSpeed * dt;
                 j.y += Math.sin(j.angle) * moveSpeed * dt;
             }
+
+            empurrarDeObstaculos(room, j, j.r);
+            for (const res of estruturasSolidas) {
+                if (["wall_wood", "gate_wood", "campfire", "chest"].includes(res.type)) {
+                    const dx = j.x - res.x, dy = j.y - res.y;
+                    const d = Math.hypot(dx, dy);
+                    const minD = j.r + (res.r || 24);
+                    if (d < minD && d > 0) {
+                        const ang = Math.atan2(dy, dx);
+                        j.x += Math.cos(ang) * (minD - d);
+                        j.y += Math.sin(ang) * (minD - d);
+                        j.angle = ang + (Math.random() - 0.5);
+                    }
+                }
+            }
+
             if (j.x <= j.r || j.x >= MAP - j.r || j.y <= j.r || j.y >= MAP - j.r) {
                 j.x = Math.max(j.r, Math.min(MAP - j.r, j.x));
                 j.y = Math.max(j.r, Math.min(MAP - j.r, j.y));
@@ -858,7 +1250,22 @@ setInterval(() => {
             }
         });
 
-        // 3) COELHOS
+        for (let i = 0; i < room.jaguars.length; i++) {
+            const j1 = room.jaguars[i];
+            if (!j1.alive) continue;
+            for (let k = i + 1; k < room.jaguars.length; k++) {
+                const j2 = room.jaguars[k];
+                if (!j2.alive) continue;
+                const d = Math.hypot(j1.x - j2.x, j1.y - j2.y);
+                if (d < j1.r + j2.r && d > 0) {
+                    const ang = Math.atan2(j1.y - j2.y, j1.x - j2.x);
+                    const ov = (j1.r + j2.r - d) * 0.5;
+                    j1.x += Math.cos(ang) * ov; j1.y += Math.sin(ang) * ov;
+                    j2.x -= Math.cos(ang) * ov; j2.y -= Math.sin(ang) * ov;
+                }
+            }
+        }
+
         room.animals.forEach(a => {
             if (!a.alive) return;
             let alvoP = vivos[0][1];
@@ -890,6 +1297,20 @@ setInterval(() => {
             if (isInRiver(a.x, a.y)) spd /= 2;
             a.x += Math.cos(a.angle) * spd * dt;
             a.y += Math.sin(a.angle) * spd * dt;
+
+            empurrarDeObstaculos(room, a, a.r + 2);
+            for (const res of estruturasSolidas) {
+                if (res.type === "wall_wood" || res.type === "gate_wood") {
+                    const d = Math.hypot(a.x - res.x, a.y - res.y);
+                    const minD = a.r + (res.r || 24);
+                    if (d < minD && d > 0) {
+                        const ang = Math.atan2(a.y - res.y, a.x - res.x);
+                        a.x += Math.cos(ang) * (minD - d);
+                        a.y += Math.sin(ang) * (minD - d);
+                    }
+                }
+            }
+
             if (a.x <= a.r || a.x >= MAP - a.r || a.y <= a.r || a.y >= MAP - a.r) {
                 a.x = Math.max(a.r, Math.min(MAP - a.r, a.x));
                 a.y = Math.max(a.r, Math.min(MAP - a.r, a.y));
@@ -902,7 +1323,8 @@ setInterval(() => {
                 id: z.id, x: Math.round(z.x), y: Math.round(z.y), r: z.r,
                 hp: Math.round(z.hp), maxHp: z.maxHp, angle: Number(z.angle.toFixed(2)),
                 type: z.type, clothesVariant: z.clothesVariant,
-                attackProgress: Number(z.attackProgress.toFixed(2)), fuse: z.fuse
+                attackProgress: Number(z.attackProgress.toFixed(2)), fuse: z.fuse,
+                burning: Boolean((room.isDay && !isInRiver(z.x, z.y) && !solBloqueado) || z.burnTimer > 0)
             })),
             jaguars: room.jaguars.map(j => ({
                 id: j.id, x: Math.round(j.x), y: Math.round(j.y), r: j.r,

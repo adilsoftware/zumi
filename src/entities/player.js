@@ -49,7 +49,13 @@ arrows: 0,
   speedBuffTimer: 0,
   speedMultiplier: 1.0,
   bowCharge: 0,
-  name: ""
+  name: "",
+  clanId: null,
+  clanTag: "",
+  daysSurvived: 1,
+  kills: 0,
+  chatText: "",
+  chatTimer: 0
 };
 player.slots = new Array(27).fill(null); 
 // Variáveis para o sistema de "Arrastar" itens:
@@ -188,7 +194,7 @@ export function flechaBateuEmObstaculo(a) {
             let raio;
             if (tipo === "tree" || tipo === "palm") raio = (res.r || 30) * 0.55;       // só o tronco
             else if (tipo === "stone" || tipo === "gold") raio = (res.r || 25) * 0.9;
-            else if (tipo === "wall_wood") raio = (res.r || 24);
+            else if (tipo === "wall_wood" || tipo === "gate_wood") raio = (res.r || 24);
             else continue;
             if (Math.hypot(px - res.x, py - res.y) < raio) {
                 a.active = false;
@@ -197,7 +203,7 @@ export function flechaBateuEmObstaculo(a) {
                     createParticles(px, py, "#cfd8dc", 6, 1.4);
                     createParticles(px, py, "#ffeb3b", 4, 1.8); // faíscas
                     tocarSom(SONS.ferramenta_fraca);
-                } else if (tipo === "wall_wood") {
+                } else if (tipo === "wall_wood" || tipo === "gate_wood") {
                     if (!a.isRemote) {
                         res.hp -= a.damage || 15;
                         if (res.hp <= 0) destruirEstrutura(res);
@@ -206,7 +212,8 @@ export function flechaBateuEmObstaculo(a) {
                     createParticles(px, py, "#8d6e63", 6, 1.3);
                     createParticles(px, py, "#ffeb3b", 3, 1.6);
                     tocarSom(SONS.ferramenta_fraca);
-                } else {
+                }
+                 else {
                     createParticles(px, py, tipo === "palm" ? "#27ae60" : "#6d4c41", 6, 1.2);
                     createParticles(px, py, "#8d6e63", 3, 1.0);
                 }
@@ -273,16 +280,17 @@ export function camaAtiva() {
 export function colocarEstruturaBase(tipo, x, y, fromNetwork = false, netObj = null) {
     const id = netObj ? netObj.id : gerarIdEstrutura();
     const ownerId = netObj ? netObj.ownerId : getMeuSocketId();
+    const clanId = netObj ? (netObj.clanId || null) : (player.clanId || null);
     let obj;
     if (tipo === "base_marker") {
-        obj = { type: "base_marker", x, y, r: 14, hp: netObj?.hp ?? 100, maxHp: 100, alive: true, color: netObj?.color ?? null, id, ownerId };
+        obj = { type: "base_marker", x, y, r: 14, hp: netObj?.hp ?? 100, maxHp: 100, alive: true, color: netObj?.color ?? null, id, ownerId, clanId };
     } else if (tipo === "cabin") {
-        obj = { type: "cabin", x, y, r: 55, hp: netObj?.hp ?? 600, maxHp: 600, alive: true, id, ownerId };
+        obj = { type: "cabin", x, y, r: 55, hp: netObj?.hp ?? 600, maxHp: 600, alive: true, id, ownerId, clanId };
     } else if (tipo === "chest") {
         const slots = netObj?.slots ? netObj.slots.map(s => s ? { ...s } : null) : new Array(10).fill(null);
-        obj = { type: "chest", x, y, r: 24, hp: netObj?.hp ?? 400, maxHp: 400, alive: true, id, ownerId, slots };
+        obj = { type: "chest", x, y, r: 24, hp: netObj?.hp ?? 400, maxHp: 400, alive: true, id, ownerId, clanId, slots };
     } else {
-        obj = { type: "bed", x, y, r: 26, hp: netObj?.hp ?? 250, maxHp: 250, alive: true, id, ownerId };
+        obj = { type: "bed", x, y, r: 26, hp: netObj?.hp ?? 250, maxHp: 250, alive: true, id, ownerId, clanId };
     }
     state.resources.push(obj);
     SpatialGrid.insertStatic(obj);
@@ -337,7 +345,7 @@ export function destruirEstrutura(res, fromNetwork = false) {
       tocarSom(SONS.quebra_estrutura);
     }
     if (dp < 500) {
-      hintSystem.show(({ campfire: "Sua fogueira foi destruída!", cabin: "Sua cabana foi destruída!", bed: "Sua cama foi destruída!", chest: (res.slots && res.slots.some(s => s)) ? "Seu baú foi destruído! Os itens caíram no chão." : "Seu baú foi destruído!" })[res.type] || "Uma cerca foi destruída!", "alert");
+      hintSystem.show(({ campfire: "Sua fogueira foi destruída!", gate_wood: "Um portão foi destruído!", cabin: "Sua cabana foi destruída!", bed: "Sua cama foi destruída!", chest: (res.slots && res.slots.some(s => s)) ? "Seu baú foi destruído! Os itens caíram no chão." : "Seu baú foi destruído!" })[res.type] || "Uma cerca foi destruída!", "alert");
     }
   }
 }

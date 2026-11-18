@@ -44,42 +44,63 @@
         </div>
 
         <div class="news-item">
-          <div class="icon-box">⚔️</div>
-          <div><strong>Arsenal</strong><br>Lanças e Machados de Pedra são úteis contra ameaças.</div>
+          <div class="icon-box">🛡️</div>
+          <div><strong>Clãs e Portões</strong><br>Crie um clã, proteja sua base com portões e jogue em salas privadas!</div>
         </div>
       </div>
 
-      <div id="main-panel" style="display:flex; flex-direction:column; align-items:center; gap:10px;">
-        <h1 style="margin-bottom: 6px;">Zumi.io</h1>
+      <div id="main-panel" style="display:flex; flex-direction:column; align-items:center; gap:9px;">
+        <h1 style="margin-bottom: 4px;">Zumi.io</h1>
 
-        <div style="width:100%; max-width:290px; display:flex; flex-direction:column; gap:8px;">
+        <div style="width:100%; max-width:300px; display:flex; flex-direction:column; gap:7px;">
           <input
             id="playerNameInput"
             type="text"
             maxlength="16"
             placeholder="Seu nome (Zumi.io)"
             autocomplete="off"
-            style="width:100%; box-sizing:border-box; padding:11px 14px; font-size:17px; font-weight:bold; text-align:center; border-radius:25px; border:2px solid rgba(46,204,113,0.65); background:rgba(15,25,40,0.85); color:#fff; outline:none;"
+            style="width:100%; box-sizing:border-box; padding:10px 14px; font-size:16px; font-weight:bold; text-align:center; border-radius:25px; border:2px solid rgba(46,204,113,0.65); background:rgba(15,25,40,0.85); color:#fff; outline:none;"
           >
           <div id="nameErrorMsg" style="display:none; color:#ff6b6b; font-size:13px; font-weight:bold; text-align:center;"></div>
 
           <select
             id="serverSelect"
-            style="width:100%; box-sizing:border-box; padding:10px 14px; font-size:15px; font-weight:bold; text-align:center; border-radius:25px; border:2px solid rgba(255,255,255,0.2); background:#1c2833; color:#fff; cursor:pointer; outline:none;"
+            style="width:100%; box-sizing:border-box; padding:9px 14px; font-size:14px; font-weight:bold; text-align:center; border-radius:25px; border:2px solid rgba(255,255,255,0.2); background:#1c2833; color:#fff; cursor:pointer; outline:none;"
           >
-            <option value="brasil">🇧🇷 Servidor: Brasil</option>
+            <option value="brasil">🇧🇷 Brasil (América do Sul)</option>
+            <option value="argentina">🇦🇷 Argentina (América do Sul)</option>
+            <option value="eua">🇺🇸 Estados Unidos (América do Norte)</option>
+            <option value="europa">🇪🇺 Europa (Alemanha)</option>
+            <option value="japao">🇯🇵 Japão (Ásia)</option>
           </select>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px; align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 9px; margin-top: 2px; align-items: center;">
           <button id="startBtn">Começar Jogo</button>
-          <button id="manualBtn" style="background: #3498db; font-size: 20px; padding: 10px 30px;">Como Jogar</button>
+          <button id="manualBtn" style="background: #3498db; font-size: 19px; padding: 9px 28px;">Como Jogar</button>
+        </div>
+
+        <!-- SALA PRIVADA COM CÓDIGO -->
+        <div id="privateRoomBox" style="width:100%; max-width:300px; margin-top:6px; padding:10px; border-radius:16px; background:rgba(0,0,0,0.35); border:1px solid rgba(255,255,255,0.14); display:flex; flex-direction:column; gap:7px; box-sizing:border-box;">
+          <div style="font-size:12px; font-weight:bold; color:#bdc3c7; text-align:center;">🔒 SALA PRIVADA COM AMIGOS</div>
+          <div style="display:flex; gap:6px;">
+            <input
+              id="privateCodeInput"
+              type="text"
+              maxlength="10"
+              placeholder="Código (ex: ZUMI5)"
+              autocomplete="off"
+              style="flex:1; min-width:0; padding:7px 10px; font-size:14px; font-weight:bold; text-transform:uppercase; text-align:center; border-radius:18px; border:1px solid rgba(255,255,255,0.25); background:rgba(15,25,40,0.9); color:#fff; outline:none;"
+            >
+            <button id="joinPrivateBtn" style="padding:7px 13px; font-size:13px; font-weight:bold; border-radius:18px; border:none; background:#9b59b6; color:#fff; cursor:pointer;">Entrar</button>
+          </div>
+          <button id="createPrivateBtn" style="width:100%; padding:8px 12px; font-size:14px; font-weight:bold; border-radius:18px; border:none; background:#e67e22; color:#fff; cursor:pointer;">✨ Criar Sala e Gerar Código</button>
         </div>
       </div>
       
     </div>
 
-    <div id="manualPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.98); z-index:20; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center; overflow-y: auto;">
+    <div id="manualPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:20; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center; overflow-y: auto;">
       <h2 style="color:#2ecc71; font-size: 40px; margin-bottom:10px;">COMO JOGAR</h2>
       <div id="guiaConteudo" style="width: 100%; max-width: 900px; text-align: left;"></div>
       <button id="closeManualBtn" style="margin-top:30px; background:#2ecc71; padding: 15px 40px; border-radius: 30px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 20px;">ENTENDI!</button>
@@ -115,11 +136,56 @@
       
       <button id="closeConfigBtn" style="margin-top:40px; background:#2ecc71; padding: 15px 50px; border-radius: 40px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 22px; transition: 0.3s; box-shadow: 0 5px 15px rgba(0,0,0,0.3);">SALVAR E VOLTAR</button>
   </div>
-<!-- CHAT RÁPIDO IN-GAME -->
+
+  <!-- PAINEL DE CLÃS -->
+  <div id="clanPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:9999; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center;">
+    <div style="width:100%; max-width:440px; background:rgba(18,28,44,0.97); border:2px solid #2ecc71; border-radius:20px; padding:22px; display:flex; flex-direction:column; gap:14px; box-sizing:border-box;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="margin:0; color:#2ecc71; font-size:26px;">🛡️ CLÃS / EQUIPES</h2>
+        <button id="closeClanBtn" style="background:#e74c3c; border:none; color:#fff; border-radius:10px; padding:6px 14px; font-weight:bold; cursor:pointer;">Fechar</button>
+      </div>
+
+      <div id="clanErrorMsg" style="display:none; color:#ff6b6b; font-size:13px; font-weight:bold; text-align:center;"></div>
+
+      <!-- Quando o jogador já está em um clã -->
+      <div id="clanMemberView" style="display:none; flex-direction:column; gap:12px;">
+        <div style="background:rgba(46,204,113,0.15); border:1px solid #2ecc71; border-radius:12px; padding:12px; text-align:center;">
+          <div id="myClanTitle" style="font-size:20px; font-weight:bold; color:#2ecc71;"></div>
+          <div id="clanRequestsBox" style="display:none; max-height:130px; overflow-y:auto; flex-direction:column; gap:6px;"></div>
+          <div style="font-size:12px; color:#bdc3c7; margin-top:4px;">Sem fogo amigo · Aliados visíveis no minimapa · Atravessam seus portões</div>
+        </div>
+        <div id="myClanMembers" style="max-height:150px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+        <button id="leaveClanBtn" style="background:#e74c3c; border:none; color:#fff; padding:10px; border-radius:12px; font-weight:bold; cursor:pointer; font-size:15px;">Sair do Clã</button>
+      </div>
+
+      <!-- Quando o jogador NÃO está em nenhum clã -->
+      <div id="clanGuestView" style="display:flex; flex-direction:column; gap:12px;">
+        <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:12px; display:flex; flex-direction:column; gap:8px;">
+          <div style="font-weight:bold; color:#f1c40f; font-size:14px;">Criar Novo Clã:</div>
+          <div style="display:flex; gap:8px;">
+            <input id="clanTagInput" type="text" maxlength="4" placeholder="TAG" autocomplete="off" style="width:76px; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.25); background:#1c2833; color:#fff; font-weight:bold; text-transform:uppercase; text-align:center;">
+            <input id="clanNameInput" type="text" maxlength="14" placeholder="Nome do Clã" autocomplete="off" style="flex:1; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.25); background:#1c2833; color:#fff; font-weight:bold;">
+          </div>
+          <button id="createClanBtn" style="background:#2ecc71; border:none; color:#fff; padding:9px; border-radius:10px; font-weight:bold; cursor:pointer;">Criar Clã</button>
+        </div>
+
+        <div>
+          <div style="font-weight:bold; color:#bdc3c7; font-size:14px; margin-bottom:6px;">Clãs na Sala:</div>
+          <div id="clanListBox" style="max-height:160px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AVISO FLUTUANTE DE PEDIDO DE CLÃ (PARA O LÍDER) -->
+  <div id="clanRequestToast" style="display:none; position:fixed; top:48px; left:50%; transform:translateX(-50%); z-index:9997; background:rgba(11,18,32,0.88); border:2px solid #f1c40f; border-radius:14px; padding:10px 14px; color:#fff; flex-direction:column; gap:8px; min-width:260px; max-width:90vw;"></div>
+
+  <!-- CHAT RÁPIDO IN-GAME -->
   <div id="chatContainer" style="display:none; position:fixed; bottom:110px; left:50%; transform:translateX(-50%); z-index:9998; background:rgba(10,18,30,0.88); border:2px solid #2ecc71; border-radius:25px; padding:6px 12px; gap:8px; align-items:center; width:min(90vw, 420px);">
     <input id="chatInput" type="text" maxlength="80" placeholder="Digite sua mensagem..." autocomplete="off" style="flex:1; background:transparent; border:none; outline:none; color:#fff; font-size:16px;">
     <button id="chatSendBtn" style="background:#2ecc71; color:#fff; border:none; border-radius:18px; padding:6px 14px; font-weight:bold; cursor:pointer;">Enviar</button>
   </div>
+
   <!-- CARREGA O JAVASCRIPT DO VITE: -->
   <script type="module" src="/src/main.js"></script>
 </body>

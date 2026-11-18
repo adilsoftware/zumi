@@ -12,9 +12,10 @@ import { arrows, birds, bushes, fireflies, fishes, flowers, groundDetails, isMob
 import { update } from './core/update.js';
 import { corPicker, marcadoresBase, player } from './entities/player.js';
 import { semearFlores, spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
-import { entrarFullscreen } from './ui/hud.js';
-import { aplicarEstruturaRede, aplicarEstadoMundo, conectarMultiplayer, enviarChat, enviarPosicao, fecharChat, sincronizarEntidadesRede } from './net/multiplayer.js';
+import { entrarFullscreen, hintSystem } from './ui/hud.js';
 import { validarENormalizarNome } from './net/nameFilter.js';
+import { aplicarEstruturaRede, aplicarEstadoMundo, conectarMultiplayer, criarCla, enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla, sincronizarEntidadesRede } from './net/multiplayer.js';
+
 
 function loop(timestamp) {
   if (!state.running) return;
@@ -79,7 +80,6 @@ function iniciarPartida(worldData = null) {
   state.chatMessages = [];
 
   if (worldData) {
-    // Em multiplayer, zumbis, onças e coelhos vêm do servidor
     state.zombies = [];
     state.animals = [];
     jaguars.length = 0;
@@ -133,13 +133,15 @@ function iniciarPartida(worldData = null) {
   const menuOverlay = document.getElementById("overlay");
   if (menuOverlay) menuOverlay.style.display = "none";
 
+  if (state.roomCode) {
+    hintSystem.show(`SALA PRIVADA CRIADA! Código: ${state.roomCode} (passe aos amigos!)`, "tip");
+  }
+
   setTimeout(() => {
     if (state.isGameStarted && !player.dead) {
       iniciarMusicaProcedural();
     }
   }, 3000);
-
-  if (isMobile) entrarFullscreen();
 }
 
 // === CHAT RÁPIDO ===
@@ -169,10 +171,55 @@ if (chatSendBtn) {
   chatSendBtn.addEventListener("click", confirmarEnvioChat);
 }
 
-// === MENU: NOME SALVO E INÍCIO DO JOGO ===
+// === PAINEL DE CLÃS ===
+const closeClanBtn = document.getElementById("closeClanBtn");
+const createClanBtn = document.getElementById("createClanBtn");
+const leaveClanBtn = document.getElementById("leaveClanBtn");
+const clanTagInput = document.getElementById("clanTagInput");
+const clanNameInput = document.getElementById("clanNameInput");
+
+if (closeClanBtn) closeClanBtn.onclick = fecharPainelCla;
+if (createClanBtn) {
+  createClanBtn.onclick = () => {
+    criarCla(clanTagInput ? clanTagInput.value : "", clanNameInput ? clanNameInput.value : "");
+  };
+}
+if (leaveClanBtn) leaveClanBtn.onclick = sairDoCla;
+
+// === MENU: NOME, SERVIDORES E SALA PRIVADA ===
 const nameInput = document.getElementById("playerNameInput");
 const nameError = document.getElementById("nameErrorMsg");
 const serverSelect = document.getElementById("serverSelect");
+const btnIniciar = document.getElementById("startBtn");
+const privateCodeInput = document.getElementById("privateCodeInput");
+const createPrivateBtn = document.getElementById("createPrivateBtn");
+const joinPrivateBtn = document.getElementById("joinPrivateBtn");
+if (serverSelect) {
+  Array.from(serverSelect.options).forEach(opt => {
+    opt.dataset.baseLabel = opt.textContent;
+  });
+}
+
+async function atualizarContagemServidores() {
+  const overlay = document.getElementById("overlay");
+  if (!serverSelect || (overlay && overlay.style.display === "none")) return;
+  try {
+    const resp = await fetch(`${getServerBaseUrl()}/api/servers`);
+    if (!resp.ok) return;
+    const dados = await resp.json();
+    Array.from(serverSelect.options).forEach(opt => {
+      const info = dados[opt.value];
+      const base = opt.dataset.baseLabel || opt.textContent;
+      if (info) {
+        const status = info.players >= info.max ? "LOTADO" : `${info.players}/${info.max}`;
+        opt.textContent = `${base} · ${status}`;
+      }
+    });
+  } catch (e) {}
+}
+
+atualizarContagemServidores();
+setInterval(atualizarContagemServidores, 4000);
 
 if (nameInput) {
   const salvo = localStorage.getItem("zumi_player_name");
@@ -182,54 +229,102 @@ if (nameInput) {
   });
 }
 
-const btnIniciar = document.getElementById("startBtn");
+function gerarCodigoSala() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let cod = "";
+  for (let i = 0; i < 5; i++) cod += chars[Math.floor(Math.random() * chars.length)];
+  return cod;
+}
+
+function entrarNoJogo(serverId, roomCode = null) {
+  const checkNome = validarENormalizarNome(nameInput ? nameInput.value : "");
+  if (!checkNome.ok) {
+    if (nameError) {
+      nameError.textContent = checkNome.error;
+      nameError.style.display = "block";
+    }
+    return;
+  }
+
+  if (nameInput && nameInput.value.trim()) {
+    localStorage.setItem("zumi_player_name", checkNome.name);
+  } else {
+    localStorage.removeItem("zumi_player_name");
+  }
+
+  player.name = checkNome.name;
+  player.clanId = null;
+  player.clanTag = "";
+  state.clans = [];
+  state.currentServer = serverId;
+  state.roomCode = roomCode;
+
+  try { getAudioContext(); } catch (e) {}
+  if (isMobile) entrarFullscreen(); // precisa rodar direto no clique do usuário!
+
+  if (btnIniciar) {
+    btnIniciar.disabled = true;
+    btnIniciar.textContent = "Conectando...";
+  }
+
+  let iniciou = false;
+  const fallbackTimer = setTimeout(() => {
+    if (!iniciou) {
+      iniciou = true;
+      if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
+      iniciarPartida(null);
+    }
+  }, 3000);
+
+  conectarMultiplayer(
+    { serverId: state.currentServer, playerName: player.name },
+    (worldData) => {
+      if (iniciou) return;
+      iniciou = true;
+      clearTimeout(fallbackTimer);
+      if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
+      iniciarPartida(worldData);
+    },
+    (msgLotado) => {
+      if (iniciou) return;
+      iniciou = true;
+      clearTimeout(fallbackTimer);
+      if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
+      if (nameError) {
+        nameError.textContent = msgLotado;
+        nameError.style.display = "block";
+      }
+    }
+  );
+}
+
 if (btnIniciar) {
   btnIniciar.onclick = () => {
-    const checkNome = validarENormalizarNome(nameInput ? nameInput.value : "");
-    if (!checkNome.ok) {
+    const srv = serverSelect ? serverSelect.value : "brasil";
+    entrarNoJogo(srv, null);
+  };
+}
+
+if (createPrivateBtn) {
+  createPrivateBtn.onclick = () => {
+    const codigo = gerarCodigoSala();
+    if (privateCodeInput) privateCodeInput.value = codigo;
+    try { navigator.clipboard?.writeText(codigo); } catch (e) {}
+    entrarNoJogo(`priv_${codigo}`, codigo);
+  };
+}
+
+if (joinPrivateBtn) {
+  joinPrivateBtn.onclick = () => {
+    const codigo = (privateCodeInput ? privateCodeInput.value : "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+    if (codigo.length < 3) {
       if (nameError) {
-        nameError.textContent = checkNome.error;
+        nameError.textContent = "Digite um código válido (mínimo 3 letras/números)!";
         nameError.style.display = "block";
       }
       return;
     }
-
-    if (nameInput && nameInput.value.trim()) {
-      localStorage.setItem("zumi_player_name", checkNome.name);
-    } else {
-      localStorage.removeItem("zumi_player_name");
-    }
-
-    player.name = checkNome.name;
-    state.currentServer = serverSelect ? serverSelect.value : "brasil";
-
-    try {
-      getAudioContext();
-    } catch (e) {
-      console.warn("Erro ao iniciar áudio:", e);
-    }
-    if (isMobile) entrarFullscreen();
-    btnIniciar.disabled = true;
-    btnIniciar.textContent = "Conectando...";
-
-    let iniciou = false;
-    const fallbackTimer = setTimeout(() => {
-      if (!iniciou) {
-        iniciou = true;
-        btnIniciar.disabled = false;
-        btnIniciar.textContent = "Começar Jogo";
-        iniciarPartida(null);
-      }
-    }, 3000);
-
-    conectarMultiplayer({ serverId: state.currentServer, playerName: player.name }, (worldData) => {
-      if (iniciou) return;
-      iniciou = true;
-      clearTimeout(fallbackTimer);
-      btnIniciar.disabled = false;
-      btnIniciar.textContent = "Começar Jogo";
-      iniciarPartida(worldData);
-    });
+    entrarNoJogo(`priv_${codigo}`, codigo);
   };
 }
 

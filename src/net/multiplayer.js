@@ -1,4 +1,3 @@
-// src/net/multiplayer.js
 import { io } from "https://cdn.socket.io/4.8.4/socket.io.esm.min.js";
 import { ESTRUTURAS_BASE, adicionarAoInventario, colocarEstruturaBase, destruirEstrutura, drawPlayer, marcadoresBase, player } from '../entities/player.js';
 import { LIMITES } from '../data/recipes.js';
@@ -12,14 +11,43 @@ import { hintSystem } from '../ui/hud.js';
 import { limparTextoChat } from './nameFilter.js';
 
 export const SERVERS = {
-    brasil: { name: "🇧🇷 Brasil", room: "brasil", url: null }
+    brasil:    { name: "🇧🇷 Brasil", room: "brasil", url: null },
+    argentina: { name: "🇦🇷 Argentina", room: "argentina", url: null },
+    eua:       { name: "🇺🇸 Estados Unidos", room: "eua", url: null },
+    europa:    { name: "🇪🇺 Europa", room: "europa", url: null },
+    japao:     { name: "🇯🇵 Japão", room: "japao", url: null }
 };
 
 let socket = null;
 let onWorldInitCallback = null;
 let pendingJoin = null;
+let onServerFullCallback = null;
+
 export const otherPlayers = {};
 
+const pendingClanRequests = new Set();
+let clanToastQueue = [];
+
+function renderizarToastCla() {
+    const box = document.getElementById("clanRequestToast");
+    if (!box) return;
+    if (clanToastQueue.length === 0 || !state.isGameStarted || player.dead) {
+        box.style.display = "none";
+        box.innerHTML = "";
+        return;
+    }
+    const req = clanToastQueue[0];
+    box.style.display = "flex";
+    box.innerHTML = `
+        <div style="font-size:13px; font-weight:bold; text-align:center;">
+            🛡️ <span style="color:#f1c40f;">${req.requesterName}</span> quer entrar no seu clã!
+        </div>
+        <div style="display:flex; gap:8px; justify-content:center;">
+            <button onclick="responderPedidoCla('${req.clanId}','${req.requesterId}',true)" style="background:#2ecc71; border:none; color:#fff; padding:5px 14px; border-radius:8px; font-weight:bold; cursor:pointer;">Aceitar</button>
+            <button onclick="responderPedidoCla('${req.clanId}','${req.requesterId}',false)" style="background:#e74c3c; border:none; color:#fff; padding:5px 14px; border-radius:8px; font-weight:bold; cursor:pointer;">Recusar</button>
+        </div>
+    `;
+}
 export function getMeuSocketId() {
     return socket?.id || "local";
 }
@@ -33,6 +61,146 @@ function getServerUrl(serverId = "brasil") {
     if (srv && srv.url) return srv.url;
     const host = window.location.hostname || "localhost";
     return `http://${host}:3001`;
+}
+export function getServerBaseUrl(serverId = "brasil") {
+    return getServerUrl(serverId);
+}
+export function nomeComTag(nome, clanTag) {
+    const base = nome || "Zumi.io";
+    return clanTag ? `[${clanTag}] ${base}` : base;
+}
+
+export function podeAtravessarPortao(res) {
+    if (!res || res.type !== "gate_wood") return false;
+    if (!res.ownerId || res.ownerId === getMeuSocketId()) return true;
+    if (player.clanId && res.clanId && player.clanId === res.clanId) return true;
+    if (player.clanId) {
+        const meuCla = (state.clans || []).find(c => c.id === player.clanId);
+        if (meuCla && meuCla.members.some(m => m.id === res.ownerId)) return true;
+    }
+    return false;
+}
+
+export function atualizarUICla() {
+    const errEl = document.getElementById("clanErrorMsg");
+    const memberView = document.getElementById("clanMemberView");
+    const guestView = document.getElementById("clanGuestView");
+    const myTitle = document.getElementById("myClanTitle");
+    const myMembers = document.getElementById("myClanMembers");
+    const listBox = document.getElementById("clanListBox");
+    const reqBox = document.getElementById("clanRequestsBox");
+    if (!memberView || !guestView) return;
+
+    const meuId = getMeuSocketId();
+    const meuCla = (state.clans || []).find(c => c.members.some(m => m.id === meuId));
+
+    if (meuCla) {
+        player.clanId = meuCla.id;
+        player.clanTag = meuCla.tag;
+        pendingClanRequests.clear();
+        memberView.style.display = "flex";
+        guestView.style.display = "none";
+        if (myTitle) myTitle.textContent = `[${meuCla.tag}] ${meuCla.name}`;
+        if (myMembers) {
+            myMembers.innerHTML = meuCla.members.map(m =>
+                `<div style="background:rgba(255,255,255,0.06); padding:7px 10px; border-radius:8px; font-size:14px; display:flex; justify-content:space-between;">
+                    <span>${m.name}</span>
+                    <span style="color:#2ecc71; font-size:12px;">${m.id === meuCla.ownerId ? "👑 Líder" : "Membro"}</span>
+                </div>`
+            ).join("");
+        }
+        if (reqBox) {
+            const pedidos = meuCla.requests || [];
+            if (meuCla.ownerId === meuId && pedidos.length > 0) {
+                reqBox.style.display = "flex";
+                reqBox.innerHTML = `<div style="font-size:12px; font-weight:bold; color:#f1c40f;">Pedidos pendentes (${pedidos.length}):</div>` +
+                    pedidos.map(r =>
+                        `<div style="background:rgba(241,196,15,0.12); padding:6px 10px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                            <span style="font-size:13px;">${r.name}</span>
+                            <div style="display:flex; gap:5px;">
+                                <button onclick="responderPedidoCla('${meuCla.id}','${r.id}',true)" style="background:#2ecc71; border:none; color:#fff; padding:4px 9px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12px;">✓</button>
+                                <button onclick="responderPedidoCla('${meuCla.id}','${r.id}',false)" style="background:#e74c3c; border:none; color:#fff; padding:4px 9px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12px;">✕</button>
+                            </div>
+                        </div>`
+                    ).join("");
+            } else {
+                reqBox.style.display = "none";
+                reqBox.innerHTML = "";
+            }
+        }
+    } else {
+        player.clanId = null;
+        player.clanTag = "";
+        clanToastQueue = [];
+        renderizarToastCla();
+        if (reqBox) reqBox.style.display = "none";
+        memberView.style.display = "none";
+        guestView.style.display = "flex";
+        if (listBox) {
+            if (!state.clans || state.clans.length === 0) {
+                listBox.innerHTML = `<div style="color:#7f8c8d; font-size:13px; text-align:center; padding:12px;">Nenhum clã criado nesta sala ainda.</div>`;
+            } else {
+                listBox.innerHTML = state.clans.map(c => {
+                    const jaPediu = pendingClanRequests.has(c.id) || (c.requests || []).some(r => r.id === meuId);
+                    return `<div style="background:rgba(255,255,255,0.06); padding:8px 10px; border-radius:10px; display:flex; justify-content:space-between; align-items:center;">
+                        <div>
+                            <strong style="color:#2ecc71;">[${c.tag}]</strong> ${c.name}
+                            <span style="color:#95a5a6; font-size:12px;">(${c.members.length})</span>
+                        </div>
+                        <button ${jaPediu ? "disabled" : `onclick="entrarNoCla('${c.id}')"`} style="background:${jaPediu ? "#555" : "#3498db"}; border:none; color:#fff; padding:5px 12px; border-radius:8px; font-weight:bold; cursor:${jaPediu ? "not-allowed" : "pointer"};">${jaPediu ? "Pedido enviado" : "Pedir entrada"}</button>
+                    </div>`;
+                }).join("");
+            }
+        }
+    }
+    if (errEl) errEl.style.display = "none";
+}
+
+export function criarCla(tag, name) {
+    if (!socket || !socket.connected) {
+        const errEl = document.getElementById("clanErrorMsg");
+        if (errEl) { errEl.textContent = "Conecte a um servidor para criar um clã!"; errEl.style.display = "block"; }
+        return;
+    }
+    socket.emit("create-clan", { tag, name });
+}
+
+export function entrarNoCla(clanId) {
+    if (!socket || !socket.connected) return;
+    if (pendingClanRequests.has(clanId)) return;
+    pendingClanRequests.add(clanId);
+    atualizarUICla();
+    socket.emit("join-clan", { clanId });
+}
+
+export function responderPedidoCla(clanId, requesterId, accept) {
+    if (!socket || !socket.connected) return;
+    clanToastQueue = clanToastQueue.filter(r => !(r.clanId === clanId && r.requesterId === requesterId));
+    renderizarToastCla();
+    socket.emit("respond-clan-request", { clanId, requesterId, accept });
+}
+
+window.responderPedidoCla = responderPedidoCla;
+
+export function sairDoCla() {
+    if (!socket || !socket.connected) return;
+    socket.emit("leave-clan");
+}
+
+window.entrarNoCla = entrarNoCla;
+
+export function abrirPainelCla() {
+    const p = document.getElementById("clanPanel");
+    if (!p) return;
+    state.craftingOpen = false;
+    state.inventoryOpen = false;
+    atualizarUICla();
+    p.style.display = "flex";
+}
+
+export function fecharPainelCla() {
+    const p = document.getElementById("clanPanel");
+    if (p) p.style.display = "none";
 }
 
 export function aplicarEstadoMundo(data) {
@@ -49,13 +217,11 @@ export function aplicarEstadoMundo(data) {
         state.currentMoon = data.currentMoonId ? (LUAS.find(l => l.id === data.currentMoonId) || null) : null;
     }
 
-    // Transição Dia -> Noite
     if (eraDia && !state.isDay) {
         state.avisouAnoitecer = false;
         if (state.isBloodMoon) state.showBloodMoonText = 180;
         else if (state.currentMoon) state.moonBannerTimer = 300;
     }
-    // Transição Noite -> Dia
     if (!eraDia && state.isDay) {
         state.avisouAmanhecer = false;
         if (!player.dead) player.daysSurvived = (player.daysSurvived || 1) + 1;
@@ -88,13 +254,9 @@ export function sincronizarEntidadesRede(ent) {
             let item = porId.get(s.id);
             if (!item) {
                 item = criarFn(s);
-                item.targetX = s.x;
-                item.targetY = s.y;
-                item.targetAngle = s.angle || 0;
+                item.targetX = s.x; item.targetY = s.y; item.targetAngle = s.angle || 0;
             } else {
-                item.targetX = s.x;
-                item.targetY = s.y;
-                item.targetAngle = s.angle || 0;
+                item.targetX = s.x; item.targetY = s.y; item.targetAngle = s.angle || 0;
                 Object.assign(item, {
                     hp: s.hp, maxHp: s.maxHp, r: s.r,
                     type: s.type ?? item.type,
@@ -102,7 +264,8 @@ export function sincronizarEntidadesRede(ent) {
                     attackProgress: s.attackProgress ?? item.attackProgress,
                     fuse: s.fuse ?? item.fuse,
                     estado: s.estado ?? item.estado,
-                    isDashing: s.isDashing ?? item.isDashing
+                    isDashing: s.isDashing ?? item.isDashing,
+                    burning: Boolean(s.burning)
                 });
             }
             novaLista.push(item);
@@ -111,21 +274,9 @@ export function sincronizarEntidadesRede(ent) {
         novaLista.forEach(n => listaLocal.push(n));
     };
 
-    if (Array.isArray(ent.zombies)) {
-        atualizarLista(state.zombies, ent.zombies, (s) => ({
-            ...s, active: true, atkCooldown: 0
-        }));
-    }
-    if (Array.isArray(ent.jaguars)) {
-        atualizarLista(jaguars, ent.jaguars, (s) => ({
-            ...s, alive: true
-        }));
-    }
-    if (Array.isArray(ent.animals)) {
-        atualizarLista(state.animals, ent.animals, (s) => ({
-            ...s, alive: true, color: "#8d6e63"
-        }));
-    }
+    if (Array.isArray(ent.zombies)) atualizarLista(state.zombies, ent.zombies, (s) => ({ ...s, active: true, atkCooldown: 0 }));
+    if (Array.isArray(ent.jaguars)) atualizarLista(jaguars, ent.jaguars, (s) => ({ ...s, alive: true }));
+    if (Array.isArray(ent.animals)) atualizarLista(state.animals, ent.animals, (s) => ({ ...s, alive: true, color: "#8d6e63" }));
 }
 
 export function interpolarEntidadesRede(dt) {
@@ -146,11 +297,12 @@ export function interpolarEntidadesRede(dt) {
     lerpLista(state.animals);
 }
 
-export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
+export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerFull = null) {
     const serverId = joinInfo.serverId || state.currentServer || "brasil";
     const playerName = joinInfo.playerName || player.name || "Zumi.io";
 
     onWorldInitCallback = onWorldInit;
+    onServerFullCallback = onServerFull;
     pendingJoin = { serverId, name: playerName };
 
     if (socket && socket.connected) {
@@ -163,9 +315,7 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
         socket = null;
     }
 
-    socket = io(getServerUrl(serverId), {
-        transports: ["websocket", "polling"]
-    });
+    socket = io(getServerUrl(serverId), { transports: ["websocket", "polling"] });
 
     socket.on("connect", () => {
         console.log("🟢 CONECTADO AO MULTIPLAYER! ID:", socket.id);
@@ -173,6 +323,10 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
     });
 
     socket.on("world-init", (data) => {
+        if (Array.isArray(data.clans)) {
+            state.clans = data.clans;
+            atualizarUICla();
+        }
         if (onWorldInitCallback) {
             const cb = onWorldInitCallback;
             onWorldInitCallback = null;
@@ -180,9 +334,49 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
         }
         enviarPosicao();
     });
+      socket.on("server-full", (msg) => {
+    if (onServerFullCallback) {
+        const cb = onServerFullCallback;
+        onServerFullCallback = null;
+        cb(msg);
+    }
+    });
+    socket.on("world-state", (data) => aplicarEstadoMundo(data));
 
-    socket.on("world-state", (data) => {
-        aplicarEstadoMundo(data);
+   socket.on("clans-update", (clans) => {
+        state.clans = clans || [];
+        const meuId = getMeuSocketId();
+        const meuCla = state.clans.find(c => c.members.some(m => m.id === meuId));
+        if (meuCla && meuCla.ownerId === meuId) {
+            const idsAtivos = new Set((meuCla.requests || []).map(r => r.id));
+            clanToastQueue = clanToastQueue.filter(q => q.clanId === meuCla.id && idsAtivos.has(q.requesterId));
+        } else {
+            clanToastQueue = [];
+        }
+        renderizarToastCla();
+        atualizarUICla();
+    });
+
+    socket.on("clan-join-request", (req) => {
+        if (!req || !req.requesterId) return;
+        if (!clanToastQueue.some(q => q.clanId === req.clanId && q.requesterId === req.requesterId)) {
+            clanToastQueue.push(req);
+            renderizarToastCla();
+        }
+    });
+
+    socket.on("clan-request-result", ({ clanId, accepted, clanName }) => {
+        if (clanId) pendingClanRequests.delete(clanId);
+        atualizarUICla();
+        hintSystem.show(
+            accepted ? `Você foi aceito no clã ${clanName}!` : `Seu pedido para ${clanName} foi recusado.`,
+            accepted ? "tip" : "alert"
+        );
+    });
+
+    socket.on("clan-error", (msg) => {
+        const errEl = document.getElementById("clanErrorMsg");
+        if (errEl) { errEl.textContent = msg; errEl.style.display = "block"; }
     });
 
     socket.on("weather-lightning", ({ x, y }) => {
@@ -289,6 +483,8 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
                     otherPlayers[id].hidden = sP.hidden || false;
                     otherPlayers[id].daysSurvived = sP.daysSurvived || 1;
                     otherPlayers[id].kills = sP.kills || 0;
+                    otherPlayers[id].clanId = sP.clanId || null;
+                    otherPlayers[id].clanTag = sP.clanTag || "";
                     otherPlayers[id].name = sP.name || "Zumi.io";
                 }
             }
@@ -301,7 +497,6 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
         });
     });
 
-    // 🩸 TOMAR DANO (PVP OU ZUMBI/ONÇA)
     socket.on("take-damage", (data) => {
         if (player.dead) return;
         player.hp -= data.damage;
@@ -328,7 +523,6 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
         delete otherPlayers[id];
     });
 
-    // 💬 MENSAGEM DE CHAT RECEBIDA
     socket.on("chat-message", ({ id, name, text }) => {
         const msg = limparTextoChat(text);
         if (!msg) return;
@@ -345,7 +539,6 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
         if (state.chatMessages.length > 5) state.chatMessages.shift();
     });
 
-    // 🧱 ESTRUTURAS
     socket.on("structure-placed", (obj) => aplicarEstruturaRede(obj));
 
     socket.on("structure-updated", ({ id, color }) => {
@@ -370,7 +563,6 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null) {
         if (r) destruirEstrutura(r, true);
     });
 
-    // 🌲 RECURSOS E ARBUSTOS
     socket.on("resource-damaged", ({ mapIdx, hp }) => {
         const res = state.mapResourcesByIdx[mapIdx];
         if (res && res.alive) res.hp = hp;
@@ -484,7 +676,7 @@ export function enviarChat(texto) {
     } else {
         player.chatText = limpo;
         player.chatTimer = 240;
-        state.chatMessages.push({ name: player.name || "Zumi.io", text: limpo, timer: 480 });
+        state.chatMessages.push({ name: nomeComTag(player.name, player.clanTag), text: limpo, timer: 480 });
         if (state.chatMessages.length > 5) state.chatMessages.shift();
     }
 }
@@ -527,6 +719,8 @@ export function avisarMorteServidor() {
 
 export function causarDanoPvP(targetId, damage) {
     if (!socket || !socket.connected) return;
+    const op = otherPlayers[targetId];
+    if (op && op.clanId && player.clanId && op.clanId === player.clanId) return; // 🛡️ Sem fogo amigo!
     socket.emit("pvp-hit", { targetId, damage });
 }
 
@@ -572,11 +766,9 @@ export function desenharBalaoFala(ctxRef, x, y, texto) {
     ctxRef.restore();
 }
 
-// 🎨 Desenha outros jogadores, Placar da Sala e Chat
 export function desenharOutrosJogadores(ctx, camX, camY) {
     const ids = Object.keys(otherPlayers);
 
-    // 🧍 Renderiza os outros jogadores
     ids.forEach(id => {
         const p = otherPlayers[id];
         if (p.dead) return;
@@ -592,6 +784,7 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
         const barW = 38;
         const barH = 5;
         const hpPct = Math.max(0, Math.min(1, (p.hp !== undefined ? p.hp : 100) / (p.maxHp || 100)));
+        const mesmoCla = !!(p.clanId && player.clanId && p.clanId === player.clanId);
 
         ctx.save();
         ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
@@ -602,12 +795,12 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
         ctx.lineWidth = 1;
         ctx.strokeRect(screenX - barW / 2, screenY - 32, barW, barH);
 
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = mesmoCla ? "#00e5ff" : "#ffffff";
         ctx.strokeStyle = "rgba(0, 0, 0, 0.75)";
         ctx.lineWidth = 3;
         ctx.font = "bold 12px Arial";
         ctx.textAlign = "center";
-        const nome = p.name || "Zumi.io";
+        const nome = nomeComTag(p.name, p.clanTag);
         ctx.strokeText(nome, screenX, screenY - 39);
         ctx.fillText(nome, screenX, screenY - 39);
         ctx.restore();
@@ -619,25 +812,26 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
 
     if (!canvas || !state.isGameStarted || player.dead) return;
 
-    // 🏆 PLACAR DA SALA (abaixo do minimapa, sem sobrepor nada)
     const ranking = [
-        { name: player.name || "Zumi.io", days: player.daysSurvived || 1, me: true },
+        { name: nomeComTag(player.name, player.clanTag), days: player.daysSurvived || 1, me: true },
         ...ids.map(id => ({
-            name: otherPlayers[id].name || "Zumi.io",
+            name: nomeComTag(otherPlayers[id].name, otherPlayers[id].clanTag),
             days: otherPlayers[id].daysSurvived || 1,
             me: false
         }))
     ].sort((a, b) => b.days - a.days).slice(0, 5);
 
-    const boxW = 205;
+    const temCodigoPrivado = Boolean(state.roomCode);
+    const boxW = 210;
     const boxX = canvas.width - boxW - (isMobile ? 15 : 6);
     const boxY = isMobile ? 172 : 165;
-    const boxH = 34 + ranking.length * 18;
+    const extraH = temCodigoPrivado ? 18 : 0;
+    const boxH = 34 + extraH + ranking.length * 18;
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
-    ctx.strokeStyle = "rgba(46, 204, 113, 0.65)";
+    ctx.strokeStyle = temCodigoPrivado ? "rgba(230, 126, 34, 0.8)" : "rgba(46, 204, 113, 0.65)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 10);
@@ -649,17 +843,22 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
     ctx.textAlign = "left";
     ctx.fillText(`🏆 PLACAR · ${ids.length + 1} online`, boxX + 10, boxY + 18);
 
+    if (temCodigoPrivado) {
+        ctx.fillStyle = "#f39c12";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(`🔒 Código da Sala: ${state.roomCode}`, boxX + 10, boxY + 36);
+    }
+
     ranking.forEach((entry, i) => {
-        const ry = boxY + 38 + i * 18;
+        const ry = boxY + 38 + extraH + i * 18;
         ctx.fillStyle = entry.me ? "#f1c40f" : "#ecf0f1";
         ctx.font = entry.me ? "bold 12px Arial" : "12px Arial";
         ctx.textAlign = "left";
-        ctx.fillText(`${i + 1}. ${entry.name}`, boxX + 10, ry, 130);
+        ctx.fillText(`${i + 1}. ${entry.name}`, boxX + 10, ry, 135);
         ctx.textAlign = "right";
         ctx.fillText(`Dia ${entry.days}`, boxX + boxW - 10, ry);
     });
 
-    // 💬 HISTÓRICO RÁPIDO DO CHAT (canto inferior esquerdo)
     for (let i = state.chatMessages.length - 1; i >= 0; i--) {
         state.chatMessages[i].timer -= state.dt;
         if (state.chatMessages[i].timer <= 0) state.chatMessages.splice(i, 1);
@@ -687,7 +886,7 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
         ctx.fillStyle = "rgba(255,255,255,0.45)";
         ctx.font = "11px Arial";
         ctx.textAlign = "left";
-        ctx.fillText("Pressione [ENTER] para chat", 18, canvas.height - 14);
+        ctx.fillText("[ENTER] Chat · [K] Clãs", 18, canvas.height - 14);
     }
     ctx.restore();
 }

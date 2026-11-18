@@ -91,6 +91,8 @@ export const state = {
   isMultiplayer: false,
   chatMessages: [],
   chatOpen: false,
+  clans: [],
+  roomCode: null,
 };
 
 export const canvas = document.getElementById("game");

@@ -16,16 +16,16 @@ import { atualizarVagalumes, cleanDeadFishes, handleFishRespawn, spawnAnimal, sp
 import { hintSystem } from '../ui/hud.js';
 import { joystick, keys, lerGamepad, mouse, touchAim, touchMove } from '../ui/input.js';
 import { atualizarCursorGamepad, bauMaisProximo, devolverItemArrastado, fecharInventario, prepararTelaDeMorte, removerSacola, renascerNaCama } from '../ui/menus.js';
-import { otherPlayers, causarDanoPvP, avisarMorteServidor, enviarArbustoColhido, enviarDanoEntidade, enviarDanoEstrutura, enviarRecursoDanificado, enviarRecursoDestruido, interpolarEntidadesRede } from '../net/multiplayer.js';
+import { otherPlayers, causarDanoPvP, avisarMorteServidor, enviarArbustoColhido, enviarDanoEntidade, enviarDanoEstrutura, enviarRecursoDanificado, enviarRecursoDestruido, interpolarEntidadesRede, podeAtravessarPortao } from '../net/multiplayer.js';
 
 export function update(){
     interpolarEntidadesRede(state.dt);
     const agora = Date.now();
 
-    // 🎮 CONTROLE (PC/PS4)
     state.gpState = lerGamepad();
     if (state.gpState && player.dead && state.bedRespawnDisponivel && state.gpState.confirmar) renascerNaCama();
-    if (state.gpState && state.isGameStarted && !player.dead) {
+    const claAbertoGP = document.getElementById("clanPanel")?.style.display === "flex";
+    if (state.gpState && state.isGameStarted && !player.dead && !claAbertoGP) {
         if (state.gpState.abrirMochila) {
             if (state.inventoryOpen) {
                 fecharInventario();
@@ -56,7 +56,6 @@ export function update(){
         }
     }
 
-    // Limpa e atualiza APENAS as entidades móveis a cada frame:
     SpatialGrid.clearDynamic();
     state.zombies.forEach(z => { if(z.active) SpatialGrid.insertDynamic(z); });
     state.animals.forEach(a => { if(a.alive) SpatialGrid.insertDynamic(a); });
@@ -64,7 +63,7 @@ export function update(){
 
     if (player.speedBuffTimer > 0) {
         player.speedBuffTimer -= state.dt;
-        player.speedMultiplier = 1.25; 
+        player.speedMultiplier = 1.25;
     } else {
         player.speedMultiplier = 1.0;
     }
@@ -76,7 +75,7 @@ export function update(){
             state.targetCamY = Math.random() * (MAP - canvas.height);
             state.lastCamChange = Date.now();
         }
-        state.menuCamX += (state.targetCamX - state.menuCamX) * 0.001; 
+        state.menuCamX += (state.targetCamX - state.menuCamX) * 0.001;
         state.menuCamY += (state.targetCamY - state.menuCamY) * 0.001;
     }
 
@@ -89,7 +88,7 @@ export function update(){
     if (!state.isMultiplayer && passouUmSegundo && state.isGameStarted && !player.dead) state.worldTime++;
 
     if (passouUmSegundo) {
-        state.resources = state.resources.filter(r => r.alive || (r.type !== "wall_wood" && r.type !== "campfire" && r.type !== "loot_bag" && !ESTRUTURAS_BASE.includes(r.type)));
+        state.resources = state.resources.filter(r => r.alive || (r.type !== "wall_wood" && r.type !== "gate_wood" && r.type !== "campfire" && r.type !== "loot_bag" && !ESTRUTURAS_BASE.includes(r.type)));
     }
 
     if (state.isGameStarted && !player.dead) {
@@ -124,7 +123,6 @@ export function update(){
 
     if (!state.isGameStarted || player.dead) return;
 
-    // 📦 Baú aberto
     if (state.activeChest) {
         const distBau = Math.hypot(player.x - state.activeChest.x, player.y - state.activeChest.y);
         if (!state.activeChest.alive || distBau > 110) {
@@ -153,7 +151,6 @@ export function update(){
         }
     }
 
-    // 🏕️ CABANA DE ABRIGO
     player.inCabin = false;
     {
         const perto = SpatialGrid.getNearby(player.x, player.y);
@@ -167,7 +164,6 @@ export function update(){
         if (player.inCabin) player.hidden = true;
     }
 
-    // --- 2. TROCA DE CICLO (DIA <-> NOITE) — só offline ---
     if (!state.isMultiplayer) {
         if (state.isDay && state.worldTime >= DAY_DURATION) {
             state.isDay = false;
@@ -205,7 +201,6 @@ export function update(){
         }
     }
 
-    // Avisos de 30s (funcionam tanto no solo quanto no multiplayer!)
     if (state.isDay && state.worldTime >= (DAY_DURATION - 30) && !state.avisouAnoitecer) {
         hintSystem.show("AVISO: A noite chegará em 30 segundos! Procure fogueiras ou tochas.", "alert");
         state.avisouAnoitecer = true;
@@ -219,7 +214,6 @@ export function update(){
         state.avisouAmanhecer = true;
     }
 
-    // --- 3. CLIMA ---
     updateWeather(
         state.dt, passouUmSegundo, state.dayCount, player, hintSystem, state.isGameStarted, createParticles,
         (val) => { state.screenShake = Math.max(state.screenShake, val); },
@@ -228,7 +222,6 @@ export function update(){
     state.isRaining = weatherState.isRaining;
     state.currentWeather = weatherState.current;
 
-    // --- 4. SPAWN DE ZUMBIS (Somente à Noite, modo solo) ---
     if (!state.isMultiplayer && !state.isDay && passouUmSegundo) {
         state.zombieSpawnTimer++;
         if (state.isBloodMoon) {
@@ -248,7 +241,6 @@ export function update(){
     if (state.isRaining && state.isGameStarted && !player.dead) iniciarSomChuva();
     else pararSomChuva();
 
-    // ATIVAÇÃO AUTOMÁTICA DE CONSTRUÇÃO PELA HOTBAR
     const itemNaMao = player.slots[state.activeSlot];
     if (itemNaMao && recipes[itemNaMao.id] && recipes[itemNaMao.id].isPlaceable && !state.inventoryOpen && !state.craftingOpen) {
         state.placingStructure = itemNaMao.id;
@@ -264,14 +256,13 @@ export function update(){
             const perto = SpatialGrid.getNearby(px, py);
             for (const r of perto) {
                 if (!r.alive) continue;
-                const ehObstaculo = r.type === "tree" || r.type === "palm" || r.type === "stone" || r.type === "gold" || r.type === "wall_wood" || r.type === "campfire" || r.type === "chest";
+                const ehObstaculo = r.type === "tree" || r.type === "palm" || r.type === "stone" || r.type === "gold" || r.type === "wall_wood" || r.type === "gate_wood" || r.type === "campfire" || r.type === "chest";
                 if (ehObstaculo && Math.hypot(px - r.x, py - r.y) < (r.r || 20)) return false;
             }
         }
         return true;
     }
 
-    // --- ATUALIZAÇÃO E IA DOS ZUMBIS (Somente modo solo; no multiplayer o servidor controla) ---
     if (!state.isMultiplayer) {
         state.zombies.forEach(z => {
             if(!z.active) return;
@@ -301,7 +292,7 @@ export function update(){
 
             if (z.isSaboteur && dist > 110) {
                 const estruturasPerto = SpatialGrid.getNearby(z.x, z.y);
-                const alvoEstrutura = estruturasPerto.find(r => r.alive && (r.type === "wall_wood" || r.type === "campfire" || r.type === "cabin" || r.type === "bed" || r.type === "chest"));
+                const alvoEstrutura = estruturasPerto.find(r => r.alive && (r.type === "wall_wood" || r.type === "gate_wood" || r.type === "campfire" || r.type === "cabin" || r.type === "bed" || r.type === "chest"));
                 if (alvoEstrutura) { alvoX = alvoEstrutura.x; alvoY = alvoEstrutura.y; }
             }
 
@@ -377,10 +368,10 @@ export function update(){
                     z.x += Math.cos(angleCol) * (minDist - rDist);
                     z.y += Math.sin(angleCol) * (minDist - rDist);
 
-                    if ((res.type === "wall_wood" || res.type === "campfire" || res.type === "chest") && z.atkCooldown <= 0 && dist > 70) {
+                    if ((res.type === "wall_wood" || res.type === "gate_wood" || res.type === "campfire" || res.type === "chest") && z.atkCooldown <= 0 && dist > 70) {
                         z.attackProgress = 1.0; z.atkCooldown = 55;
                         res.hp -= (z.type === "blood" ? 18 : z.type === "brute" ? 22 : z.type === "runner" ? 5 : 9);
-                        createParticles(res.x, res.y, res.type === "wall_wood" ? "#8d6e63" : "#e67e22", 4, 0.8);
+                        createParticles(res.x, res.y, (res.type === "wall_wood" || res.type === "gate_wood") ? "#8d6e63" : "#e67e22", 4, 0.8);
                         if (res.type === "campfire") {
                             z.burnTimer = 60;
                             createParticles(z.x, z.y, "#ff5722", 8, 1.2);
@@ -448,14 +439,19 @@ export function update(){
         }
         state.zombies = state.zombies.filter(z => z.active);
     }
-
-    // Animação visual de explosões (roda no solo e no multiplayer)
+        if (state.isMultiplayer) {
+        state.zombies.forEach(z => {
+            if (!z.active || !z.burning) return;
+            if (Math.random() < 0.25) {
+                createParticles(z.x, z.y, state.isRaining ? "#e0e0e0" : "#ff5722", 1, 0.3);
+            }
+        });
+    }
     for (let ei = state.explosions.length - 1; ei >= 0; ei--) {
         state.explosions[ei].life -= 1 * state.dt;
         if (state.explosions[ei].life <= 0) state.explosions.splice(ei, 1);
     }
 
-    // 🌿 RESPAWN DE FRUTAS E RECURSOS
     if (!state.isMultiplayer) {
         bushes.forEach(b => {
             if (b.isBerryBush && !b.hasFruit) {
@@ -478,7 +474,6 @@ export function update(){
         });
     }
 
-    // 🌱 CRESCIMENTO DAS PLANTAÇÕES (Enxada)
     state.resources.forEach(res => {
         if (res.alive && res.type === "plantacao" && !res.ready) {
             if (passouUmSegundo) res.growTimer++;
@@ -512,7 +507,6 @@ export function update(){
         }
         if (player.food < 0) player.food = 0;
 
-        // --- TEMPERATURA ---
         if (passouUmSegundo) {
             let seAquecendo = false;
             let seAquecendoFraco = false;
@@ -549,7 +543,6 @@ export function update(){
             }
         }
 
-        // 🍗 FOME
         if (player.food <= 0) {
             player.food = 0;
             player.hp -= 0.075 * state.dt;
@@ -559,7 +552,6 @@ export function update(){
             }
         }
 
-        // 🔥 INCÊNDIO NO JOGADOR
         if (player.burnTimer > 0) {
             if (inWater) {
                 player.burnTimer = 0;
@@ -573,7 +565,6 @@ export function update(){
             }
         }
 
-        // ❄️ HIPOTERMIA
         if (player.temp <= 0) {
             player.temp = 0;
             player.hp -= 0.025 * state.dt;
@@ -622,7 +613,6 @@ export function update(){
             avisarMorteServidor();
         }
 
-        // === STAMINA & MOVIMENTO ===
         if (player.stamina <= 0) { player.stamina = 0; player.exhausted = true; }
         if (player.exhausted && player.stamina >= player.maxStamina - 0.1) { player.stamina = player.maxStamina; player.exhausted = false; }
         if (isSprinting) player.stamina -= 0.8;
@@ -688,12 +678,12 @@ export function update(){
         player.y = Math.max(player.r, Math.min(MAP - player.r, player.y));
     }
 
-    // --- COLISÃO COM RECURSOS E ESTRUTURAS ---
     const nearbyStuff = SpatialGrid.getNearby(player.x, player.y);
     nearbyStuff.forEach(res => {
         if (!res.alive) return;
         if (res.type === "stick" || res.type === "feather") return;
         if (ESTRUTURAS_ATRAVESSAVEIS.includes(res.type)) return;
+        if (res.type === "gate_wood" && podeAtravessarPortao(res)) return;
 
         const dx = player.x - res.x;
         const dy = player.y - (res.type === "palm" ? res.y + 10 : res.y);
@@ -708,7 +698,6 @@ export function update(){
         }
     });
 
-    // 👥 COLISÃO SÓLIDA COM OUTROS JOGADORES
     Object.keys(otherPlayers).forEach(id => {
         const op = otherPlayers[id];
         const dx = player.x - op.x;
@@ -723,7 +712,6 @@ export function update(){
         }
     });
 
-    // Fogueiras se afastam de objetos
     state.resources.filter(r => r.type === "campfire" && r.alive).forEach(fog => {
         state.resources.forEach(obj => {
             if (fog === obj || !obj.alive || obj.type === "stick" || ESTRUTURAS_ATRAVESSAVEIS.includes(obj.type)) return;
@@ -739,7 +727,6 @@ export function update(){
         });
     });
 
-    // 🐇 COLISÃO FÍSICA COM COELHOS
     state.animals.forEach(ani => {
         if (!ani.alive) return;
         const dx = player.x - ani.x, dy = player.y - ani.y;
@@ -764,7 +751,6 @@ export function update(){
         }
     });
 
-    // --- PEIXES ---
     fishes.forEach(f => {
         if (!f.alive) return;
         const dx = f.x - player.x, dy = f.y - player.y;
@@ -874,7 +860,6 @@ export function update(){
         }
     });
 
-    // --- SISTEMA DE ONÇAS (Somente modo solo; no multiplayer o servidor controla) ---
     if (!state.isMultiplayer) {
         jaguars.forEach(j => {
             if (!j.alive) return;
@@ -1001,8 +986,20 @@ export function update(){
             }
         });
     }
-
-    // --- 1. COLETA PASSIVA (GRAVETOS NO CHÃO) ---
+      if (state.isMultiplayer) {
+        jaguars.forEach(j => {
+            if (!j.alive) return;
+            const dx = player.x - j.x;
+            const dy = player.y - j.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = player.r + (j.r || 25);
+            if (dist < minDist && dist > 0) {
+                const ang = Math.atan2(dy, dx);
+                player.x += Math.cos(ang) * (minDist - dist);
+                player.y += Math.sin(ang) * (minDist - dist);
+            }
+        });
+      }
     state.resources.forEach(res => {
         if (!res.alive) return;
         if (res.type === "stick") {
@@ -1019,7 +1016,6 @@ export function update(){
         }
     });
 
-    // --- 2. SISTEMA DE MIRA ---
     if (state.gpState && Math.hypot(state.gpState.aimX, state.gpState.aimY) > 0.15) {
         player.angle = Math.atan2(state.gpState.aimY, state.gpState.aimX);
     } else if (state.gpState && Math.hypot(state.gpState.moveX, state.gpState.moveY) > 0.15) {
@@ -1034,7 +1030,6 @@ export function update(){
         player.angle = Math.atan2(mouse.y - screenPlayerY, mouse.x - screenPlayerX);
     }
 
-    // --- 3. SISTEMA DE ATAQUE UNIFICADO ---
     const tentandoAtacar = (!isMobile && mouse.down) || (isMobile && state.touchAttack) || (state.gpState && state.gpState.atacar && !state.inventoryOpen && !state.craftingOpen);
 
     const totalFlechas = contarFlechas();
@@ -1051,7 +1046,6 @@ export function update(){
         }
     }
 
-    // 1. GATILHO DE ATAQUE
     if (tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.craftingOpen && !state.inventoryOpen) {
         const w = weapons[player.weapon];
 
@@ -1063,7 +1057,6 @@ export function update(){
             const hx = player.x + Math.cos(player.angle) * w.range;
             const hy = player.y + Math.sin(player.angle) * w.range;
 
-            // A. COLETA DE FRUTAS
             for (let i = 0; i < bushes.length; i++) {
                 const b = bushes[i];
                 if (!b.hasFruit) continue;
@@ -1090,7 +1083,6 @@ export function update(){
                 }
             }
 
-            // B. RECURSOS & ESTRUTURAS
             const recursosPertoDoGolpe = SpatialGrid.getNearby(hx, hy);
             for (let i = 0; i < recursosPertoDoGolpe.length; i++) {
                 const res = recursosPertoDoGolpe[i];
@@ -1159,7 +1151,7 @@ export function update(){
                             }
                         }
                     }
-                } else if (["wall_wood", "campfire", "chest", "cabin", "bed", "base_marker"].includes(res.type)) {
+                } else if (["wall_wood", "gate_wood", "campfire", "chest", "cabin", "bed", "base_marker"].includes(res.type)) {
                     res.hp -= w.damage;
                     createParticles(hx, hy, res.type === "campfire" ? "#e67e22" : "#8d6e63", 5, 1.0, player.angle);
                     if (res.hp <= 0) destruirEstrutura(res);
@@ -1167,7 +1159,6 @@ export function update(){
                 }
             }
 
-            // C. INIMIGOS E ANIMAIS (Corpo-a-Corpo)
             state.zombies.forEach(z => {
                 if (!z.active) return;
                 if (Math.hypot(hx - z.x, hy - z.y) < z.r + 15) {
@@ -1235,9 +1226,9 @@ export function update(){
                 }
             });
 
-            // E. PVP CORPO-A-CORPO
             Object.keys(otherPlayers).forEach(id => {
                 const op = otherPlayers[id];
+                if (op.clanId && player.clanId && op.clanId === player.clanId) return;
                 const distHit = Math.hypot(hx - op.x, hy - op.y);
                 if (distHit < 40) {
                     causarDanoPvP(id, w.damage);
@@ -1245,7 +1236,6 @@ export function update(){
                 }
             });
 
-            // D. ENXADA
             if (w.style === "hoe") {
                 const plantacaoAlvo = state.resources.find(res => res.alive && res.type === "plantacao" && res.ready &&
                     Math.hypot(hx - res.x, hy - res.y) < res.r + 15);
@@ -1285,7 +1275,6 @@ export function update(){
         }
     }
 
-    // 2. TIMERS E PARTÍCULAS
     if (state.screenShake > 0) {
         state.screenShake -= 0.4 * state.dt;
         if (state.screenShake < 0) state.screenShake = 0;
@@ -1315,7 +1304,6 @@ export function update(){
         if (p.life <= 0) particles.splice(i, 1);
     }
 
-    // 3. FLECHAS (com PvP e suporte multiplayer)
     for (let i = arrows.length - 1; i >= 0; i--) {
         let a = arrows[i];
         a.x += a.vx;
@@ -1372,6 +1360,7 @@ export function update(){
                 if (!a.active) return;
                 const op = otherPlayers[id];
                 if (op.dead) return;
+                if (op.clanId && player.clanId && op.clanId === player.clanId) return;
                 if (Math.hypot(a.x - op.x, a.y - op.y) < 30) {
                     causarDanoPvP(id, a.damage || 25);
                     a.active = false;
@@ -1383,7 +1372,6 @@ export function update(){
         if (!a.active) arrows.splice(i, 1);
     }
 
-    // --- GUSPES DO ZUMBI ---
     for (let i = zombieSpits.length - 1; i >= 0; i--) {
         let s = zombieSpits[i];
         s.x += s.vx * state.dt;
@@ -1418,7 +1406,7 @@ export function update(){
                     createParticles(s.x, s.y, "#ff5722", 8, 1.2);
                 }
             }
-            if (res.type === "wall_wood") {
+            if (res.type === "wall_wood" || res.type === "gate_wood") {
                 if (Math.hypot(s.x - res.x, s.y - res.y) < res.r + 6) {
                     if (!state.isMultiplayer) res.hp -= s.damage;
                     s.active = false;
@@ -1432,7 +1420,6 @@ export function update(){
         if (!s.active) zombieSpits.splice(i, 1);
     }
 
-    // --- IA DOS COELHOS E RESPAWNS (Somente modo solo) ---
     if (!state.isMultiplayer) {
         state.animals.forEach(a => {
             if (!a.alive) return;
@@ -1492,7 +1479,7 @@ export function update(){
                 for (let cIdx = 0; cIdx < obstaculosCoelho.length; cIdx++) {
                     const res = obstaculosCoelho[cIdx];
                     if (!res.alive || res.type === "stick" || res.type === "feather") continue;
-                    if (res.type === "tree" || res.type === "stone" || res.type === "gold" || res.type === "palm" || res.type === "wall_wood") {
+                    if (res.type === "tree" || res.type === "stone" || res.type === "gold" || res.type === "palm" || res.type === "wall_wood" || res.type === "gate_wood") {
                         const rDx = a.x - res.x, rDy = a.y - res.y;
                         const colRadius = (res.type === "palm") ? 20 : (res.r || 20);
                         const minDist = a.r + colRadius + 2;
@@ -1562,7 +1549,6 @@ export function update(){
         }
     }
 
-    // --- LÓGICA DOS PASSARINHOS ---
     for (let i = 0; i < birds.length; i++) {
         let b = birds[i];
         if (!b.active) continue;
@@ -1613,7 +1599,6 @@ export function update(){
         }
     }
 
-    // --- PESCA ---
     if (player.attacking && weapons[player.weapon].style === "fishing_rod") {
         const ax = player.anzolDestX, ay = player.anzolDestY;
         if (Math.hypot(player.x - ax, player.y - ay) > 250) {
