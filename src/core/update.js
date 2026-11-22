@@ -1,24 +1,25 @@
-// 🔄 LÓGICA DO JOGO (um frame)
+// 🔄 LÓGICA DO JOGO (um frame) — Singleplayer e Multiplayer usam a mesma simulação (shared/sim/worldSim.js)
 
-import { SONS, atualizarSomFogueira, atualizarSomPassos, iniciarSomChuva, pararSomChuva, tocarSom, tocarSomLua, tocarSomPavio } from '../audio/sounds.js';
-import { BLOOD_MOON_CHANCE, BLOOD_MOON_DURATION, DAY_DURATION, HOTBAR_SIZE, MAP, NIGHT_DURATION } from './constants.js';
+import { SONS, atualizarSomFogueira, atualizarSomPassos, iniciarSomChuva, pararSomChuva, tocarSom, tocarSomPavio } from '../audio/sounds.js';
+import { DAY_DURATION, HOTBAR_SIZE, MAP, NIGHT_DURATION } from './constants.js';
 import { LIMITES, recipes } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
 import { isInRiver, isInSand, rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { updateWeather, weatherState } from '../world/weather.js';
 import { gerenciarSonsDiurnos, gerenciarSonsNoturnos, iniciarDroneDiurno, iniciarDroneNoturno, pararDroneDiurno, pararDroneNoturno, pararMusicaProcedural } from '../audio/music.js';
-import { arrows, birds, bushes, canvas, dayGains, dayOscs, droneGains, droneOscs, fishes, isMobile, jaguars, particles, rabbitHoles, state, zombieSpits } from './state.js';
-import { explodirZumbi, luaMult, sortearLuaDaNoite, spawnZombie, spawnarZumbisEmBandos } from '../entities/enemies.js';
+import { arrows, birds, bushes, canvas, dayGains, dayOscs, droneGains, droneOscs, fishes, isMobile, jaguars, particles, state, zombieSpits } from './state.js';
+import { luaMult } from '../entities/enemies.js';
 import { createParticles } from '../entities/particles.js';
 import { ESTRUTURAS_ATRAVESSAVEIS, ESTRUTURAS_BASE, adicionarAoInventario, atualizarMinigamePesca, camX, camY, contarFlechas, destruirEstrutura, feedbackFerramentaFraca, flechaBateuEmObstaculo, iniciarMinigamePesca, pescaGame, player, resetPesca, shootArrowCharged } from '../entities/player.js';
-import { atualizarVagalumes, cleanDeadFishes, handleFishRespawn, spawnAnimal, spawnBird, spawnJaguar, verificarPanicoOnca } from '../entities/wildlife.js';
+import { atualizarVagalumes, cleanDeadFishes, handleFishRespawn, spawnBird } from '../entities/wildlife.js';
 import { hintSystem } from '../ui/hud.js';
 import { atualizarControleMenusEAcoes, joystick, keys, lerGamepad, mouse, touchAim, touchMove } from '../ui/input.js';
 import { atualizarCursorGamepad, bauMaisProximo, devolverItemArrastado, fecharInventario, prepararTelaDeMorte, removerSacola, renascerNaCama } from '../ui/menus.js';
 import { otherPlayers, causarDanoPvP, avisarMorteServidor, enviarArbustoColhido, enviarDanoEntidade, enviarDanoEstrutura, enviarRecursoDanificado, enviarRecursoDestruido, interpolarEntidadesRede, podeAtravessarPortao } from '../net/multiplayer.js';
+import { localSimHitEntity, tickLocalSim } from './localSim.js';
 
-export function update(){
+export function update() {
     interpolarEntidadesRede(state.dt);
     const agora = Date.now();
 
@@ -54,9 +55,9 @@ export function update(){
     }
 
     SpatialGrid.clearDynamic();
-    state.zombies.forEach(z => { if(z.active) SpatialGrid.insertDynamic(z); });
-    state.animals.forEach(a => { if(a.alive) SpatialGrid.insertDynamic(a); });
-    jaguars.forEach(j => { if(j.alive) SpatialGrid.insertDynamic(j); });
+    state.zombies.forEach(z => { if (z.active) SpatialGrid.insertDynamic(z); });
+    state.animals.forEach(a => { if (a.alive) SpatialGrid.insertDynamic(a); });
+    jaguars.forEach(j => { if (j.alive) SpatialGrid.insertDynamic(j); });
 
     if (player.speedBuffTimer > 0) {
         player.speedBuffTimer -= state.dt;
@@ -66,7 +67,7 @@ export function update(){
     }
 
     if (!state.isGameStarted) {
-        let distToTarget = Math.hypot(state.targetCamX - state.menuCamX, state.targetCamY - state.menuCamY);
+        const distToTarget = Math.hypot(state.targetCamX - state.menuCamX, state.targetCamY - state.menuCamY);
         if (distToTarget < 50 || Date.now() - state.lastCamChange > 30000) {
             state.targetCamX = Math.random() * (MAP - canvas.width);
             state.targetCamY = Math.random() * (MAP - canvas.height);
@@ -81,8 +82,6 @@ export function update(){
         passouUmSegundo = true;
         state.ultimoTickGlobal = agora;
     }
-
-    if (!state.isMultiplayer && passouUmSegundo && state.isGameStarted && !player.dead) state.worldTime++;
 
     if (passouUmSegundo) {
         state.resources = state.resources.filter(r => r.alive || (r.type !== "wall_wood" && r.type !== "gate_wood" && r.type !== "campfire" && r.type !== "loot_bag" && !ESTRUTURAS_BASE.includes(r.type)));
@@ -106,18 +105,16 @@ export function update(){
                 state.transicionandoMusica = false;
             }, 3200);
         }
-    } else {
-        if (player.dead) {
-            player.attacking = false;
-            player.attackProgress = 0;
-            pararMusicaProcedural();
-            pararSomChuva();
-            atualizarSomFogueira(false, Infinity);
-            atualizarSomPassos(false, false, false, false, 1);
-            state.musicaAtiva = "none";
-            state.transicionandoMusica = false;
-            return;
-        }
+    } else if (player.dead) {
+        player.attacking = false;
+        player.attackProgress = 0;
+        pararMusicaProcedural();
+        pararSomChuva();
+        atualizarSomFogueira(false, Infinity);
+        atualizarSomPassos(false, false, false, false, 1);
+        state.musicaAtiva = "none";
+        state.transicionandoMusica = false;
+        return;
     }
 
     if (!state.isGameStarted || player.dead) return;
@@ -126,13 +123,10 @@ export function update(){
 
     if (state.activeChest) {
         const distBau = Math.hypot(player.x - state.activeChest.x, player.y - state.activeChest.y);
-        if (!state.activeChest.alive || distBau > 110) {
+        if (!state.activeChest.alive || distBau > 110 || !state.inventoryOpen) {
             devolverItemArrastado();
             state.activeChest = null;
-            state.inventoryOpen = false;
-        } else if (!state.inventoryOpen) {
-            devolverItemArrastado();
-            state.activeChest = null;
+            if (distBau > 110) state.inventoryOpen = false;
         } else if (state.activeChest.type === "loot_bag" && player.draggingItem === null && state.activeChest.slots.every(s => s === null)) {
             removerSacola(state.activeChest);
             state.activeChest = null;
@@ -169,42 +163,10 @@ export function update(){
         if (noMatoAgora && !state.estavaNoMato) state.bushSession = (state.bushSession || 0) + 1;
         state.estavaNoMato = noMatoAgora;
     }
+
+    // 🌍 No Singleplayer, roda a MESMA simulação (worldSim.js) do servidor!
     if (!state.isMultiplayer) {
-        if (state.isDay && state.worldTime >= DAY_DURATION) {
-            state.isDay = false;
-            state.worldTime = 0;
-            state.jaTestouSorteNoPeriodo = false;
-            state.isRaining = false;
-            state.zombieSpawnTimer = 0;
-            state.avisouAnoitecer = false;
-
-            if (state.dayCount >= 5 && Math.random() < BLOOD_MOON_CHANCE) {
-                state.isBloodMoon = true;
-                state.bloodMoonTimer = 0;
-                state.showBloodMoonText = 180;
-                for (let i = 0; i < 3; i++) spawnZombie("blood");
-                tocarSomLua(null, true);
-            } else {
-                state.isBloodMoon = false;
-            }
-
-            sortearLuaDaNoite();
-
-            let qtdInvasao = state.isBloodMoon ? 12 : 5;
-            qtdInvasao = Math.max(1, Math.round(qtdInvasao * luaMult("spawn")));
-            spawnarZumbisEmBandos(qtdInvasao);
-        }
-        else if (!state.isDay && state.worldTime >= NIGHT_DURATION) {
-            state.isDay = true;
-            state.worldTime = 0;
-            state.dayCount++;
-            state.jaTestouSorteNoPeriodo = false;
-            state.isRaining = false;
-            state.zombieSpawnTimer = 0;
-            state.isBloodMoon = false;
-            state.avisouAmanhecer = false;
-            state.currentMoon = null;
-        }
+        tickLocalSim(state.dt, agora, passouUmSegundo);
     }
 
     if (state.isDay && state.worldTime >= (DAY_DURATION - 30) && !state.avisouAnoitecer) {
@@ -223,26 +185,10 @@ export function update(){
     updateWeather(
         state.dt, passouUmSegundo, state.dayCount, player, hintSystem, state.isGameStarted, createParticles,
         (val) => { state.screenShake = Math.max(state.screenShake, val); },
-        state.isMultiplayer
+        true
     );
     state.isRaining = weatherState.isRaining;
     state.currentWeather = weatherState.current;
-
-    if (!state.isMultiplayer && !state.isDay && passouUmSegundo) {
-        state.zombieSpawnTimer++;
-        if (state.isBloodMoon) {
-            state.bloodMoonTimer++;
-            if (state.bloodMoonTimer >= BLOOD_MOON_DURATION) state.isBloodMoon = false;
-        }
-        if (state.zombieSpawnTimer >= 45) {
-            let normalCount = (state.dayCount >= 1) ? (state.isBloodMoon ? 12 : 4) : 0;
-            let bloodCount = state.isBloodMoon ? 2 : 0;
-            normalCount = Math.round(normalCount * luaMult("spawn"));
-            spawnarZumbisEmBandos(normalCount);
-            for (let i = 0; i < bloodCount; i++) spawnZombie("blood");
-            state.zombieSpawnTimer = 0;
-        }
-    }
 
     if (state.isRaining && state.isGameStarted && !player.dead) iniciarSomChuva();
     else pararSomChuva();
@@ -254,315 +200,22 @@ export function update(){
         state.placingStructure = null;
     }
 
-    function cuspidorTemVisaoLivre(origX, origY, alvoX, alvoY) {
-        const passos = 6;
-        for (let i = 1; i <= passos; i++) {
-            const px = origX + (alvoX - origX) * (i / passos);
-            const py = origY + (alvoY - origY) * (i / passos);
-            const perto = SpatialGrid.getNearby(px, py);
-            for (const r of perto) {
-                if (!r.alive) continue;
-                const ehObstaculo = r.type === "tree" || r.type === "palm" || r.type === "stone" || r.type === "gold" || r.type === "wall_wood" || r.type === "gate_wood" || r.type === "campfire" || r.type === "chest" || r.type === "iron";
-                if (ehObstaculo && Math.hypot(px - r.x, py - r.y) < (r.r || 20)) return false;
-            }
-        }
-        return true;
-    }
-
-    if (!state.isMultiplayer) {
-        state.zombies.forEach(z => {
-            if(!z.active) return;
-
-            const dist = Math.hypot(player.x - z.x, player.y - z.y);
-            if (state.isDay && dist > 2200) { z.active = false; z.noExplode = true; return; }
-
-            if (z.angle === undefined) z.angle = 0;
-            if (z.attackProgress === undefined) z.attackProgress = 0;
-            if (z.atkCooldown === undefined) z.atkCooldown = 0;
-            if (z.rainBehavior === undefined) z.rainBehavior = Math.random() < 0.5 ? "flee" : "attack";
-            if (z.atkCooldown > 0) z.atkCooldown -= 1 * state.dt;
-            if (z.isSaboteur === undefined) z.isSaboteur = Math.random() < 0.20;
-
-            let alvoX = player.x;
-            let alvoY = player.y;
-
-            let ignoraPeloMato = false;
-            if (player.hidden && !player.inCabin) {
-                if (z.bushSession !== state.bushSession) {
-                    z.bushSession = state.bushSession;
-                    z.bushIgnora = Math.random() < 0.25;
-                }
-                ignoraPeloMato = z.bushIgnora && dist > 60;
-            } else {
-                z.bushSession = null;
-                z.bushIgnora = false;
-            }
-
-            if ((player.inCabin && z.type !== "blood") || ignoraPeloMato) {
-                if (z.wanderTimer === undefined || z.wanderTimer <= 0) {
-                    z.wanderAng = Math.random() * Math.PI * 2;
-                    z.wanderTimer = 120 + Math.random() * 120;
-                }
-                z.wanderTimer -= 1 * state.dt;
-                alvoX = z.x + Math.cos(z.wanderAng) * 600;
-                alvoY = z.y + Math.sin(z.wanderAng) * 600;
-            }
-
-            if (z.isSaboteur && dist > 110) {
-                const estruturasPerto = SpatialGrid.getNearby(z.x, z.y);
-                const alvoEstrutura = estruturasPerto.find(r => r.alive && (r.type === "wall_wood" || r.type === "gate_wood" || r.type === "campfire" || r.type === "cabin" || r.type === "bed" || r.type === "chest"));
-                if (alvoEstrutura) { alvoX = alvoEstrutura.x; alvoY = alvoEstrutura.y; }
-            }
-            let presaFera = null, presaKind = null;
-            if (z.alertJaguar) {
-                if (z.alertJaguar.alive && agora < z.alertUntil && Math.hypot(z.alertJaguar.x - z.x, z.alertJaguar.y - z.y) < 1200) {
-                    presaFera = z.alertJaguar; presaKind = "jaguar";
-                } else {
-                    z.alertJaguar = null;
-                }
-            }
-            if (!presaFera && z.isMad) {
-                let melhorD = 600;
-                for (const jg of jaguars) {
-                    if (!jg.alive) continue;
-                    const dj = Math.hypot(jg.x - z.x, jg.y - z.y);
-                    if (dj < melhorD) { melhorD = dj; presaFera = jg; presaKind = "jaguar"; }
-                }
-                for (const ani of state.animals) {
-                    if (!ani.alive || ani.isInHole) continue;
-                    const da = Math.hypot(ani.x - z.x, ani.y - z.y);
-                    if (da < melhorD) { melhorD = da; presaFera = ani; presaKind = "animal"; }
-                }
-                for (const bd of birds) {
-                    if (!bd.active) continue;
-                    const db = Math.hypot(bd.x - z.x, bd.y - z.y);
-                    if (db < melhorD) { melhorD = db; presaFera = bd; presaKind = "bird"; }
-                }
-            }
-            if (presaFera) { alvoX = presaFera.x; alvoY = presaFera.y; }
-
-            let inWaterZombie = isInRiver(z.x, z.y);
-            let speedZ = z.speed;
-            if (inWaterZombie) speedZ /= 2;
-
-            let isBurning = state.isDay && !inWaterZombie;
-            let angle;
-
-            if (isBurning) {
-                let damageFactor = state.isRaining ? 0.25 : (state.currentWeather === "cloudy" ? 0.50 : 1.0);
-                z.hp -= 0.8 * damageFactor * state.dt;
-                if (z.hp <= 0) { z.active = false; z.noExplode = true; }
-                let deveFugir = !state.isRaining || (z.rainBehavior === "flee");
-                angle = deveFugir ? Math.atan2(z.y - player.y, z.x - player.x) : Math.atan2(alvoY - z.y, alvoX - z.x);
-                if (Math.random() < 0.25) createParticles(z.x, z.y, state.isRaining ? "#e0e0e0" : "#ff5722", 1, 0.3);
-            } else {
-                angle = Math.atan2(alvoY - z.y, alvoX - z.x);
-            }
-            z.angle = angle;
-
-            let distAoAlvo = Math.hypot(alvoX - z.x, alvoY - z.y);
-            let deveAndar = true;
-            if (z.type === "spitter" && distAoAlvo < 420 && !isBurning) {
-                if (cuspidorTemVisaoLivre(z.x, z.y, alvoX, alvoY)) deveAndar = false;
-            }
-            let speedMultDash = 1.0;
-            let moveAngle = angle;
-            if (z.type === "runner" && z.mutation === "blue_dash" && !isBurning) {
-                if (z.dashCooldown > 0) z.dashCooldown -= 1 * state.dt;
-                if (z.dashState === "idle" && z.dashCooldown <= 0 && distAoAlvo >= 110 && distAoAlvo <= 280 && !player.inCabin) {
-                    z.dashState = "charging";
-                    z.dashTimer = 30; // para por 0.5 segundo
-                    z.dashAngle = Math.atan2(alvoY - z.y, alvoX - z.x);
-                } else if (z.dashState === "charging") {
-                    deveAndar = false;
-                    z.angle = z.dashAngle;
-                    z.dashTimer -= 1 * state.dt;
-                    if (z.dashTimer <= 0) {
-                        z.dashState = "dashing";
-                        z.dashTimer = 22;
-                    }
-                } else if (z.dashState === "dashing") {
-                    speedMultDash = 2.3;
-                    moveAngle = z.dashAngle;
-                    z.angle = z.dashAngle;
-                    z.dashTimer -= 1 * state.dt;
-                    if (z.dashTimer <= 0) {
-                        z.dashState = "idle";
-                        z.dashCooldown = 180;
-                    }
-                }
-            }
-            if (deveAndar) {
-                z.x += Math.cos(moveAngle) * speedZ * speedMultDash * state.dt;
-                z.y += Math.sin(moveAngle) * speedZ * speedMultDash * state.dt;
-            }
-
-            if (z.attackProgress > 0) {
-                z.attackProgress -= 0.05 * state.dt;
-                if (z.attackProgress < 0) z.attackProgress = 0;
-            }
-
-            if (z.type === "spitter" && distAoAlvo < 450 && !isBurning && !deveAndar) {
-                if (z.spitTimer === undefined) z.spitTimer = 0;
-                if (z.spitTimer > 0) z.spitTimer -= 1 * state.dt;
-                else {
-                    const pertoFogoRaio = weatherState.fireZones.some(fz => Math.hypot(z.x - fz.x, z.y - fz.y) < fz.r + 45);
-                    zombieSpits.push({
-                        x: z.x, y: z.y,
-                        vx: Math.cos(z.angle) * 8.5,
-                        vy: Math.sin(z.angle) * 8.5,
-                        dist: 0, maxDist: 450, active: true,
-                        damage: pertoFogoRaio ? 20 : 12,
-                        isFire: pertoFogoRaio,
-                        isRadioactive: z.mutation === "radioactive"
-                    });
-                    if (Math.hypot(z.x - player.x, z.y - player.y) < 900) tocarSom(SONS.cuspe_disparo);
-                    z.attackProgress = 1.0;
-                    z.spitTimer = 110 + Math.random() * 60;
-                }
-            }
-                        if (presaFera && z.atkCooldown <= 0 && Math.hypot(presaFera.x - z.x, presaFera.y - z.y) < z.r + (presaFera.r || 15) + 6) {
-                z.attackProgress = 1.0;
-                z.atkCooldown = 60;
-                createParticles(presaFera.x, presaFera.y, "#ff4d4d", 4, 1.0, z.angle, true);
-                if (presaKind === "jaguar") {
-                    if (z.isMad) {
-                        state.zombies.forEach(o => {
-                            if (o.active && o.type !== "spitter" && Math.hypot(o.x - z.x, o.y - z.y) <= 400) {
-                                o.alertJaguar = presaFera;
-                                o.alertUntil = agora + 15000;
-                            }
-                        });
-                    }
-                    presaFera.hp -= (z.type === "blood" ? 18 : 10);
-                    verificarPanicoOnca(presaFera);
-                    if (presaFera.hp <= 0) presaFera.alive = false;
-                } else if (presaKind === "animal") {
-                    presaFera.hp -= 25;
-                    if (presaFera.hp <= 0) presaFera.alive = false;
-                } else {
-                    presaFera.hp -= 25;
-                    if (presaFera.hp <= 0) presaFera.active = false;
-                }
-            }
-            const obstaculosPerto = SpatialGrid.getNearby(z.x, z.y);
-            obstaculosPerto.forEach(res => {
-                if (!res.alive || res.type === "stick" || res.type === "feather") return;
-                if (ESTRUTURAS_ATRAVESSAVEIS.includes(res.type)) {
-                    if ((res.type === "cabin" || res.type === "bed") && z.isSaboteur && z.atkCooldown <= 0 &&
-                        Math.hypot(z.x - res.x, z.y - res.y) < (res.r || 30) + z.r) {
-                        z.attackProgress = 1.0; z.atkCooldown = 55;
-                        res.hp -= (z.type === "blood" ? 18 : z.type === "brute" ? 22 : z.type === "runner" ? 5 : 9);
-                        createParticles(res.x, res.y, "#8d6e63", 4, 0.8);
-                        if (res.hp <= 0) destruirEstrutura(res);
-                    }
-                    return;
-                }
-                const rDx = z.x - res.x, rDy = z.y - res.y;
-                const rDist = Math.hypot(rDx, rDy);
-                const colRadius = (res.type === "palm") ? 20 : (res.r || 20);
-                const minDist = z.r + colRadius;
-                if (rDist < minDist) {
-                    const angleCol = Math.atan2(rDy, rDx);
-                    z.x += Math.cos(angleCol) * (minDist - rDist);
-                    z.y += Math.sin(angleCol) * (minDist - rDist);
-
-                    if ((res.type === "wall_wood" || res.type === "gate_wood" || res.type === "campfire" || res.type === "chest") && z.atkCooldown <= 0 && dist > 70) {
-                        z.attackProgress = 1.0; z.atkCooldown = 55;
-                        res.hp -= (z.type === "blood" ? 18 : z.type === "brute" ? 22 : z.type === "runner" ? 5 : 9);
-                        createParticles(res.x, res.y, (res.type === "wall_wood" || res.type === "gate_wood") ? "#8d6e63" : "#e67e22", 4, 0.8);
-                        if (res.type === "campfire") {
-                            z.burnTimer = 60;
-                            createParticles(z.x, z.y, "#ff5722", 8, 1.2);
-                        }
-                        if (res.hp <= 0) destruirEstrutura(res);
-                    }
-                }
-            });
-
-            state.zombies.forEach(other => {
-                if (other === z || !other.active) return;
-                const zdx = z.x - other.x, zdy = z.y - other.y;
-                const zDist = Math.hypot(zdx, zdy);
-                const minZDist = z.r + other.r;
-                if (zDist < minZDist && zDist > 0) {
-                    const pushAngle = Math.atan2(zdy, zdx);
-                    const overlap = (minZDist - zDist) / 2;
-                    z.x += Math.cos(pushAngle) * overlap; z.y += Math.sin(pushAngle) * overlap;
-                    other.x -= Math.cos(pushAngle) * overlap; other.y -= Math.sin(pushAngle) * overlap;
-                }
-            });
-
-            if (z.type === "bomber" && !isBurning) {
-                if (z.fuse === undefined) z.fuse = -1;
-                if (z.fuse < 0 && dist < 80 && !player.inCabin) z.fuse = 55;
-                if (z.fuse >= 0) {
-                    z.fuse -= 1 * state.dt;
-                    if (z.fuse <= 0) { z.hp = 0; z.active = false; }
-                }
-            }
-
-            if (z.type !== "bomber" && !(player.inCabin && z.type !== "blood") && dist < player.r + z.r) {
-                if (z.atkCooldown <= 0) {
-                    z.attackProgress = 1.0;
-                    let baseDmg = (z.type === "blood") ? 12.0 : (z.type === "brute") ? 16.0 : (z.type === "runner") ? 3.5 : 5.0;
-                    if (z.mutation === "red_eyes") baseDmg *= 1.10;
-                    player.hp -= baseDmg;
-                    createParticles(player.x, player.y, "#ff4d4d", 5, 1.2, z.angle, true);
-                    z.atkCooldown = (z.type === "brute") ? 80 : 60;
-                    if (player.hidden && !player.inCabin) {
-                        state.zombies.forEach(o => {
-                            if (o.active && Math.hypot(o.x - z.x, o.y - z.y) <= 450) o.bushIgnora = false;
-                        });
-                    }
-                }
-            }
-
-            if (z.burnTimer > 0) {
-                if (inWaterZombie) {
-                    z.burnTimer = 0;
-                    createParticles(z.x, z.y, "#e0e0e0", 4, 0.6);
-                } else {
-                    let velocidadeApagarZ = state.isRaining ? 2.5 : 1.0;
-                    z.burnTimer -= velocidadeApagarZ * state.dt;
-                    z.hp -= 0.40 * state.dt;
-                    if (state.isRaining && Math.random() < 0.25) createParticles(z.x, z.y, "#e0e0e0", 2, 0.5);
-                    else if (Math.random() < 0.35) createParticles(z.x, z.y, "#ff5722", 2, 0.6);
-                    if (z.hp <= 0) z.active = false;
-                }
-            }
-        });
-
-        let houveExplosao = true;
-        while (houveExplosao) {
-            houveExplosao = false;
-            state.zombies.forEach(z => {
-                if (!z.active && z.type === "bomber" && !z.exploded && !z.noExplode) {
-                    explodirZumbi(z);
-                    houveExplosao = true;
-                }
-            });
-        }
-        state.zombies = state.zombies.filter(z => z.active);
-    }
-        if (state.isMultiplayer) {
-        state.zombies.forEach(z => {
-            if (!z.active || !z.burning) return;
-            if (Math.random() < 0.25) {
-                createParticles(z.x, z.y, state.isRaining ? "#e0e0e0" : "#ff5722", 1, 0.3);
-            }
-        });
-    }
+    // Efeitos visuais/sonoros dos zumbis (queimadura no sol, pavio do bomber, radiação) — igual nos 2 modos
     state.zombies.forEach(z => {
-        if (!z.active || z.type !== "bomber" || z.fuse === undefined || z.fuse < 0) return;
-        const distSom = Math.hypot(player.x - z.x, player.y - z.y);
-        if (distSom > 900) return;
-        if (!z._nextFuseTick || agora >= z._nextFuseTick) {
-            const prog = Math.max(0, Math.min(1, 1 - z.fuse / 55));
-            tocarSomPavio(prog, Math.max(0.15, 1 - distSom / 900));
-            z._nextFuseTick = agora + Math.round(340 - prog * 245);
+        if (!z.active) return;
+        if (z.burning && Math.random() < 0.25) {
+            createParticles(z.x, z.y, state.isRaining ? "#e0e0e0" : "#ff5722", 1, 0.3);
+        }
+        if (z.type === "bomber" && z.fuse !== undefined && z.fuse >= 0) {
+            const distSom = Math.hypot(player.x - z.x, player.y - z.y);
+            if (distSom <= 900 && (!z._nextFuseTick || agora >= z._nextFuseTick)) {
+                const prog = Math.max(0, Math.min(1, 1 - z.fuse / 55));
+                tocarSomPavio(prog, Math.max(0.15, 1 - distSom / 900));
+                z._nextFuseTick = agora + Math.round(340 - prog * 245);
+            }
         }
     });
+
     if (passouUmSegundo) {
         state.zombies.forEach(z => {
             if (z.active && z.mutation === "radioactive") {
@@ -581,42 +234,12 @@ export function update(){
                 "#76ff03", 1, 0.45
             );
         }
-        if (!state.isMultiplayer && !player.dead && Math.hypot(player.x - tc.x, player.y - tc.y) < tc.r + player.r) {
-            tc.tickTimer -= 1 * state.dt;
-            if (tc.tickTimer <= 0) {
-                player.hp -= 3.5; // entre 3 e 4 HP por segundo
-                tc.tickTimer = 60;
-                createParticles(player.x, player.y, "#76ff03", 4, 0.7);
-            }
-        }
         if (tc.life <= 0) state.toxicClouds.splice(ti, 1);
     }
 
     for (let ei = state.explosions.length - 1; ei >= 0; ei--) {
         state.explosions[ei].life -= 1 * state.dt;
         if (state.explosions[ei].life <= 0) state.explosions.splice(ei, 1);
-    }
-
-    if (!state.isMultiplayer) {
-        bushes.forEach(b => {
-            if (b.isBerryBush && !b.hasFruit) {
-                if (passouUmSegundo) b.respawnTimer++;
-                if (passouUmSegundo && !state.isDay && state.currentMoon && state.currentMoon.id === "harvest") b.respawnTimer++;
-                if (b.respawnTimer >= 120) { b.hasFruit = true; b.respawnTimer = 0; }
-            }
-        });
-        state.resources.forEach(res => {
-            if (!res.alive) {
-                if (passouUmSegundo) res.respawnTimer++;
-                let tempoNecessario = (res.type === "gold") ? 180 : (res.type === "iron" ? 150 : 120);
-                if (res.respawnTimer >= tempoNecessario) {
-                    res.alive = true;
-                    res.respawnTimer = 0;
-                    res.hp = res.maxHp || 100;
-                    if (res.ref) res.ref.active = true;
-                }
-            }
-        });
     }
 
     state.resources.forEach(res => {
@@ -626,28 +249,26 @@ export function update(){
         }
     });
 
-    let inWater = isInRiver(player.x, player.y);
-    let isMoving = keys.w || keys.s || keys.a || keys.d || (isMobile && touchMove.active);
+    const inWater = isInRiver(player.x, player.y);
+    const isMoving = keys.w || keys.s || keys.a || keys.d || (isMobile && touchMove.active);
 
     if (inWater && isMoving && Math.random() < 0.22) {
         createParticles(player.x, player.y, "rgba(173, 216, 230, 0.4)", 1, 0.6, null, false, true);
         createParticles(player.x, player.y, "rgba(255, 255, 255, 0.35)", 1, 0.4, null, false, true);
     }
 
-    let isSprinting =
+    const isSprinting =
         (!isMobile && keys.shift && !player.exhausted && player.stamina > 0) ||
         (isMobile && touchMove.active && Math.hypot(touchMove.dx, touchMove.dy) > joystick.radius * 0.8 && !player.exhausted);
 
     if (state.isGameStarted && !player.dead) {
         const itemNoSlot = player.slots[state.activeSlot];
         player.weapon = itemNoSlot ? getWeaponIndexFromKey(itemNoSlot.id) : 0;
-    }
 
-    if (state.isGameStarted && !player.dead) {
         if (player.foodCooldown > 0) {
             player.foodCooldown -= 1 * state.dt;
         } else {
-            let foodDrain = isSprinting ? 0.018 : 0.009;
+            const foodDrain = isSprinting ? 0.018 : 0.009;
             player.food -= foodDrain * state.dt;
         }
         if (player.food < 0) player.food = 0;
@@ -702,7 +323,7 @@ export function update(){
                 player.burnTimer = 0;
                 createParticles(player.x, player.y, "#e0e0e0", 6, 0.8, null, false, true);
             } else {
-                let velocidadeApagar = state.isRaining ? 2.5 : 1.0;
+                const velocidadeApagar = state.isRaining ? 2.5 : 1.0;
                 player.burnTimer -= velocidadeApagar * state.dt;
                 player.hp -= 0.12 * state.dt;
                 if (state.isRaining && Math.random() < 0.25) createParticles(player.x, player.y, "#e0e0e0", 2, 0.5);
@@ -784,6 +405,7 @@ export function update(){
             tocarSom(SONS.ofegante);
             player._nextPantAt = agora + 2400;
         }
+
         let moveSpeed = (isSprinting && !player.exhausted && isMoving) ? player.speed * 1.8 : player.speed;
         moveSpeed *= player.speedMultiplier;
         moveSpeed *= (player.coldSlow || 1.0);
@@ -842,7 +464,7 @@ export function update(){
 
         player.x = Math.max(player.r, Math.min(MAP - player.r, player.x));
         player.y = Math.max(player.r, Math.min(MAP - player.r, player.y));
-        
+
         atualizarSomPassos(
             isMoving && !state.inventoryOpen && !state.craftingOpen,
             inWater,
@@ -861,6 +483,7 @@ export function update(){
         }
         atualizarSomFogueira(true, distFogueiraPerto);
     }
+
     const nearbyStuff = SpatialGrid.getNearby(player.x, player.y);
     nearbyStuff.forEach(res => {
         if (!res.alive) return;
@@ -874,10 +497,11 @@ export function update(){
             res._wasOpen = aberto;
             return;
         }
+
         const dx = player.x - res.x;
         const dy = player.y - (res.type === "palm" ? res.y + 10 : res.y);
         const dist = Math.hypot(dx, dy);
-        let colRadius = (res.type === "palm") ? 20 : (res.r || 20);
+        const colRadius = (res.type === "palm") ? 20 : (res.r || 20);
 
         if (dist < player.r + colRadius) {
             const angle = Math.atan2(dy, dx);
@@ -964,7 +588,7 @@ export function update(){
                         f.angle = Math.atan2(dy, dx);
                         setTimeout(() => { f.isBoosting = false; }, 600);
                     }
-                    let anguloFuga = Math.atan2(dy, dx);
+                    const anguloFuga = Math.atan2(dy, dx);
                     let diff = anguloFuga - f.angle;
                     while (diff < -Math.PI) diff += Math.PI * 2;
                     while (diff > Math.PI) diff -= Math.PI * 2;
@@ -979,7 +603,7 @@ export function update(){
                             setTimeout(() => { f.recusouIsca = false; }, 8000);
                             return;
                         }
-                        let angIsca = Math.atan2(player.anzolDestY - f.y, player.anzolDestX - f.x);
+                        const angIsca = Math.atan2(player.anzolDestY - f.y, player.anzolDestX - f.x);
                         let diff = angIsca - f.angle;
                         while (diff < -Math.PI) diff += Math.PI * 2;
                         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -988,7 +612,7 @@ export function update(){
                     }
                 }
 
-                let moveSpeed = f.isBoosting ? 9.5 : (dist < 220 ? 3.5 : 1.2);
+                const moveSpeed = f.isBoosting ? 9.5 : (dist < 220 ? 3.5 : 1.2);
                 f.x += Math.cos(f.angle) * moveSpeed;
                 f.y += Math.sin(f.angle) * moveSpeed;
             } else {
@@ -1024,7 +648,7 @@ export function update(){
 
             const obstaculosPerto = SpatialGrid.getNearby(f.x, f.y);
             for (let i = 0; i < obstaculosPerto.length; i++) {
-                let res = obstaculosPerto[i];
+                const res = obstaculosPerto[i];
                 if (!res.alive || res.type === "stick" || res.type === "feather") continue;
                 const colRadius = (res.type === "palm") ? 20 : (res.r || 20);
                 const minDist = f.r + colRadius;
@@ -1053,176 +677,20 @@ export function update(){
         }
     });
 
-    if (!state.isMultiplayer) {
-        jaguars.forEach(j => {
-            if (!j.alive) return;
-            if (j.biteCooldown > 0) j.biteCooldown -= 1 * state.dt;
-            if (j.zBiteCooldown > 0) j.zBiteCooldown -= 1 * state.dt;
-            
-            const dx = player.x - j.x, dy = player.y - j.y;
-            const distToPlayer = Math.hypot(dx, dy);
+    jaguars.forEach(j => {
+        if (!j.alive) return;
+        const dx = player.x - j.x;
+        const dy = player.y - j.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = player.r + (j.r || 25);
+        if (dist < minDist && dist > 0) {
+            const ang = Math.atan2(dy, dx);
+            player.x += Math.cos(ang) * (minDist - dist);
+            player.y += Math.sin(ang) * (minDist - dist);
+        }
+    });
 
-            if (distToPlayer <= 2000) {
-                let podeVerPlayer = player.inCabin ? false : (!player.hidden || distToPlayer < 80);
-                let moveSpeed = 0;
-
-                if (j.fleeing) {
-                    j.isDashing = false;
-                    j.estado = "vadiando";
-                    if (distToPlayer < 900) {
-                        j.angle = Math.atan2(-dy, -dx);
-                        moveSpeed = j.speed * 0.8;
-                    } else {
-                        if (passouUmSegundo) j.timer--;
-                        if (!j.timer || j.timer <= 0) { j.angle = Math.random() * Math.PI * 2; j.timer = 3 + Math.random() * 5; }
-                        moveSpeed = 2.5 * 0.8;
-                    }
-                } else if (distToPlayer < 500 && podeVerPlayer) {
-                    j.estado = "cacando";
-                    j.angle = Math.atan2(dy, dx);
-                    if (agora - j.lastDash > 2000 && !j.isDashing) {
-                        j.isDashing = true; j.lastDash = agora; j.dashEndTime = agora + 400;
-                    }
-                    if (j.isDashing && agora > j.dashEndTime) j.isDashing = false;
-                    moveSpeed = j.isDashing ? j.speed * 1.8 : j.speed;
-
-                    if (distToPlayer < j.r + player.r) {
-                        if (j.biteCooldown === undefined) j.biteCooldown = 0;
-                        if (j.biteCooldown <= 0) {
-                            player.hp -= 12; j.biteCooldown = 45; j.isDashing = false; j.lastDash = agora;
-                            const angKB = Math.atan2(player.y - j.y, player.x - j.x);
-                            player.knockVX = Math.cos(angKB) * 9;
-                            player.knockVY = Math.sin(angKB) * 9;
-                            createParticles(player.x, player.y, "#ff4d4d", 8, 1.4, angKB, true);
-                            state.screenShake = Math.max(state.screenShake, 9);
-                        }
-                    }
-                } else {
-                    j.estado = "vadiando"; j.isDashing = false;
-                    if (passouUmSegundo) j.timer--;
-                    if (!j.timer || j.timer <= 0) { j.angle = Math.random() * Math.PI * 2; j.timer = 3 + Math.random() * 5; }
-                    moveSpeed = 2.5;
-                }
-
-                let inWaterJaguar = isInRiver(j.x, j.y);
-                if (inWaterJaguar) {
-                    moveSpeed /= 2;
-                    if (j.estado === "cacando" && Math.random() < 0.15) createParticles(j.x, j.y, "#a0d8ef", 1, 0.3);
-                }
-
-                if (distToPlayer > 10 || j.estado === "vadiando") {
-                    j.x += Math.cos(j.angle) * moveSpeed * state.dt;
-                    j.y += Math.sin(j.angle) * moveSpeed * state.dt;
-                }
-
-                const obstaculosOnca = SpatialGrid.getNearby(j.x, j.y);
-                for (let oIdx = 0; oIdx < obstaculosOnca.length; oIdx++) {
-                    const res = obstaculosOnca[oIdx];
-                    if (!res.alive || res.type === "stick" || res.type === "feather") continue;
-                    if (ESTRUTURAS_ATRAVESSAVEIS.includes(res.type)) continue;
-                    const rDx = j.x - res.x, rDy = j.y - res.y;
-                    const colRadius = (res.type === "palm") ? 20 : (res.r || 20);
-                    const minDist = j.r + colRadius;
-                    if (Math.abs(rDx) < minDist && Math.abs(rDy) < minDist) {
-                        const rDist = Math.hypot(rDx, rDy);
-                        if (rDist < minDist && rDist > 0) {
-                            const angle = Math.atan2(rDy, rDx);
-                            j.x += Math.cos(angle) * (minDist - rDist);
-                            j.y += Math.sin(angle) * (minDist - rDist);
-                            j.angle = angle + (Math.random() - 0.5);
-                        }
-                    }
-                }
-
-                if (distToPlayer < player.r + j.r) {
-                    const angleP = Math.atan2(dy, dx);
-                    const overlapP = (player.r + j.r) - distToPlayer;
-                    player.x += Math.cos(angleP) * (overlapP / 2); player.y += Math.sin(angleP) * (overlapP / 2);
-                    j.x -= Math.cos(angleP) * (overlapP / 2); j.y -= Math.sin(angleP) * (overlapP / 2);
-                }
-
-                jaguars.forEach(other => {
-                    if (other === j || !other.alive) return;
-                    const dxJ = other.x - j.x, dyJ = other.y - j.y;
-                    const distJ = Math.hypot(dxJ, dyJ);
-                    if (distJ < j.r + other.r) {
-                        const angJ = Math.atan2(dyJ, dxJ);
-                        const overlapJ = (j.r + other.r) - distJ;
-                        j.x -= Math.cos(angJ) * (overlapJ / 2); j.y -= Math.sin(angJ) * (overlapJ / 2);
-                        other.x += Math.cos(angJ) * (overlapJ / 2); other.y += Math.sin(angJ) * (overlapJ / 2);
-                    }
-                });
-
-                state.animals.forEach(ani => {
-                    if (!ani.alive) return;
-                    let d = Math.hypot(ani.x - j.x, ani.y - j.y);
-                    if (d < ani.r + j.r) {
-                        let angleCol = Math.atan2(ani.y - j.y, ani.x - j.x);
-                        let overlap = (ani.r + j.r) - d;
-                        j.x -= Math.cos(angleCol) * overlap * 0.5; j.y -= Math.sin(angleCol) * overlap * 0.5;
-                        ani.x += Math.cos(angleCol) * overlap * 0.5; ani.y += Math.sin(angleCol) * overlap * 0.5;
-                    }
-                });
-                state.zombies.forEach(zb => {
-                    if (!zb.active) return;
-                    const zdx = zb.x - j.x, zdy = zb.y - j.y;
-                    const zd = Math.hypot(zdx, zdy);
-                    const minZD = j.r + zb.r;
-                    if (zd < minZD && zd > 0) {
-                        const angZ = Math.atan2(zdy, zdx);
-                        const ovZ = (minZD - zd) * 0.5;
-                        j.x -= Math.cos(angZ) * ovZ; j.y -= Math.sin(angZ) * ovZ;
-                        zb.x += Math.cos(angZ) * ovZ; zb.y += Math.sin(angZ) * ovZ;
-                        if ((j.zBiteCooldown || 0) <= 0) {
-                            j.zBiteCooldown = 45;
-                            zb.hp -= 25;
-                            createParticles(zb.x, zb.y, "#6aff6a", 5, 0.8, angZ, true);
-                            if (zb.hp <= 0) zb.active = false;
-                        }
-                    }
-                });
-                birds.forEach(b => {
-                    if (!b.active || !b.resting) return;
-                    let d = Math.hypot(b.x - j.x, b.y - j.y);
-                    if (d < b.r + j.r) {
-                        let angleCol = Math.atan2(b.y - j.y, b.x - j.x);
-                        let overlap = (b.r + j.r) - d;
-                        j.x -= Math.cos(angleCol) * overlap * 0.5; j.y -= Math.sin(angleCol) * overlap * 0.5;
-                        b.x += Math.cos(angleCol) * overlap * 0.5; b.y += Math.sin(angleCol) * overlap * 0.5;
-                    }
-                });
-            } else {
-                j.estado = "vadiando"; j.isDashing = false;
-                j.x += Math.cos(j.angle) * 1.5 * state.dt;
-                j.y += Math.sin(j.angle) * 1.5 * state.dt;
-            }
-
-            let batendoNaBordaJ = false;
-            if (j.x <= j.r) { j.x = j.r; batendoNaBordaJ = true; }
-            if (j.x >= MAP - j.r) { j.x = MAP - j.r; batendoNaBordaJ = true; }
-            if (j.y <= j.r) { j.y = j.r; batendoNaBordaJ = true; }
-            if (j.y >= MAP - j.r) { j.y = MAP - j.r; batendoNaBordaJ = true; }
-            if (batendoNaBordaJ) {
-                j.angle = Math.atan2(MAP/2 - j.y, MAP/2 - j.x) + (Math.random() - 0.5) * 0.5;
-                j.timer = 3 + Math.random() * 5;
-            }
-        });
-    }
-      if (state.isMultiplayer) {
-        jaguars.forEach(j => {
-            if (!j.alive) return;
-            const dx = player.x - j.x;
-            const dy = player.y - j.y;
-            const dist = Math.hypot(dx, dy);
-            const minDist = player.r + (j.r || 25);
-            if (dist < minDist && dist > 0) {
-                const ang = Math.atan2(dy, dx);
-                player.x += Math.cos(ang) * (minDist - dist);
-                player.y += Math.sin(ang) * (minDist - dist);
-            }
-        });
-      }
-      state.zombies.forEach(z => {
+    state.zombies.forEach(z => {
         if (!z.active) return;
         const dx = player.x - z.x;
         const dy = player.y - z.y;
@@ -1230,18 +698,11 @@ export function update(){
         const minDist = player.r + (z.r || 22);
         if (dist < minDist && dist > 0) {
             const ang = Math.atan2(dy, dx);
-            const overlap = minDist - dist;
-            if (state.isMultiplayer) {
-                player.x += Math.cos(ang) * overlap;
-                player.y += Math.sin(ang) * overlap;
-            } else {
-                player.x += Math.cos(ang) * (overlap * 0.5);
-                player.y += Math.sin(ang) * (overlap * 0.5);
-                z.x -= Math.cos(ang) * (overlap * 0.5);
-                z.y -= Math.sin(ang) * (overlap * 0.5);
-            }
+            player.x += Math.cos(ang) * (minDist - dist);
+            player.y += Math.sin(ang) * (minDist - dist);
         }
     });
+
     state.resources.forEach(res => {
         if (!res.alive) return;
         if (res.type === "stick") {
@@ -1305,7 +766,7 @@ export function update(){
             player.atkTimer = w.speed;
             player.attackProgress = 1;
             tocarSom(SONS.swing);
-            
+
             const hx = player.x + Math.cos(player.angle) * w.range;
             const hy = player.y + Math.sin(player.angle) * w.range;
 
@@ -1414,14 +875,13 @@ export function update(){
                                 enviarRecursoDanificado(res._mapIdx, res.hp);
                             }
                         }
-                    }
-                    else if (res.type === "iron" || res.type === "gold") {
+                    } else if (res.type === "iron" || res.type === "gold") {
                         feedbackFerramentaFraca(
                             hx, hy,
                             res.type === "gold" ? "Use uma picareta para minerar ouro!" : "Use uma picareta para minerar ferro!",
                             res.type === "gold" ? "#FFD700" : "#cfd8dc"
                         );
-                    }                   
+                    }
                 } else if (["wall_wood", "gate_wood", "campfire", "chest", "cabin", "bed", "base_marker"].includes(res.type)) {
                     res.hp -= w.damage;
                     createParticles(hx, hy, res.type === "campfire" ? "#e67e22" : "#8d6e63", 5, 1.0, player.angle);
@@ -1430,18 +890,18 @@ export function update(){
                 }
             }
 
+            const aplicarDanoEnt = (kind, id, dano) => {
+                if (state.isMultiplayer) enviarDanoEntidade(kind, id, dano);
+                else localSimHitEntity(kind, id, dano);
+            };
+
             state.zombies.forEach(z => {
                 if (!z.active) return;
                 if (Math.hypot(hx - z.x, hy - z.y) < z.r + 15) {
                     const dano = w.damage * luaMult("dano");
                     tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#6aff6a", 6, 1.0, player.angle, true);
-                    if (state.isMultiplayer) {
-                        enviarDanoEntidade("zombie", z.id, dano);
-                    } else {
-                        z.hp -= dano;
-                        if (z.hp <= 0) z.active = false;
-                    }
+                    aplicarDanoEnt("zombie", z.id, dano);
                 }
             });
 
@@ -1450,17 +910,7 @@ export function update(){
                 if (Math.hypot(hx - j.x, hy - j.y) < j.r + 15) {
                     tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#d3a625", 6, 1.0, player.angle, true);
-                    if (state.isMultiplayer) {
-                        enviarDanoEntidade("jaguar", j.id, w.damage);
-                    } else {
-                        j.hp -= w.damage;
-                        verificarPanicoOnca(j);
-                        if (j.hp <= 0) {
-                            j.alive = false;
-                            adicionarAoInventario("meat", 2);
-                            createParticles(j.x, j.y, "#d3a625", 8, 1.0, null, true);
-                        }
-                    }
+                    aplicarDanoEnt("jaguar", j.id, w.damage);
                 }
             });
 
@@ -1473,8 +923,8 @@ export function update(){
                     if (b.hp <= 0) {
                         b.active = false;
                         adicionarAoInventario("meat", 1);
-                        let multiplicador = (player.weapon === 13) ? 1.5 : 1.0;
-                        let qtdPenas = Math.round((Math.random() < 0.5 ? 8 : 10) * multiplicador);
+                        const multiplicador = (player.weapon === 13) ? 1.5 : 1.0;
+                        const qtdPenas = Math.round((Math.random() < 0.5 ? 8 : 10) * multiplicador);
                         player.feather = Math.min(LIMITES.penas, player.feather + qtdPenas);
                         adicionarAoInventario("feather", qtdPenas);
                     } else {
@@ -1486,19 +936,11 @@ export function update(){
             });
 
             state.animals.forEach(ani => {
-                if (!ani.alive || ani.isInHole) return;
+                if (!ani.alive) return;
                 if (Math.hypot(hx - ani.x, hy - ani.y) < ani.r + 15) {
                     tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#fce4ec", 6, 1.0, player.angle, true);
-                    if (state.isMultiplayer) {
-                        enviarDanoEntidade("animal", ani.id, w.damage);
-                    } else {
-                        ani.hp -= w.damage;
-                        if (ani.hp <= 0) {
-                            ani.alive = false;
-                            adicionarAoInventario("meat", 1);
-                        }
-                    }
+                    aplicarDanoEnt("animal", ani.id, w.damage);
                 }
             });
 
@@ -1546,7 +988,6 @@ export function update(){
                         tocarSom(SONS.plantar);
                     } else if (!temObstaculo && !naAgua && slotSemente === -1) {
                         tocarSom(SONS.erro);
-                        state._playedHitSfxThisFrame = true;
                         hintSystem.show("PRECISA DE UMA FRUTA NA MOCHILA PRA PLANTAR!", "alert");
                     }
                 }
@@ -1584,7 +1025,7 @@ export function update(){
     }
 
     for (let i = arrows.length - 1; i >= 0; i--) {
-        let a = arrows[i];
+        const a = arrows[i];
         a.x += a.vx;
         a.y += a.vy;
         a.dist += Math.hypot(a.vx, a.vy);
@@ -1597,7 +1038,6 @@ export function update(){
                 if (!a.active) return;
                 const estaAtivo = ehBichoVivo ? obj.alive : obj.active;
                 if (!estaAtivo) return;
-                if (tipo === "animal" && obj.isInHole) return;
 
                 const d = Math.hypot(a.x - obj.x, a.y - obj.y);
                 const raioAcerto = (obj.r || 20) + 10;
@@ -1608,23 +1048,19 @@ export function update(){
                     if (a.isRemote) return;
 
                     const dano = (a.damage || 25) * (tipo === "zombie" ? luaMult("dano") : 1);
-                    if (state.isMultiplayer && tipo !== "bird") {
+                    if (tipo === "bird") {
+                        obj.hp -= dano;
+                        if (obj.hp <= 0) {
+                            obj.active = false;
+                            adicionarAoInventario("meat", 1);
+                            const qtd = Math.random() < 0.5 ? 8 : 10;
+                            player.feather = Math.min(LIMITES.penas, player.feather + qtd);
+                            adicionarAoInventario("feather", qtd);
+                        }
+                    } else if (state.isMultiplayer) {
                         enviarDanoEntidade(tipo, obj.id, dano);
                     } else {
-                        obj.hp -= dano;
-                        if (tipo === "jaguar") verificarPanicoOnca(obj);
-                        if (obj.hp <= 0) {
-                            if (ehBichoVivo) obj.alive = false; else obj.active = false;
-                            if (tipo === "jaguar") adicionarAoInventario("meat", 2);
-                            else if (tipo === "bird") {
-                                adicionarAoInventario("meat", 1);
-                                let qtd = Math.random() < 0.5 ? 8 : 10;
-                                player.feather = Math.min(LIMITES.penas, player.feather + qtd);
-                                adicionarAoInventario("feather", qtd);
-                            } else if (tipo === "animal") {
-                                adicionarAoInventario("meat", 1);
-                            }
-                        }
+                        localSimHitEntity(tipo, obj.id, dano);
                     }
                 }
             });
@@ -1653,7 +1089,7 @@ export function update(){
     }
 
     for (let i = zombieSpits.length - 1; i >= 0; i--) {
-        let s = zombieSpits[i];
+        const s = zombieSpits[i];
         s.x += s.vx * state.dt;
         s.y += s.vy * state.dt;
         if (s.isRadioactive && Math.random() < 0.7) {
@@ -1665,7 +1101,7 @@ export function update(){
         s.dist += Math.hypot(s.vx, s.vy) * state.dt;
         if (s.dist > s.maxDist) s.active = false;
 
-        let d = Math.hypot(player.x - s.x, player.y - s.y);
+        const d = Math.hypot(player.x - s.x, player.y - s.y);
         if (d < player.r + 6 && s.active) {
             player.hp -= s.damage;
             s.active = false;
@@ -1677,8 +1113,8 @@ export function update(){
                 hintSystem.show("VOCÊ ESTÁ PEGANDO FOGO! ENTRE NA ÁGUA!", "alert");
             }
             if (s.isRadioactive) {
-                player.radTimer = 360;    // 6 segundos
-                player.radTickTimer = 90; // primeiro dano extra após 1.5s
+                player.radTimer = 360;
+                player.radTickTimer = 90;
                 createParticles(player.x, player.y, "#76ff03", 8, 0.9);
                 hintSystem.show(s.isFire ? "FOGO RADIOATIVO! ENTRE NA ÁGUA!" : "VOCÊ FOI ENVENENADO POR RADIAÇÃO!", "alert");
             }
@@ -1686,7 +1122,7 @@ export function update(){
 
         state.resources.forEach(res => {
             if (!res.alive || !s.active) return;
-                        if (res.type === "tree" || res.type === "palm" || res.type === "stone" || res.type === "gold" || res.type === "iron") {
+            if (res.type === "tree" || res.type === "palm" || res.type === "stone" || res.type === "gold" || res.type === "iron") {
                 if (Math.hypot(s.x - res.x, s.y - res.y) < (res.r || 20) + 6) {
                     s.active = false;
                     createParticles(s.x, s.y, s.isFire ? "#ff5722" : "#2ecc71", 5, 0.7);
@@ -1700,22 +1136,25 @@ export function update(){
                 }
             }
             if (!s.isFire) {
-            for (let fi = 0; fi < weatherState.fireZones.length; fi++) {
-                const fz = weatherState.fireZones[fi];
-                if (Math.hypot(s.x - fz.x, s.y - fz.y) < fz.r + 15) {
-                    s.isFire = true;
-                    s.damage += 8;
-                    createParticles(s.x, s.y, "#ff5722", 8, 1.2);
-                    break;
+                for (let fi = 0; fi < weatherState.fireZones.length; fi++) {
+                    const fz = weatherState.fireZones[fi];
+                    if (Math.hypot(s.x - fz.x, s.y - fz.y) < fz.r + 15) {
+                        s.isFire = true;
+                        s.damage += 8;
+                        createParticles(s.x, s.y, "#ff5722", 8, 1.2);
+                        break;
+                    }
                 }
             }
-        }
             if (res.type === "wall_wood" || res.type === "gate_wood") {
                 if (Math.hypot(s.x - res.x, s.y - res.y) < res.r + 6) {
-                    if (!state.isMultiplayer) res.hp -= s.damage;
+                    if (!state.isMultiplayer) {
+                        res.hp -= s.damage;
+                        if (res.hp <= 0) destruirEstrutura(res);
+                        else if (res.id) enviarDanoEstrutura(res.id, res.hp);
+                    }
                     s.active = false;
                     createParticles(s.x, s.y, s.isFire ? "#ff5722" : "#8d6e63", 6, 0.8);
-                    if (!state.isMultiplayer && res.hp <= 0) destruirEstrutura(res);
                     return;
                 }
             }
@@ -1724,137 +1163,14 @@ export function update(){
         if (!s.active) zombieSpits.splice(i, 1);
     }
 
-    if (!state.isMultiplayer) {
-        state.animals.forEach(a => {
-            if (!a.alive) return;
-            if (a.isInHole) {
-                const distPlayer = Math.hypot(player.x - a.x, player.y - a.y);
-                if (state.isDay && distPlayer > 400) a.isInHole = false;
-                return;
-            }
-
-            const dx = player.x - a.x, dy = player.y - a.y;
-            const dist = Math.hypot(dx, dy);
-
-            if (dist < 1000) {
-                let currentSpeed = 0;
-                let inWaterAnimal = isInRiver(a.x, a.y);
-
-                if (dist < 300) {
-                    if (a.stamina < 100) a.stamina += 0.3;
-                    if (a.stamina >= 50) a.isExhausted = false;
-
-                    let foiParaToca = false;
-                    if (a.myHole && rabbitHoles.includes(a.myHole)) {
-                        if (Math.hypot(a.x - a.myHole.x, a.y - a.myHole.y) < 400) {
-                            a.angle = Math.atan2(a.myHole.y - a.y, a.myHole.x - a.x);
-                            foiParaToca = true;
-                        }
-                    }
-                    if (!foiParaToca) a.angle = Math.atan2(-dy, -dx);
-
-                    let tocaPerto = rabbitHoles.find(h => Math.hypot(a.x - h.x, a.y - h.y) < 12);
-                    if (tocaPerto) {
-                        let coelhosDentro = state.animals.filter(ani => ani.alive && ani.isInHole && Math.hypot(ani.x - tocaPerto.x, ani.y - tocaPerto.y) < 15).length;
-                        if (coelhosDentro < 2) { a.x = tocaPerto.x; a.y = tocaPerto.y; a.isInHole = true; }
-                    }
-
-                    if (a.stamina > 0 && !a.isExhausted) {
-                        currentSpeed = player.speed * 1.5;
-                        a.stamina -= 1.35;
-                        if (a.stamina <= 0) a.isExhausted = true;
-                        if (Math.random() < 0.15) createParticles(a.x, a.y, inWaterAnimal ? "#a0d8ef" : "#d2b48c", 1, 0.3);
-                    } else {
-                        currentSpeed = (player.speed * 0.90) * 0.5;
-                    }
-                } else {
-                    if (a.stamina < 100) a.stamina += 0.4;
-                    if (a.stamina >= 50) a.isExhausted = false;
-                    if (passouUmSegundo) a.timer--;
-                    if (a.timer <= 0) { a.angle = Math.random() * Math.PI * 2; a.timer = 3 + Math.random() * 4; }
-                    currentSpeed = player.speed * 0.60;
-                }
-
-                if (inWaterAnimal) currentSpeed /= 2;
-                a.x += Math.cos(a.angle) * currentSpeed;
-                a.y += Math.sin(a.angle) * currentSpeed;
-
-                const obstaculosCoelho = SpatialGrid.getNearby(a.x, a.y);
-                for (let cIdx = 0; cIdx < obstaculosCoelho.length; cIdx++) {
-                    const res = obstaculosCoelho[cIdx];
-                    if (!res.alive || res.type === "stick" || res.type === "feather") continue;
-                    if (res.type === "tree" || res.type === "stone" || res.type === "gold" || res.type === "palm" || res.type === "wall_wood" || res.type === "gate_wood" || res.type === "iron") {
-                        const rDx = a.x - res.x, rDy = a.y - res.y;
-                        const colRadius = (res.type === "palm") ? 20 : (res.r || 20);
-                        const minDist = a.r + colRadius + 2;
-                        if (Math.abs(rDx) < minDist && Math.abs(rDy) < minDist) {
-                            const rDist = Math.hypot(rDx, rDy);
-                            if (rDist < minDist && rDist > 0) {
-                                const angle = Math.atan2(rDy, rDx);
-                                a.x += Math.cos(angle) * (minDist - rDist);
-                                a.y += Math.sin(angle) * (minDist - rDist);
-                                a.angle = angle + (Math.random() - 0.5);
-                            }
-                        }
-                    }
-                }
-
-                let cooldown = (state.animals.filter(ani => ani.alive).length < 10) ? 60 : 300;
-                let gTime = typeof state.worldTime !== 'undefined' ? state.worldTime : 0;
-                let jaPodeCavar = (gTime - (a.lastBuildTime || 0)) > cooldown;
-                if (!a.isBuilding && !a.myHole && jaPodeCavar && !inWaterAnimal && dist > 500) {
-                    if (Math.random() < 0.001) { a.isBuilding = true; a.buildTimer = 0; }
-                }
-                if (a.isBuilding) {
-                    a.buildTimer++;
-                    if (Math.random() < 0.2) createParticles(a.x, a.y, "#d2b48c", 2, 0.5, true);
-                    if (a.buildTimer >= 600) {
-                        let t = { x: a.x, y: a.y, r: 12, life: 300, owner: a };
-                        rabbitHoles.push(t);
-                        a.myHole = t; a.isBuilding = false; a.lastBuildTime = gTime;
-                    }
-                    return;
-                }
-            } else {
-                if (a.stamina < 100) a.stamina += 0.4;
-                a.x += Math.cos(a.angle) * (player.speed * 0.3);
-                a.y += Math.sin(a.angle) * (player.speed * 0.3);
-            }
-
-            let batendoNaBordaA = false;
-            if (a.x <= a.r) { a.x = a.r; batendoNaBordaA = true; }
-            if (a.x >= MAP - a.r) { a.x = MAP - a.r; batendoNaBordaA = true; }
-            if (a.y <= a.r) { a.y = a.r; batendoNaBordaA = true; }
-            if (a.y >= MAP - a.r) { a.y = MAP - a.r; batendoNaBordaA = true; }
-            if (batendoNaBordaA) {
-                a.angle = Math.atan2(MAP/2 - a.y, MAP/2 - a.x) + (Math.random() - 0.5) * 0.5;
-                a.timer = 3 + Math.random() * 4;
-            }
-        });
-    }
-
     if (passouUmSegundo) {
-        if (!state.isMultiplayer) {
-            rabbitHoles.forEach((h, i) => {
-                if (h.owner && h.owner.isInHole) return;
-                h.life--;
-                if (h.life <= 0) {
-                    if (h.owner) h.owner.myHole = null;
-                    rabbitHoles.splice(i, 1);
-                }
-            });
-
-            if (state.animals.filter(ani => ani.alive).length < 15) spawnAnimal();
-            if (jaguars.filter(j => j.alive).length < 5 && Math.random() < 0.15) spawnJaguar();
-        }
-
         if (birds.filter(b => b.active).length < 100) {
             for (let i = 0; i < 5; i++) spawnBird();
         }
     }
 
     for (let i = 0; i < birds.length; i++) {
-        let b = birds[i];
+        const b = birds[i];
         if (!b.active) continue;
         const distPlayer = Math.hypot(player.x - b.x, player.y - b.y);
         const dt = 0.016 * state.dt;
@@ -1892,7 +1208,7 @@ export function update(){
         if (b.y <= 50) { b.y = 50; batendoNaBordaB = true; }
         if (b.y >= MAP - 50) { b.y = MAP - 50; batendoNaBordaB = true; }
         if (batendoNaBordaB) {
-            b.angle = Math.atan2(MAP/2 - b.y, MAP/2 - b.x) + (Math.random() - 0.5) * 0.5;
+            b.angle = Math.atan2(MAP / 2 - b.y, MAP / 2 - b.x) + (Math.random() - 0.5) * 0.5;
             b.timer = 3 + Math.random() * 5;
         }
 
@@ -1939,7 +1255,7 @@ export function update(){
     gerenciarSonsNoturnos();
     gerenciarSonsDiurnos(passouUmSegundo);
     atualizarVagalumes();
-    
+
     if (!player.dead && (hpAntesFrame - player.hp) >= 2.0 && !state._playedHitSfxThisFrame) {
         tocarSom(SONS.dano_jogador);
     }

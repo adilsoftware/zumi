@@ -3,6 +3,7 @@
 import { getAudioContext } from './audio/sounds.js';
 import { MAP } from './core/constants.js';
 import { criarPRNG } from './core/seed.js';
+import { gerarFlora } from '../shared/world.js';
 import { findSafeSpawn, gerarAmbienteEstatico, isInRiver, isInSand, mountains } from './world/map.js';
 import { SpatialGrid } from './world/spatialGrid.js';
 import { resetWeather } from './world/weather.js';
@@ -14,9 +15,8 @@ import { corPicker, marcadoresBase, player } from './entities/player.js';
 import { semearFlores, spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
 import { entrarFullscreen, hintSystem } from './ui/hud.js';
 import { validarENormalizarNome } from './net/nameFilter.js';
-import { aplicarEstruturaRede, aplicarEstadoMundo, avisarMorteServidor, conectarMultiplayer, criarCla,
-enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla,
-sincronizarEntidadesRede, desconectarMultiplayer } from './net/multiplayer.js';
+import { aplicarEstruturaRede, aplicarEstadoMundo, avisarMorteServidor, conectarMultiplayer, criarCla, desconectarMultiplayer, enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla, sincronizarEntidadesRede } from './net/multiplayer.js';
+import { iniciarLocalSim } from './core/localSim.js';
 
 function loop(timestamp) {
   if (!state.running) return;
@@ -108,7 +108,9 @@ function iniciarPartida(worldData = null) {
   if (worldData && worldData.seed !== undefined && worldData.seed !== state.worldSeed) {
     inicializarMundo(worldData.seed);
   }
-
+  if (!worldData && state.worldSeed == null) {
+       inicializarMundo(Math.floor(100000 + Math.random() * 899999));
+     }
   player.slots = new Array(27).fill(null);
   player.weapon = 0;
   player.wood = 0; player.stone = 0; player.iron = 0; player.gold = 0; player.sticks = 0; player.feather = 0;
@@ -165,7 +167,10 @@ function iniciarPartida(worldData = null) {
     }
     if (worldData.entities) {
       sincronizarEntidadesRede(worldData.entities);
-    }
+    } else {
+       iniciarLocalSim(state.worldSeed);
+     }
+
   }
 
   player.knockVX = 0;
@@ -328,13 +333,13 @@ function entrarNoJogo(serverId, roomCode = null) {
 
   let iniciou = false;
   const fallbackTimer = setTimeout(() => {
-    if (!iniciou) {
-      iniciou = true;
-      desconectarMultiplayer();
-      if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
-      iniciarPartida(null);
-    }
-  }, 3000);
+     if (!iniciou) {
+       iniciou = true;
+       desconectarMultiplayer();
+       if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
+       iniciarPartida(null);
+     }
+   }, 3000);
 
   conectarMultiplayer(
     { serverId: state.currentServer, playerName: player.name },
@@ -445,72 +450,54 @@ export function inicializarMundo(seed = null) {
   player.x = startPos.x;
   player.y = startPos.y;
 
-  for (let i = 0; i < 9500; i++) {
-    let x = rng() * MAP, y = rng() * MAP;
-    let inMountain = mountains.some(m => Math.hypot(x - m.x, y - m.y) < m.r);
-    let tooClose = state.resources.some(r => r.type === "tree" && Math.hypot(x - r.x, y - r.y) < 160) ||
-                   bushes.some(b => Math.hypot(x - b.x, y - b.y) < 140);
+  // 🌳 Árvores, arbustos, palmeiras e gravetos: a geração mora em shared/world.js (o servidor usa o MESMO código).
+  // A ordem dos recursos (e portanto o mapIdx) é: pedras -> árvores -> palmeiras -> gravetos.
+  const flora = gerarFlora(rng, mountains);
+  const VARIANTES_ARBUSTO = {
+    none:   { color: null,      food: 0 },
+    grape:  { color: "#6c5ce7", food: 8 },
+    pepper: { color: "#ff0000", food: 7 },
+    red:    { color: "#ff4d4d", food: 4 }
+  };
 
-    if (!isInRiver(x, y) && !isInSand(x, y) && !inMountain && !tooClose) {
-      if (rng() < 0.50) {
-        const isLarge = rng() > 0.7;
-        state.resources.push({
-          type: "tree", x, y,
-          r: isLarge ? 75 : 54,
-          color: isLarge ? "#1b5e20" : "#2ecc71",
-          hp: isLarge ? 200 : 100,
-          maxHp: isLarge ? 200 : 100,
-          yield: isLarge ? 3 : 1,
-          alive: true
-        });
-      } else {
-        let rand = rng();
-        let variant = { type: "red", color: "#ff4d4d", food: 4 };
-        if (rand < 0.65) variant = { type: "none", color: null, food: 0 };
-        else if (rand < 0.72) variant = { type: "grape", color: "#6c5ce7", food: 8 };
-        else if (rand < 0.79) variant = { type: "pepper", color: "#ff0000", food: 7 };
+  flora.arvores.forEach(a => {
+    state.resources.push({
+      type: "tree", x: a.x, y: a.y,
+      r: a.r,
+      color: a.grande ? "#1b5e20" : "#2ecc71",
+      hp: a.grande ? 200 : 100,
+      maxHp: a.grande ? 200 : 100,
+      yield: a.grande ? 3 : 1,
+      alive: true
+    });
+  });
 
-        bushes.push({
-          x, y, r: 40,
-          isBerryBush: variant.type !== "none",
-          hasFruit: variant.type !== "none",
-          variant: variant.type,
-          fruitColor: variant.color,
-          foodValue: variant.food,
-          respawnTimer: 0
-        });
-      }
-    }
-  }
+  flora.arbustos.forEach(b => {
+    const v = VARIANTES_ARBUSTO[b.variante];
+    bushes.push({
+      x: b.x, y: b.y, r: 40,
+      isBerryBush: b.variante !== "none",
+      hasFruit: b.variante !== "none",
+      variant: b.variante,
+      fruitColor: v.color,
+      foodValue: v.food,
+      respawnTimer: 0
+    });
+  });
 
-  for (let i = 0; i < 2400; i++) {
-    let x = rng() * MAP;
-    let y = rng() * MAP;
-    if (isInSand(x, y)) {
-      let muitoPerto = state.resources.some(r => r.type === "palm" && Math.hypot(x - r.x, y - r.y) < 80);
-      if (!muitoPerto) {
-        state.resources.push({
-          type: "palm", x, y, r: 35,
-          trunkColor: "#6d4c41",
-          hp: 150, maxHp: 150, alive: true, respawnTimer: 0
-        });
-      }
-    }
-  }
+  flora.palmeiras.forEach(p => {
+    state.resources.push({
+      type: "palm", x: p.x, y: p.y, r: p.r,
+      trunkColor: "#6d4c41",
+      hp: 150, maxHp: 150, alive: true, respawnTimer: 0
+    });
+  });
 
-  for (let i = 0; i < 600; i++) {
-    let x = rng() * MAP;
-    let y = rng() * MAP;
-    let inMountain = mountains.some(m => Math.hypot(x - m.x, y - m.y) < m.r);
-    let inWater = isInRiver(x, y) || isInSand(x, y);
-    let inTree = state.resources.some(r => r.type === "tree" && Math.hypot(x - r.x, y - r.y) < 80);
-
-    if (!inWater && !inMountain && !inTree) {
-      state.resources.push({
-        type: "stick", x, y, r: 10, alive: true, respawnTimer: 0
-      });
-    }
-  }
+  flora.gravetos.forEach(g => {
+    state.resources.push({
+      type: "stick", x: g.x, y: g.y, r: g.r, alive: true, respawnTimer: 0
+    });
+  });
 
   state.resources.forEach((r, idx) => {
     r._mapIdx = idx;
@@ -547,5 +534,6 @@ export function inicializarMundo(seed = null) {
 }
 
 inicializarMundo(null);
+inicializarMundo(Math.floor(100000 + Math.random() * 899999));
 state.running = true;
 requestAnimationFrame(loop);

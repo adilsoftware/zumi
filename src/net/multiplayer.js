@@ -24,7 +24,10 @@ let pendingJoin = null;
 let onServerFullCallback = null;
 
 export const otherPlayers = {};
-
+let localBridge = null;
+export function setLocalSimBridge(bridge) {
+    localBridge = bridge;
+}
 const pendingClanRequests = new Set();
 let clanToastQueue = [];
 
@@ -228,11 +231,6 @@ export function aplicarEstadoMundo(data) {
         tocarSomLua(state.currentMoon.id, false);
     }
 }
-    if (!eraDia && state.isDay) {
-        state.avisouAmanhecer = false;
-        if (!player.dead) player.daysSurvived = (player.daysSurvived || 1) + 1;
-    }
-
     if (data.weather && data.weather !== climaAnterior) {
         weatherState.current = data.weather;
         weatherState.isRaining = (data.weather === "rain" || data.weather === "storm");
@@ -652,8 +650,33 @@ export function aplicarEstruturaRede(obj) {
 }
 
 export function enviarEstrutura(obj) {
+    if (!state.isMultiplayer) { localBridge?.placeStructure(obj); return; }
     if (!socket || !socket.connected || !obj) return;
     socket.emit("place-structure", obj);
+}
+
+export function enviarDanoEstrutura(id, hp) {
+    if (!state.isMultiplayer) { localBridge?.damageStructure(id, hp); return; }
+    if (!socket || !socket.connected || !id) return;
+    socket.emit("damage-structure", { id, hp });
+}
+
+export function enviarEstruturaDestruida(id) {
+    if (!state.isMultiplayer) { localBridge?.destroyStructure(id); return; }
+    if (!socket || !socket.connected || !id) return;
+    socket.emit("destroy-structure", { id });
+}
+
+export function enviarRecursoDestruido(mapIdx, type) {
+    if (!state.isMultiplayer) { localBridge?.destroyResource(mapIdx, type); return; }
+    if (!socket || !socket.connected || mapIdx === undefined) return;
+    socket.emit("destroy-resource", { mapIdx, type });
+}
+
+export function enviarArbustoColhido(bushIdx) {
+    if (!state.isMultiplayer) { localBridge?.pickBush(bushIdx); return; }
+    if (!socket || !socket.connected || bushIdx === undefined) return;
+    socket.emit("pick-bush", { bushIdx });
 }
 
 export function enviarCorEstrutura(id, color) {
@@ -666,29 +689,9 @@ export function enviarBauAtualizado(id, slots) {
     socket.emit("chest-update", { id, slots });
 }
 
-export function enviarDanoEstrutura(id, hp) {
-    if (!socket || !socket.connected || !id) return;
-    socket.emit("damage-structure", { id, hp });
-}
-
-export function enviarEstruturaDestruida(id) {
-    if (!socket || !socket.connected) return;
-    socket.emit("destroy-structure", { id });
-}
-
 export function enviarRecursoDanificado(mapIdx, hp) {
     if (!socket || !socket.connected || mapIdx === undefined) return;
     socket.emit("damage-resource", { mapIdx, hp });
-}
-
-export function enviarRecursoDestruido(mapIdx, type) {
-    if (!socket || !socket.connected || mapIdx === undefined) return;
-    socket.emit("destroy-resource", { mapIdx, type });
-}
-
-export function enviarArbustoColhido(bushIdx) {
-    if (!socket || !socket.connected || bushIdx === undefined) return;
-    socket.emit("pick-bush", { bushIdx });
 }
 
 export function enviarTiroFlecha(arrow) {
