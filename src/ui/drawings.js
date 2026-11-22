@@ -107,8 +107,7 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
     const woodColor = "#5d4037";
     const stoneColor = "#7f8c8d";
     const goldColor = "#f1c40f";
-    const headColor = key.includes("gold") ? goldColor : (key.includes("stone") ? stoneColor : "#a1887f");
-
+    const headColor = key.includes("gold") ? goldColor : (key.includes("iron") ? "#cfd8dc" : (key.includes("stone") ? stoneColor : "#a1887f"));
     if (key.includes("pickaxe")) {
         ctx.save();
         ctx.rotate(-Math.PI / 4);
@@ -266,6 +265,15 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
     }
     else if (key === "stone") {
         ctx.fillStyle = "#757575"; ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI*2); ctx.fill();
+    }
+    else if (key === "iron") {
+        ctx.fillStyle = "#b0bec5";
+        ctx.strokeStyle = "#546e7a";
+        ctx.lineWidth = 2;
+        ctx.fillRect(-13, -8, 26, 16);
+        ctx.strokeRect(-13, -8, 26, 16);
+        ctx.fillStyle = "#eceff1";
+        ctx.fillRect(-9, -4, 14, 4);
     }
     else if (key === "gold") {
         ctx.fillStyle = "#f1c40f"; ctx.rotate(Math.PI/4); ctx.fillRect(-10, -10, 20, 20);

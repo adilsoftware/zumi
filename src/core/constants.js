@@ -3,7 +3,7 @@ export const MAP = 26000;
 export const SAND_COLOR = "#e3d3a3";
 export const SAND_WIDTH = 450;
 export const MOUNTAIN_COLOR = "#4a4a4a";
-export const SAFE_SPAWN_DIST = 1200;
+export const SAFE_SPAWN_DIST = 1875;
 export const ZOMBIE_SPREAD_DIST = 150;
 
 // Tempos de ciclo

@@ -1,6 +1,8 @@
 import { DAY_DURATION, NIGHT_DURATION } from '../core/constants.js';
 import { tocarSomTrovao } from '../audio/sounds.js';
 import { SpatialGrid } from './spatialGrid.js';
+import { isInRiver } from './map.js';
+import { isLowPerf } from '../core/state.js';
 
 // Guarda o estado de todo o clima do jogo
 export const weatherState = {
@@ -13,6 +15,7 @@ export const weatherState = {
     activeLightnings: [],
     rainTextTimer: 0,
     isRaining: false,
+    fireZones: [],
     mistClouds: []
 };
 
@@ -27,7 +30,16 @@ for (let i = 0; i < 10; i++) {
         alpha: 0.05 + Math.random() * 0.08
     });
 }
-
+export function criarZonaFogoRaio(x, y) {
+    if (isInRiver(x, y)) return;
+    weatherState.fireZones.push({
+        x, y,
+        r: 44,
+        life: 240, // 4 segundos (240 frames)
+        maxLife: 240,
+        hitCooldown: 0
+    });
+}
 // 1. ATUALIZAÇÃO LÓGICA DO CLIMA
 export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem, isGameStarted, createParticles, addScreenShake, isMultiplayer = false) {    if (!isGameStarted || player.dead) return;
 
@@ -122,7 +134,7 @@ export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem,
             }
 
             weatherState.activeLightnings.push({ x: raioX, y: raioY, segmentos: segmentos, life: 9 });
-
+            criarZonaFogoRaio(raioX, raioY);
             createParticles(raioX, raioY, "#ffffff", 16, 2.2);
             createParticles(raioX, raioY, "#ff9800", 12, 1.8);
             createParticles(raioX, raioY, "#00e5ff", 8, 1.5);
@@ -142,7 +154,36 @@ export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem,
         weatherState.activeLightnings[i].life -= 1 * dt;
         if (weatherState.activeLightnings[i].life <= 0) weatherState.activeLightnings.splice(i, 1);
     }
+    for (let i = weatherState.fireZones.length - 1; i >= 0; i--) {
+      const fz = weatherState.fireZones[i];
+      if (isInRiver(fz.x, fz.y)) {
+          createParticles(fz.x, fz.y, "#e0e0e0", 5, 0.7);
+          weatherState.fireZones.splice(i, 1);
+          continue;
+      }
+      if (fz.hitCooldown > 0) fz.hitCooldown -= 1 * dt;
+      fz.life -= (weatherState.isRaining ? 1.5 : 1.0) * dt;
 
+      if (Math.random() < (weatherState.isRaining ? 0.35 : 0.25)) {
+          createParticles(
+              fz.x + (Math.random() - 0.5) * fz.r,
+              fz.y + (Math.random() - 0.5) * fz.r,
+              weatherState.isRaining && Math.random() < 0.45 ? "#e0e0e0" : "#ff5722",
+              1, 0.5
+          );
+      }
+
+      if (!isInRiver(player.x, player.y) && Math.hypot(player.x - fz.x, player.y - fz.y) < fz.r + player.r) {
+          player.burnTimer = Math.max(player.burnTimer, 150);
+          if (fz.hitCooldown <= 0) {
+              player.hp -= 12;
+              fz.hitCooldown = 45;
+              hintSystem.show("VOCÊ PISOU NO FOGO DO RAIO! ENTRE NA ÁGUA!", "alert");
+          }
+      }
+
+      if (fz.life <= 0) weatherState.fireZones.splice(i, 1);
+  }
     if (weatherState.lightningFlash > 0) {
         weatherState.lightningFlash -= 0.045 * dt;
         if (weatherState.lightningFlash < 0) weatherState.lightningFlash = 0;
@@ -206,19 +247,40 @@ export function drawWeather(ctx, canvas, camX, camY) {
         });
 
         if (weatherState.rainTextTimer > 0 && isStorm) {
-            if (Math.floor(Date.now() / 350) % 2 === 0) {
-                ctx.fillStyle = "#ecf0f1";
-                ctx.shadowBlur = 12;
-                ctx.shadowColor = "#3498db";
-                ctx.font = "bold 52px Arial Black";
-                ctx.textAlign = "center";
-                ctx.fillText("TEMPESTADE COM RAIOS", canvas.width / 2, canvas.height / 2);
-                ctx.shadowBlur = 0;
-            }
+    if (Math.floor(Date.now() / 350) % 2 === 0) {
+        ctx.fillStyle = "#ecf0f1";
+        if (!isLowPerf) {
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = "#3498db";
         }
+        ctx.font = "bold 52px Arial Black";
+        ctx.textAlign = "center";
+        ctx.fillText("TEMPESTADE COM RAIOS", canvas.width / 2, canvas.height / 2);
+        ctx.shadowBlur = 0;
+    }
+}
         ctx.restore();
     }
+    if (weatherState.fireZones.length > 0) {
+        ctx.save();
+        weatherState.fireZones.forEach(fz => {
+            const sx = fz.x - camX, sy = fz.y - camY;
+            if (sx < -80 || sx > canvas.width + 80 || sy < -80 || sy > canvas.height + 80) return;
+            const alpha = Math.max(0.2, Math.min(1, fz.life / 40));
+            const pulse = Math.sin(Date.now() * 0.02 + fz.x) * 4;
+            ctx.globalAlpha = alpha * 0.85;
 
+            const grad = ctx.createRadialGradient(sx, sy, 4, sx, sy, fz.r + pulse);
+            grad.addColorStop(0, "rgba(255, 235, 59, 0.85)");
+            grad.addColorStop(0.5, "rgba(255, 87, 34, 0.55)");
+            grad.addColorStop(1, "rgba(255, 87, 34, 0)");
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(sx, sy, fz.r + pulse, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        ctx.restore();
+    }
     if (weatherState.activeLightnings.length > 0) {
         ctx.save();
         weatherState.activeLightnings.forEach(lightning => {
@@ -336,4 +398,5 @@ export function resetWeather() {
     weatherState.rainSplashes = [];
     weatherState.isRaining = false;
     weatherState.rainTextTimer = 0;
+    weatherState.fireZones = [];
 }

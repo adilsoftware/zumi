@@ -1,21 +1,30 @@
 // 🎵 MÚSICA PROCEDURAL E SONS AMBIENTE (drones, grilos, passarinhos)
 
-import { tocarCantoDeGrilo, tocarNotaMelodia, tocarPioPassaro } from './sounds.js';
+import { iniciarDroneAmbiente, pararDroneAmbiente, tocarCantoDeGrilo, tocarNotaMelodia, tocarPioPassaro } from './sounds.js';
 import { DAY_DURATION } from '../core/constants.js';
 import { jaguars, state } from '../core/state.js';
 import { player } from '../entities/player.js';
 
-// ==========================================================================
-export function iniciarDroneDiurno() {}
-export function pararDroneDiurno() {}
-export function iniciarDroneNoturno() {}
-export function pararDroneNoturno() {}
+export function iniciarDroneDiurno() {
+    iniciarDroneAmbiente("day");
+}
+export function pararDroneDiurno() {
+    pararDroneAmbiente();
+}
+export function iniciarDroneNoturno() {
+    iniciarDroneAmbiente("night");
+}
+export function pararDroneNoturno() {
+    pararDroneAmbiente();
+}
+
 export function gerenciarSonsNoturnos() {
     if (!state.isGameStarted || player.dead || state.isDay || state.isRaining) return;
     if (Math.random() < 0.008) {
         tocarCantoDeGrilo();
     }
 }
+
 export function gerenciarSonsDiurnos(passouUmSegundo) {
     if (!state.isGameStarted || player.dead || !state.isDay || state.isRaining) return;
     if (passouUmSegundo) {
@@ -29,6 +38,7 @@ export function gerenciarSonsDiurnos(passouUmSegundo) {
         }
     }
 }
+
 export function iniciarMusicaProcedural() {
     if (state.melodiaInterval) return;
 
@@ -68,16 +78,16 @@ export function iniciarMusicaProcedural() {
         ]
     ];
 
-    // 🌿 TEMA RARO DE ESPERANÇA (ESTILO GREEN HELL: "tam tam ta tam tam tam ta")
+    // 🌿 TEMA RARO DE ESPERANÇA (ESTILO GREEN HELL)
     const trilhaEsperancaGreenHell = [
-        { f: 293.66, d: 0.9, w: 750 },  // tam
-        { f: 349.23, d: 0.8, w: 750 },  // tam
-        { f: 440.00, d: 1.5, w: 1400 }, // ta
-        { f: 523.25, d: 0.9, w: 750 },  // tam
-        { f: 440.00, d: 0.8, w: 750 },  // tam
-        { f: 392.00, d: 0.8, w: 750 },  // tam
-        { f: 440.00, d: 1.8, w: 1600 }, // ta
-        
+        { f: 293.66, d: 0.9, w: 750 },
+        { f: 349.23, d: 0.8, w: 750 },
+        { f: 440.00, d: 1.5, w: 1400 },
+        { f: 523.25, d: 0.9, w: 750 },
+        { f: 440.00, d: 0.8, w: 750 },
+        { f: 392.00, d: 0.8, w: 750 },
+        { f: 440.00, d: 1.8, w: 1600 },
+
         { f: 392.00, d: 0.9, w: 750 },
         { f: 349.23, d: 0.8, w: 750 },
         { f: 329.63, d: 1.2, w: 1100 },
@@ -96,17 +106,17 @@ export function iniciarMusicaProcedural() {
         { f: 293.66, d: 3.8, w: 3400 }
     ];
 
-    // 🐆 RITMO CRAVADO DA ONÇA: "tam tam tam ta ta ta ta ta to"
+    // 🐆 RITMO CRAVADO DA ONÇA
     const ritmoOnca = [
-        { f: 110.00, d: 0.22, w: 230 }, // tam
-        { f: 110.00, d: 0.22, w: 230 }, // tam
-        { f: 110.00, d: 0.22, w: 230 }, // tam
-        { f: 146.83, d: 0.12, w: 125 }, // ta
-        { f: 146.83, d: 0.12, w: 125 }, // ta
-        { f: 164.81, d: 0.12, w: 125 }, // ta
-        { f: 146.83, d: 0.12, w: 125 }, // ta
-        { f: 130.81, d: 0.12, w: 125 }, // ta
-        { f: 98.00,  d: 0.32, w: 360 }  // to
+        { f: 110.00, d: 0.22, w: 230 },
+        { f: 110.00, d: 0.22, w: 230 },
+        { f: 110.00, d: 0.22, w: 230 },
+        { f: 146.83, d: 0.12, w: 125 },
+        { f: 146.83, d: 0.12, w: 125 },
+        { f: 164.81, d: 0.12, w: 125 },
+        { f: 146.83, d: 0.12, w: 125 },
+        { f: 130.81, d: 0.12, w: 125 },
+        { f: 98.00,  d: 0.32, w: 360 }
     ];
 
     let musicaIdx = 0;
@@ -127,7 +137,7 @@ export function iniciarMusicaProcedural() {
             state.fadeAcalmandoPasso = 0;
 
             const passo = ritmoOnca[state.passoPerseguicao % ritmoOnca.length];
-            tocarNotaMelodia(passo.f, 0.25, passo.d, 'sawtooth', 800);
+            tocarNotaMelodia(passo.f, 0.22, passo.d, 'sawtooth', 750, state.musicEnabled);
 
             state.passoPerseguicao++;
             state.melodiaInterval = setTimeout(proximoPasso, passo.w);
@@ -148,7 +158,7 @@ export function iniciarMusicaProcedural() {
 
             if (state.fadeAcalmandoPasso < notasFinais.length) {
                 const n = notasFinais[state.fadeAcalmandoPasso];
-                tocarNotaMelodia(n.f, n.vol, 0.5, 'triangle', 550);
+                tocarNotaMelodia(n.f, n.vol, 0.5, 'triangle', 550, state.musicEnabled);
                 state.fadeAcalmandoPasso++;
                 state.melodiaInterval = setTimeout(proximoPasso, n.w);
                 return;
@@ -172,7 +182,7 @@ export function iniciarMusicaProcedural() {
         // 2. TEMA DE ESPERANÇA (GREEN HELL)
         if (state.tocandoEsperanca) {
             const item = trilhaEsperancaGreenHell[notaIdx];
-            tocarNotaMelodia(item.f, 0.22, item.d, 'triangle', 1400);
+            tocarNotaMelodia(item.f, 0.22, item.d, 'violao', 1500, state.musicEnabled);
             notaIdx++;
 
             if (notaIdx >= trilhaEsperancaGreenHell.length) {
@@ -198,7 +208,7 @@ export function iniciarMusicaProcedural() {
             const trilhaAtual = trilhasDia[musicaIdx % trilhasDia.length];
             const item = trilhaAtual[notaIdx];
 
-            tocarNotaMelodia(item.f, 0.20 * fatorVolumeDia, item.d, 'triangle', 1500);
+            tocarNotaMelodia(item.f, 0.19 * fatorVolumeDia, item.d, 'kalimba', 1600, state.musicEnabled);
             notaIdx++;
 
             if (notaIdx >= trilhaAtual.length) {
@@ -229,7 +239,7 @@ export function iniciarMusicaProcedural() {
             const trilhaAtual = trilhasNoite[musicaIdx % trilhasNoite.length];
             const item = trilhaAtual[notaIdx];
 
-            tocarNotaMelodia(item.f, 0.24, item.d, 'triangle', 1100);
+            tocarNotaMelodia(item.f, 0.22, item.d, 'triangle', 950, state.musicEnabled);
             notaIdx++;
 
             if (notaIdx >= trilhaAtual.length) {
@@ -259,7 +269,9 @@ export function iniciarMusicaProcedural() {
 
     proximoPasso();
 }
+
 export function pararMusicaProcedural() {
+    pararDroneAmbiente();
     if (state.melodiaInterval) {
         clearTimeout(state.melodiaInterval);
         state.melodiaInterval = null;

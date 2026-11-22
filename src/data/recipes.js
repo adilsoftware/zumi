@@ -10,15 +10,18 @@ export const LIMITES = {
 export const recipes = {
   axe_wood: { name: "Machado de Madeira", wood: 3, sticks: 2, weaponIndex: 1 },
   pickaxe_wood: { name: "Picareta de Madeira", wood: 3, sticks: 3, weaponIndex: 2 },
-  axe_stone: { name: "Machado de Pedra", wood: 3, stone: 3, sticks: 3, weaponIndex: 3 },
-  pickaxe_stone: { name: "Picareta de Pedra", wood: 3, stone: 4, sticks: 2, weaponIndex: 4 },
+  axe_stone: { name: "Machado de Pedra", wood: 3, stone: 3, sticks: 2, weaponIndex: 3 },
+  pickaxe_stone: { name: "Picareta de Pedra", wood: 3, stone: 4, sticks: 3, weaponIndex: 4 },
+  axe_iron: { name: "Machado de Ferro", wood: 3, iron: 3, sticks: 2, weaponIndex: 15 },
+  pickaxe_iron: { name: "Picareta de Ferro", wood: 3, iron: 4, sticks: 3, weaponIndex: 16 },
+  spear_iron: { name: "Lança de Ferro", wood: 4, iron: 3, sticks: 2, weaponIndex: 17 },
   campfire: { name: "Fogueira", wood: 2, sticks: 10, isPlaceable: true },
   wall_wood: { name: "Cerca de Madeira", wood: 4, sticks: 4, isPlaceable: true },
-  gate_wood: { name: "Portão de Madeira", wood: 6, sticks: 4, isPlaceable: true },
+  gate_wood: { name: "Portão de Madeira", wood: 5, sticks: 4, isPlaceable: true },
   base_marker: { name: "Localizador de Terreno", wood: 4, stone: 3, isPlaceable: true },
   cabin: { name: "Cabana de Abrigo", wood: 14, sticks: 8, feather: 8, isPlaceable: true },
-  bed: { name: "Cama de Madeira", wood: 8, feather: 10, isPlaceable: true },
-  chest: { name: "Baú de Madeira", wood: 10, sticks: 4, isPlaceable: true },
+  bed: { name: "Cama de Madeira", wood: 6, feather: 10, isPlaceable: true },
+  chest: { name: "Baú de Madeira", wood: 8, sticks: 4, isPlaceable: true },
   spear: { name: "Lança", wood: 4, sticks: 2, weaponIndex: 5 },
   torch: { name: "Tocha", wood: 2, stone: 2, sticks: 1, weaponIndex: 6 },
   fishing_rod: { name: "Vara de Pesca", wood: 5, sticks: 1, weaponIndex: 7 },
@@ -26,18 +29,19 @@ export const recipes = {
   bow: { name: "Arco", wood: 5, sticks: 4, weaponIndex: 8 },
   arrow: { name: "Flechas (x3)", sticks: 1, feather: 2, yield: 3, isAmmo: true },
   spear_stone: { name: "Lança de Pedra", wood: 4, stone: 3, sticks: 2, weaponIndex: 9 },
-  spear_gold: { name: "Lança de Ouro", wood: 4, gold: 4, sticks: 2, weaponIndex: 10 },
+  spear_gold: { name: "Lança de Ouro", wood: 4, gold: 3, sticks: 2, weaponIndex: 10 },
   axe_gold: { name: "Machado de Ouro", wood: 3, gold: 3, sticks: 2, weaponIndex: 11 },
-  pickaxe_gold: { name: "Picareta de Ouro", wood: 3, gold: 4, sticks: 2, weaponIndex: 12 },
+  pickaxe_gold: { name: "Picareta de Ouro", wood: 3, gold: 4, sticks: 3, weaponIndex: 12 },
   knife_gold: { name: "Faca de Ouro", wood: 2, gold: 3, sticks: 1, weaponIndex: 13 },
-  hoe_wood: { name: "Enxada", wood: 3, sticks: 3, weaponIndex: 14 }
+  hoe_wood: { name: "Enxada", wood: 4, sticks: 3, weaponIndex: 14 }
 };
 
 export function getLimiteItem(id) {
   const ferramentas = [
     "axe_wood", "pickaxe_wood", "axe_stone", "pickaxe_stone", "spear", 
     "torch", "fishing_rod", "bow", "spear_stone", "spear_gold", 
-    "axe_gold", "pickaxe_gold", "knife_gold", "hoe_wood"
+    "axe_gold", "pickaxe_gold", "knife_gold", "hoe_wood","axe_iron",
+     "pickaxe_iron", "spear_iron"
   ];
   if (ferramentas.includes(id)) return 1;
   if (id === "arrow") return 30;

@@ -54,4 +54,22 @@ export function drawExplosoes() {
         ctx.beginPath(); ctx.arc(sx, sy, e.r * p, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
     }
+    for (let i = 0; i < state.toxicClouds.length; i++) {
+        const tc = state.toxicClouds[i];
+        const sx = tc.x - camX(), sy = tc.y - camY();
+        const alpha = Math.max(0.15, Math.min(0.85, tc.life / 45));
+        const pulse = Math.sin(Date.now() * 0.008 + i) * 6;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const g = ctx.createRadialGradient(sx, sy, 10, sx, sy, tc.r + pulse);
+        g.addColorStop(0, "rgba(118, 255, 3, 0.42)");
+        g.addColorStop(0.6, "rgba(56, 176, 0, 0.28)");
+        g.addColorStop(1, "rgba(56, 176, 0, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(sx, sy, tc.r + pulse, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(118, 255, 3, 0.35)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+    }
 }

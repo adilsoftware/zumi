@@ -10,8 +10,8 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const server = http.createServer(app);
 
-const rootPath = path.join(__dirname, "../");
-app.use(express.static(rootPath));
+const distPath = path.join(__dirname, "../dist");
+app.use(express.static(distPath));
 
 const io = new Server(server, {
     cors: { origin: "*", methods: ["GET", "POST"] }
@@ -22,7 +22,7 @@ const DAY_DURATION = 300;
 const NIGHT_DURATION = 240;
 const BLOOD_MOON_CHANCE = 0.10;
 const BLOOD_MOON_DURATION = 8 * 60;
-const SAFE_SPAWN_DIST = 1200;
+const SAFE_SPAWN_DIST = 1875;
 const ZOMBIE_SPREAD_DIST = 150;
 const MAX_PLAYERS_PER_ROOM = 50;
 const SAND_WIDTH = 450;
@@ -83,7 +83,8 @@ function gerarObstaculosDaSala(seed) {
     const tempGrid = new Map();
     const mGold = [[], [], [], []];
     const mStone = [[], [], [], []];
-
+    const mIron = [[], [], [], []];
+    
     mountains.forEach((m, mi) => {
         for (let i = 0; i < 25; i++) {
             const a = rng() * Math.PI * 2;
@@ -99,7 +100,15 @@ function gerarObstaculosDaSala(seed) {
             mStone[mi].push({ type: "stone", x: m.x + Math.cos(a2) * d2, y: m.y + Math.sin(a2) * d2, r: 30 });
         }
     });
-
+    mountains.forEach((m, mi) => {
+      for (let i = 0; i < 18; i++) {
+          const a3 = rng() * Math.PI * 2;
+          const d3 = m.r * (0.4 + rng() * 0.5);
+          const n3 = 6 + Math.floor(rng() * 5);
+          for (let k = 0; k < n3; k++) rng();
+          mIron[mi].push({ type: "iron", x: m.x + Math.cos(a3) * d3, y: m.y + Math.sin(a3) * d3, r: 27 });
+      }
+  });
     for (let i = 0; i < 150; i++) {
         rng(); rng();
         const numStalks = Math.floor(rng() * 3) + 1;
@@ -109,9 +118,10 @@ function gerarObstaculosDaSala(seed) {
 
     let mapIdx = 0;
     for (let mi = 0; mi < 4; mi++) {
-        mGold[mi].forEach(r => { r.mapIdx = mapIdx++; gridInsert(obsGrid, r); });
-        mStone[mi].forEach(r => { r.mapIdx = mapIdx++; gridInsert(obsGrid, r); });
-    }
+      mGold[mi].forEach(r => { r.mapIdx = mapIdx++; gridInsert(obsGrid, r); });
+      mStone[mi].forEach(r => { r.mapIdx = mapIdx++; gridInsert(obsGrid, r); });
+      mIron[mi].forEach(r => { r.mapIdx = mapIdx++; gridInsert(obsGrid, r); });
+  }
 
     for (let i = 0; i < 9500; i++) {
         const x = rng() * MAP;
@@ -153,15 +163,17 @@ function gerarObstaculosDaSala(seed) {
     return obsGrid;
 }
 const LUAS_META = [
-    { id: "new",     peso: 14, minDia: 2, spawn: 1.15, hp: 1,   vel: 1 },
-    { id: "full",    peso: 22, minDia: 1, spawn: 1,    hp: 1,   vel: 1 },
-    { id: "super",   peso: 7,  minDia: 2, spawn: 1.1,  hp: 1.2, vel: 1.08 },
-    { id: "harvest", peso: 8,  minDia: 1, spawn: 1,    hp: 1,   vel: 1 },
-    { id: "hunter",  peso: 8,  minDia: 1, spawn: 1.2,  hp: 1,   vel: 1 },
-    { id: "wolf",    peso: 9,  minDia: 2, spawn: 1.3,  hp: 1,   vel: 1.12 },
-    { id: "cold",    peso: 9,  minDia: 2, spawn: 1,    hp: 1,   vel: 1 },
-    { id: "black",   peso: 4,  minDia: 4, spawn: 1.5,  hp: 1.2, vel: 1.05 },
-    { id: "blue",    peso: 5,  minDia: 1, spawn: 0.8,  hp: 0.85,vel: 1 }
+    { id: "full",     peso: 18, minDia: 1, spawn: 1,    hp: 1,    vel: 1 },
+    { id: "crescent", peso: 18, minDia: 1, spawn: 1,    hp: 1,    vel: 1 },
+    { id: "waning",   peso: 18, minDia: 1, spawn: 1.05, hp: 1,    vel: 1 },
+    { id: "new",      peso: 16, minDia: 1, spawn: 1,    hp: 1,    vel: 1 },
+    { id: "harvest",  peso: 6,  minDia: 1, spawn: 1,    hp: 1,    vel: 1 },
+    { id: "blue",     peso: 4,  minDia: 1, spawn: 0.8,  hp: 0.85, vel: 1 },
+    { id: "super",    peso: 6,  minDia: 2, spawn: 1.1,  hp: 1.15, vel: 1.06 },
+    { id: "hunter",   peso: 6,  minDia: 1, spawn: 1.15, hp: 1,    vel: 1 },
+    { id: "wolf",     peso: 6,  minDia: 2, spawn: 1.25, hp: 1,    vel: 1.10 },
+    { id: "cold",     peso: 6,  minDia: 2, spawn: 1,    hp: 1,    vel: 1 },
+    { id: "black",    peso: 3,  minDia: 4, spawn: 1.25, hp: 1.10, vel: 1 }
 ];
 
 const circularRiver = { x: MAP / 2, y: MAP / 2, r: 1500 };
@@ -283,27 +295,70 @@ function criarOnca(room) {
         lastDash: Date.now(),
         dashEndTime: 0,
         isDashing: false,
-        biteCooldown: 0
+        biteCooldown: 0,
+        zBiteCooldown: 0,
+        fleeing: false,
+        panicChecked: false
     });
 }
 
-function criarZumbi(room, type = "normal") {
+function acharPosSpawnZumbi(room, vivos) {
+    const ancora = vivos[Math.floor(Math.random() * vivos.length)];
+    const etapas = [SAFE_SPAWN_DIST, 1450, 1100, 800];
+    for (const minDist of etapas) {
+        for (let t = 0; t < 25; t++) {
+            let x, y;
+            if (t < 15) {
+                const ang = Math.random() * Math.PI * 2;
+                const dist = minDist + Math.random() * 650;
+                x = Math.max(80, Math.min(MAP - 80, ancora.x + Math.cos(ang) * dist));
+                y = Math.max(80, Math.min(MAP - 80, ancora.y + Math.sin(ang) * dist));
+            } else {
+                x = 80 + Math.random() * (MAP - 160);
+                y = 80 + Math.random() * (MAP - 160);
+            }
+            if (isInRiver(x, y) || inMountain(x, y, 30)) continue;
+            const pertoDeAlguem = vivos.some(p => Math.hypot(x - p.x, y - p.y) < minDist);
+            const pertoDeZumbi = room.zombies.some(z => Math.hypot(x - z.x, y - z.y) < ZOMBIE_SPREAD_DIST);
+            if (!pertoDeAlguem && !pertoDeZumbi) return { x, y };
+        }
+    }
+    return null;
+}
+
+function criarBando(room, qtd) {
+    const vivos = Object.values(room.players).filter(p => !p.dead);
+    if (vivos.length === 0 || room.zombies.length >= 45) return;
+    const centro = acharPosSpawnZumbi(room, vivos);
+    if (!centro) return;
+    for (let k = 0; k < qtd; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const d = k === 0 ? 0 : 50 + Math.random() * 90;
+        const x = Math.max(80, Math.min(MAP - 80, centro.x + Math.cos(ang) * d));
+        const y = Math.max(80, Math.min(MAP - 80, centro.y + Math.sin(ang) * d));
+        if (isInRiver(x, y) || inMountain(x, y, 30)) continue;
+        criarZumbi(room, "normal", { x, y });
+    }
+}
+
+function spawnarZumbisEmBandos(room, total) {
+    let restantes = total;
+    while (restantes > 0) {
+        const emBando = Math.random() < 0.70;
+        const qtd = emBando ? 5 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 2);
+        criarBando(room, qtd);
+        restantes -= qtd;
+    }
+}
+
+function criarZumbi(room, type = "normal", forcedPos = null) {
     if (room.zombies.length >= 45) return;
     const vivos = Object.values(room.players).filter(p => !p.dead);
     if (vivos.length === 0) return;
 
-    const ancora = vivos[Math.floor(Math.random() * vivos.length)];
-    let x, y, ok = false;
-    for (let t = 0; t < 40; t++) {
-        const ang = Math.random() * Math.PI * 2;
-        const dist = SAFE_SPAWN_DIST + Math.random() * 600;
-        x = Math.max(80, Math.min(MAP - 80, ancora.x + Math.cos(ang) * dist));
-        y = Math.max(80, Math.min(MAP - 80, ancora.y + Math.sin(ang) * dist));
-        const pertoDeAlguem = vivos.some(p => Math.hypot(x - p.x, y - p.y) < SAFE_SPAWN_DIST * 0.85);
-        const pertoDeZumbi = room.zombies.some(z => Math.hypot(x - z.x, y - z.y) < ZOMBIE_SPREAD_DIST);
-        if (!pertoDeAlguem && !pertoDeZumbi) { ok = true; break; }
-    }
-    if (!ok) return;
+    const pos = forcedPos || acharPosSpawnZumbi(room, vivos);
+    if (!pos) return;
+    const x = pos.x, y = pos.y;
 
     const variant = Math.random() < 0.25 ? 0 : Math.floor(Math.random() * 7) + 1;
     if (type === "normal" && Math.random() < 0.25) type = "spitter";
@@ -317,6 +372,12 @@ function criarZumbi(room, type = "normal") {
     const moon = LUAS_META.find(l => l.id === room.currentMoonId);
     const hpMult = moon ? moon.hp : 1;
     const velMult = moon ? moon.vel : 1;
+    
+    let mutation = null;
+    if (type === "normal" && Math.random() < 0.12) mutation = "red_eyes";
+    else if (type === "spitter" && Math.random() < 0.18) mutation = "radioactive";
+    else if (type === "runner" && Math.random() < 0.10) mutation = "blue_dash";
+    else if (type === "bomber" && Math.random() < 0.15) mutation = "toxic";
 
     let z = {
         id: "z_" + (room.nextEntityId++),
@@ -334,8 +395,19 @@ function criarZumbi(room, type = "normal") {
         rainBehavior: Math.random() < 0.5 ? "flee" : "attack",
         spitTimer: 120 + Math.random() * 60,
         fuse: -1,
-        wanderAng: 0,
-        wanderTimer: 0
+        wanderAng: Math.random() * Math.PI * 2,
+        wanderTimer: 0,
+        huntsAnimals: Math.random() < 0.05,
+        mutation,
+        dashState: "idle",
+        dashTimer: 0,
+        dashCooldown: 0,
+        dashAngle: 0,
+        isMad: Math.random() < 0.01,
+        alertJaguarId: null,
+        alertUntil: 0,
+        bushKey: null,
+        bushIgnora: false
     };
 
     if (type === "blood") {
@@ -353,6 +425,7 @@ function criarZumbi(room, type = "normal") {
     z.hp = Math.round(z.hp * hpMult);
     z.maxHp = Math.round(z.maxHp * hpMult);
     z.speed = z.speed * velMult;
+    if (mutation === "red_eyes") z.speed *= 1.05;
     room.zombies.push(z);
 }
 
@@ -382,7 +455,9 @@ function getRoom(serverId = "brasil") {
             animals: [],
             nextEntityId: 1,
             lastTick: Date.now(),
-            emptySince: null
+            emptySince: null,
+            fireZones: [],
+            toxicClouds: []
         };
         room.obsGrid = gerarObstaculosDaSala(room.seed);
         for (let i = 0; i < 30; i++) criarCoelho(room);
@@ -455,7 +530,12 @@ function explodirZumbiServidor(room, z) {
     if (z.exploded) return;
     z.exploded = true;
     const R = 140;
-    io.to(room.id).emit("zombie-exploded", { id: z.id, x: z.x, y: z.y, r: R });
+    const isToxic = z.mutation === "toxic";
+    io.to(room.id).emit("zombie-exploded", { id: z.id, x: z.x, y: z.y, r: R, toxic: isToxic });
+    if (isToxic) {
+        if (!room.toxicClouds) room.toxicClouds = [];
+        room.toxicClouds.push({ x: z.x, y: z.y, r: R, expiresAt: Date.now() + 5000, nextTickAt: Date.now() + 1000 });
+    }
 
     Object.entries(room.players).forEach(([pid, p]) => {
         if (p.dead) return;
@@ -564,6 +644,7 @@ io.on("connection", (socket) => {
         if (!room || !room.players[socket.id] || !data) return;
 
         const p = room.players[socket.id];
+        const estavaNoMato = Boolean(p.hidden && !p.inCabin);
         p.x = data.x; p.y = data.y; p.angle = data.angle;
         p.weapon = data.weapon || 0;
         p.accessory = data.accessory || null;
@@ -574,6 +655,7 @@ io.on("connection", (socket) => {
         p.dead = data.dead || false;
         p.hidden = data.hidden || false;
         p.inCabin = data.inCabin || false;
+        if (p.hidden && !p.inCabin && !estavaNoMato) p.bushSession = (p.bushSession || 0) + 1;
         if (data.daysSurvived !== undefined) p.daysSurvived = data.daysSurvived;
         if (data.kills !== undefined) p.kills = data.kills;
         if (data.name !== undefined) p.name = sanitizarNomeServidor(data.name);
@@ -779,7 +861,7 @@ io.on("connection", (socket) => {
     socket.on("destroy-resource", ({ mapIdx, type }) => {
         const room = rooms[socket.data.roomId];
         if (!room || mapIdx === undefined) return;
-        const tempoMs = type === "gold" ? 180000 : 120000;
+        const tempoMs = type === "gold" ? 180000 : (type === "iron" ? 150000 : 120000);
         room.destroyedResources[mapIdx] = { respawnAt: Date.now() + tempoMs, type };
         socket.to(room.id).emit("resource-destroyed", { mapIdx });
     });
@@ -801,6 +883,7 @@ io.on("connection", (socket) => {
         if (!ent) return;
 
         ent.hp -= damage;
+        if (kind === "jaguar") verificarPanicoOnca(ent);
         if (ent.hp <= 0) {
             ent.hp = 0;
             if (kind === "zombie") ent.active = false;
@@ -849,7 +932,9 @@ setInterval(() => {
                 io.to(room.id).emit("resource-respawned", { mapIdx: Number(idx) });
             }
         }
+        const harvestBonus = (!room.isDay && room.currentMoonId === "harvest") ? 1000 : 0;
         for (const [idx, info] of Object.entries(room.pickedBushes)) {
+            if (harvestBonus && info.respawnAt) info.respawnAt -= harvestBonus;
             if (agora >= info.respawnAt) {
                 delete room.pickedBushes[idx];
                 io.to(room.id).emit("bush-respawned", { bushIdx: Number(idx) });
@@ -893,7 +978,7 @@ setInterval(() => {
             const moon = LUAS_META.find(l => l.id === room.currentMoonId);
             const spawnMult = moon ? moon.spawn : 1;
             const qtdInvasao = Math.max(1, Math.round((room.isBloodMoon ? 12 : 5) * spawnMult));
-            for (let i = 0; i < qtdInvasao; i++) criarZumbi(room, "normal");
+             spawnarZumbisEmBandos(room, qtdInvasao);
         } else if (!room.isDay && room.worldTime >= NIGHT_DURATION) {
             room.isDay = true;
             room.worldTime = 0;
@@ -932,6 +1017,10 @@ setInterval(() => {
                 const rx = Math.random() < 0.04 ? alvo.x + (Math.random() - 0.5) * 60 : alvo.x + (Math.random() - 0.5) * 900;
                 const ry = Math.random() < 0.04 ? alvo.y + (Math.random() - 0.5) * 60 : alvo.y + (Math.random() - 0.5) * 700;
                 io.to(room.id).emit("weather-lightning", { x: rx, y: ry });
+                if (!isInRiver(rx, ry)) {
+                    if (!room.fireZones) room.fireZones = [];
+                    room.fireZones.push({ x: rx, y: ry, r: 44, expiresAt: agora + 4000 });
+                }
             }
         }
 
@@ -946,7 +1035,8 @@ setInterval(() => {
                 const spawnMult = moon ? moon.spawn : 1;
                 const normalCount = Math.round((room.isBloodMoon ? 12 : 4) * spawnMult);
                 const bloodCount = room.isBloodMoon ? 2 : 0;
-                for (let i = 0; i < normalCount; i++) criarZumbi(room, "normal");
+                // Spawn em Bandos (70% bando de 5+, 30% solitário ou dupla)
+                spawnarZumbisEmBandos(room, normalCount);
                 for (let i = 0; i < bloodCount; i++) criarZumbi(room, "blood");
                 room.zombieSpawnTimer = 0;
             }
@@ -1001,86 +1091,260 @@ function spitterTemVisaoLivreSrv(room, ox, oy, ax, ay) {
     }
     return true;
 }
+function verificarPanicoOnca(j) {
+    if (j.panicChecked || !j.alive || j.hp <= 0) return;
+    if (j.hp < j.maxHp * 0.10) {
+        j.panicChecked = true;
+        j.fleeing = Math.random() < 0.55;
+    }
+}
 
+function danoNaOncaServidor(room, j, dano) {
+    j.hp -= dano;
+    if (j.hp <= 0) {
+        j.hp = 0;
+        j.alive = false;
+        io.to(room.id).emit("entity-killed", { kind: "jaguar", id: j.id, killerId: null, x: j.x, y: j.y });
+        return;
+    }
+    verificarPanicoOnca(j);
+}
+
+function alertarZumbisContraOnca(room, origem, jaguar, agora) {
+    room.zombies.forEach(o => {
+        if (!o.active || o.type === "spitter") return;
+        if (Math.hypot(o.x - origem.x, o.y - origem.y) <= 400) {
+            o.alertJaguarId = jaguar.id;
+            o.alertUntil = agora + 15000;
+        }
+    });
+}
+
+function alertarZumbisDoMato(room, origem) {
+    room.zombies.forEach(o => {
+        if (!o.active) return;
+        if (Math.hypot(o.x - origem.x, o.y - origem.y) <= 450) o.bushIgnora = false;
+    });
+}
 setInterval(() => {
     const agora = Date.now();
     Object.values(rooms).forEach((room) => {
-        const dt = Math.min((agora - room.lastTick) / 16.67, 4.0);
+        const dt = Math.min((agora - room.lastTick) / 16.67, 3.3);
         room.lastTick = agora;
-
         const vivos = Object.entries(room.players).filter(([, p]) => !p.dead);
-        if (vivos.length === 0) return;
+
+        if (room.fireZones && room.fireZones.length > 0) {
+          room.fireZones = room.fireZones.filter(fz => agora < fz.expiresAt);
+        }
+        if (room.toxicClouds && room.toxicClouds.length > 0) {
+            room.toxicClouds = room.toxicClouds.filter(tc => agora < tc.expiresAt);
+            room.toxicClouds.forEach(tc => {
+                if (agora >= tc.nextTickAt) {
+                    tc.nextTickAt = agora + 1000;
+                    vivos.forEach(([pid, p]) => {
+                        if (Math.hypot(p.x - tc.x, p.y - tc.y) < tc.r + 20) {
+                            const sock = io.sockets.sockets.get(pid);
+                            if (sock) sock.emit("take-damage", { damage: 3.5, fromZombie: true });
+                        }
+                    });
+                }
+            });
+        }
+        if (Object.keys(room.players).length === 0) return;
 
         const estruturasSolidas = Object.values(room.structures);
         const solBloqueado = (room.weather === "cloudy" || room.weather === "rain" || room.weather === "storm");
         const chovendo = (room.weather === "rain" || room.weather === "storm");
+        const TWO_SCREENS = 2500;
 
         room.zombies.forEach(z => {
             if (!z.active) return;
 
-            let alvoPid = vivos[0][0], alvoP = vivos[0][1];
-            let dist = Math.hypot(alvoP.x - z.x, alvoP.y - z.y);
-            for (let i = 1; i < vivos.length; i++) {
+            let alvoPid = null, alvoP = null, dist = Infinity;
+            for (let i = 0; i < vivos.length; i++) {
                 const d2 = Math.hypot(vivos[i][1].x - z.x, vivos[i][1].y - z.y);
                 if (d2 < dist) { dist = d2; alvoPid = vivos[i][0]; alvoP = vivos[i][1]; }
             }
 
-            if (room.isDay && dist > 2200) { z.active = false; z.noExplode = true; return; }
+            if (room.isDay && vivos.length > 0 && dist > 2200) { z.active = false; z.noExplode = true; return; }
             if (z.atkCooldown > 0) z.atkCooldown -= dt;
 
-            let alvoX = alvoP.x, alvoY = alvoP.y;
-            if (alvoP.inCabin && z.type !== "blood") {
-                if (z.wanderTimer <= 0) {
-                    z.wanderAng = Math.random() * Math.PI * 2;
-                    z.wanderTimer = 120 + Math.random() * 120;
+            const inWater = isInRiver(z.x, z.y);
+          const speedZ = inWater ? z.speed / 2 : z.speed;
+          const isBurning = room.isDay && !inWater;
+          const sunFactor = chovendo ? 0.25 : (room.weather === "cloudy" ? 0.50 : 1.0);
+          
+                        let ignoraPeloMato = false;
+            if (alvoP && alvoP.hidden && !alvoP.inCabin) {
+                const chaveMato = alvoPid + ":" + (alvoP.bushSession || 0);
+                if (z.bushKey !== chaveMato) {
+                    z.bushKey = chaveMato;
+                    z.bushIgnora = Math.random() < 0.25;
                 }
-                z.wanderTimer -= dt;
-                alvoX = z.x + Math.cos(z.wanderAng) * 600;
-                alvoY = z.y + Math.sin(z.wanderAng) * 600;
-            } else if (z.isSaboteur && dist > 110) {
-                const estPerto = estruturasSolidas.find(r =>
-                    ["wall_wood", "gate_wood", "campfire", "cabin", "bed", "chest"].includes(r.type) &&
-                    Math.hypot(z.x - r.x, z.y - r.y) < 350
-                );
-                if (estPerto) { alvoX = estPerto.x; alvoY = estPerto.y; }
+                ignoraPeloMato = z.bushIgnora && dist > 60;
+            } else {
+                z.bushKey = null;
+                z.bushIgnora = false;
             }
 
-            const inWater = isInRiver(z.x, z.y);
-            const speedZ = inWater ? z.speed / 2 : z.speed;
-            const isBurning = room.isDay && !inWater && !solBloqueado;
+            const veJogador = Boolean(alvoP && dist <= TWO_SCREENS && !(alvoP.inCabin && z.type !== "blood") && !ignoraPeloMato);
 
-            if (isBurning) {
-                z.hp -= (chovendo ? 0.25 : 0.8) * dt;
-                if (z.hp <= 0) { z.active = false; z.noExplode = true; return; }
-                z.angle = (z.rainBehavior === "flee" || !chovendo)
-                    ? Math.atan2(z.y - alvoP.y, z.x - alvoP.x)
-                    : Math.atan2(alvoY - z.y, alvoX - z.x);
-            } else {
+            let presaFera = null, presaKind = null;
+            if (z.alertJaguarId && agora < z.alertUntil) {
+                const jj = room.jaguars.find(j => j.alive && j.id === z.alertJaguarId);
+                if (jj && Math.hypot(jj.x - z.x, jj.y - z.y) < 1200) { presaFera = jj; presaKind = "jaguar"; }
+            } else if (z.alertJaguarId) {
+                z.alertJaguarId = null;
+            }
+            if (!presaFera && z.isMad) {
+                let melhorD = 600;
+                for (const j of room.jaguars) {
+                    if (!j.alive) continue;
+                    const dj = Math.hypot(j.x - z.x, j.y - z.y);
+                    if (dj < melhorD) { melhorD = dj; presaFera = j; presaKind = "jaguar"; }
+                }
+                for (const a of room.animals) {
+                    if (!a.alive || isInRiver(a.x, a.y)) continue;
+                    const da = Math.hypot(a.x - z.x, a.y - z.y);
+                    if (da < melhorD) { melhorD = da; presaFera = a; presaKind = "animal"; }
+                }
+            }
+            let perseguindoCoelho = null;
+            let vagando = false;
+            let alvoX = z.x, alvoY = z.y;
+            
+            if (isBurning && alvoP) {
+              z.hp -= 0.8 * sunFactor * dt;
+              if (z.hp <= 0) { z.active = false; z.noExplode = true; return; }
+              if (alvoP) {
+                  alvoX = alvoP.x; alvoY = alvoP.y;
+                  z.angle = (z.rainBehavior === "flee" || !chovendo)
+                      ? Math.atan2(z.y - alvoP.y, z.x - alvoP.x)
+                      : Math.atan2(alvoY - z.y, alvoX - z.x);
+              }
+          } else if (presaFera) {
+                alvoX = presaFera.x; alvoY = presaFera.y;
                 z.angle = Math.atan2(alvoY - z.y, alvoX - z.x);
+            } else if (veJogador) {
+                alvoX = alvoP.x; alvoY = alvoP.y;
+                if (z.isSaboteur && dist > 110) {
+                    const estPerto = estruturasSolidas.find(r =>
+                        ["wall_wood", "gate_wood", "campfire", "cabin", "bed", "chest"].includes(r.type) &&
+                        Math.hypot(z.x - r.x, z.y - r.y) < 350
+                    );
+                    if (estPerto) { alvoX = estPerto.x; alvoY = estPerto.y; }
+                }
+                z.angle = Math.atan2(alvoY - z.y, alvoX - z.x);
+            } else {
+                vagando = true;
+                if (z.huntsAnimals) {
+                    let melhorD = 350;
+                    for (let ai = 0; ai < room.animals.length; ai++) {
+                        const a = room.animals[ai];
+                        if (!a.alive || isInRiver(a.x, a.y)) continue;
+                        const da = Math.hypot(a.x - z.x, a.y - z.y);
+                        if (da < melhorD) { melhorD = da; perseguindoCoelho = a; }
+                    }
+                }
+                if (perseguindoCoelho) {
+                    alvoX = perseguindoCoelho.x;
+                    alvoY = perseguindoCoelho.y;
+                    z.angle = Math.atan2(alvoY - z.y, alvoX - z.x);
+                } else {
+                    if (z.wanderTimer <= 0) {
+                        z.wanderAng = Math.random() * Math.PI * 2;
+                        z.wanderTimer = 120 + Math.random() * 180;
+                    }
+                    z.wanderTimer -= dt;
+                    alvoX = z.x + Math.cos(z.wanderAng) * 600;
+                    alvoY = z.y + Math.sin(z.wanderAng) * 600;
+                    z.angle = z.wanderAng;
+                }
             }
 
             const distAlvo = Math.hypot(alvoX - z.x, alvoY - z.y);
-            const spitterParado = (z.type === "spitter" && distAlvo < 420 && !isBurning && spitterTemVisaoLivreSrv(room, z.x, z.y, alvoX, alvoY));
-            if (!spitterParado && (isBurning || distAlvo > z.r + 16)) {
-                z.x += Math.cos(z.angle) * speedZ * dt;
-                z.y += Math.sin(z.angle) * speedZ * dt;
+            const spitterParado = (!vagando && z.type === "spitter" && distAlvo < 420 && !isBurning && spitterTemVisaoLivreSrv(room, z.x, z.y, alvoX, alvoY));
+            const moveMult = (vagando && !perseguindoCoelho) ? 0.55 : 1.0;
+
+            let moveMultDash = 1.0;
+            let moveAng = z.angle;
+            let podeMover = !spitterParado && (isBurning || vagando || distAlvo > z.r + 16);
+            if (!vagando && !isBurning && z.type === "runner" && z.mutation === "blue_dash" && alvoP) {
+                if (z.dashCooldown > 0) z.dashCooldown -= dt;
+                if (z.dashState === "idle" && z.dashCooldown <= 0 && distAlvo >= 110 && distAlvo <= 280 && !alvoP.inCabin) {
+                    z.dashState = "charging";
+                    z.dashTimer = 30;
+                    z.dashAngle = Math.atan2(alvoY - z.y, alvoX - z.x);
+                    podeMover = false;
+                } else if (z.dashState === "charging") {
+                    podeMover = false;
+                    z.angle = z.dashAngle;
+                    z.dashTimer -= dt;
+                    if (z.dashTimer <= 0) {
+                        z.dashState = "dashing";
+                        z.dashTimer = 22;
+                    }
+                } else if (z.dashState === "dashing") {
+                    podeMover = true;
+                    moveMultDash = 2.3;
+                    moveAng = z.dashAngle;
+                    z.angle = z.dashAngle;
+                    z.dashTimer -= dt;
+                    if (z.dashTimer <= 0) {
+                        z.dashState = "idle";
+                        z.dashCooldown = 180;
+                    }
+                }
+            }
+            if (podeMover) {
+                z.x += Math.cos(moveAng) * speedZ * moveMult * moveMultDash * dt;
+                z.y += Math.sin(moveAng) * speedZ * moveMult * moveMultDash * dt;
             }
             if (z.attackProgress > 0) z.attackProgress = Math.max(0, z.attackProgress - 0.05 * dt);
 
             if (spitterParado) {
                 if (z.spitTimer > 0) z.spitTimer -= dt;
                 else {
-                    io.to(room.id).emit("zombie-spit", {
-                        x: z.x, y: z.y,
-                        vx: Math.cos(z.angle) * 8.5,
-                        vy: Math.sin(z.angle) * 8.5,
-                        damage: 12
-                    });
+                    const pertoFogoRaio = (room.fireZones || []).some(fz => Math.hypot(z.x - fz.x, z.y - fz.y) < fz.r + 45);
+                  io.to(room.id).emit("zombie-spit", {
+                      x: z.x, y: z.y,
+                      vx: Math.cos(z.angle) * 8.5,
+                      vy: Math.sin(z.angle) * 8.5,
+                      damage: pertoFogoRaio ? 20 : 12,
+                      isFire: pertoFogoRaio,
+                      isRadioactive: z.mutation === "radioactive"
+                  });
                     z.attackProgress = 1.0;
                     z.spitTimer = 110 + Math.random() * 60;
                 }
             }
 
+            if (perseguindoCoelho && perseguindoCoelho.alive &&
+                Math.hypot(perseguindoCoelho.x - z.x, perseguindoCoelho.y - z.y) < z.r + perseguindoCoelho.r + 6 &&
+                z.atkCooldown <= 0) {
+                z.attackProgress = 1.0;
+                z.atkCooldown = 60;
+                perseguindoCoelho.hp -= 25;
+                if (perseguindoCoelho.hp <= 0) {
+                    perseguindoCoelho.alive = false;
+                    io.to(room.id).emit("entity-killed", { kind: "animal", id: perseguindoCoelho.id, killerId: null, x: perseguindoCoelho.x, y: perseguindoCoelho.y });
+                }
+            }
+             if (presaFera && z.atkCooldown <= 0 &&
+                Math.hypot(presaFera.x - z.x, presaFera.y - z.y) < z.r + presaFera.r + 6) {
+                z.attackProgress = 1.0;
+                z.atkCooldown = 60;
+                if (presaKind === "jaguar") {
+                    if (z.isMad) alertarZumbisContraOnca(room, z, presaFera, agora);
+                    danoNaOncaServidor(room, presaFera, z.type === "blood" ? 18 : 10);
+                } else {
+                    presaFera.hp -= 25;
+                    if (presaFera.hp <= 0) {
+                        presaFera.alive = false;
+                        io.to(room.id).emit("entity-killed", { kind: "animal", id: presaFera.id, killerId: null, x: presaFera.x, y: presaFera.y });
+                    }
+                }
+            }
             empurrarDeObstaculos(room, z, z.r);
 
             for (const res of estruturasSolidas) {
@@ -1130,7 +1394,7 @@ setInterval(() => {
                 }
             }
 
-            if (z.type === "bomber" && !isBurning) {
+            if (z.type === "bomber" && !isBurning && alvoP) {
                 if (z.fuse < 0 && dist < 80 && !alvoP.inCabin) z.fuse = 55;
                 if (z.fuse >= 0) {
                     z.fuse -= dt;
@@ -1138,19 +1402,23 @@ setInterval(() => {
                 }
             }
 
-            if (z.type !== "bomber" && !(alvoP.inCabin && z.type !== "blood") && dist < 24 + z.r && z.atkCooldown <= 0) {
+            if (alvoP && z.type !== "bomber" && !(alvoP.inCabin && z.type !== "blood") && dist < 24 + z.r && z.atkCooldown <= 0) {
                 z.attackProgress = 1.0;
                 z.atkCooldown = (z.type === "brute") ? 80 : 60;
-                const dmg = (z.type === "blood") ? 12 : (z.type === "brute") ? 16 : (z.type === "runner") ? 3.5 : 5;
+                let dmg = (z.type === "blood") ? 12 : (z.type === "brute") ? 16 : (z.type === "runner") ? 3.5 : 5;
+                if (z.mutation === "red_eyes") dmg *= 1.10;                
                 const sock = io.sockets.sockets.get(alvoPid);
                 if (sock) sock.emit("take-damage", { damage: dmg, fromZombie: true });
+                if (alvoP.hidden && !alvoP.inCabin) alertarZumbisDoMato(room, z);
             }
 
-            z.x = Math.max(z.r, Math.min(MAP - z.r, z.x));
-            z.y = Math.max(z.r, Math.min(MAP - z.r, z.y));
+            if (z.x <= z.r || z.x >= MAP - z.r || z.y <= z.r || z.y >= MAP - z.r) {
+                z.x = Math.max(z.r, Math.min(MAP - z.r, z.x));
+                z.y = Math.max(z.r, Math.min(MAP - z.r, z.y));
+                z.wanderAng = Math.atan2(MAP / 2 - z.y, MAP / 2 - z.x);
+            }
         });
 
-        // Colisão zumbi vs zumbi (impede acumularem no mesmo ponto)
         for (let i = 0; i < room.zombies.length; i++) {
             const z1 = room.zombies[i];
             if (!z1.active) continue;
@@ -1181,17 +1449,28 @@ setInterval(() => {
         room.jaguars.forEach(j => {
             if (!j.alive) return;
             if (j.biteCooldown > 0) j.biteCooldown -= dt;
+            if (j.zBiteCooldown > 0) j.zBiteCooldown -= dt;
 
-            let alvoPid = vivos[0][0], alvoP = vivos[0][1];
-            let dist = Math.hypot(alvoP.x - j.x, alvoP.y - j.y);
-            for (let i = 1; i < vivos.length; i++) {
+            let alvoPid = null, alvoP = null, dist = Infinity;
+            for (let i = 0; i < vivos.length; i++) {
                 const d2 = Math.hypot(vivos[i][1].x - j.x, vivos[i][1].y - j.y);
                 if (d2 < dist) { dist = d2; alvoPid = vivos[i][0]; alvoP = vivos[i][1]; }
             }
 
-            const podeVer = !alvoP.inCabin && (!alvoP.hidden || dist < 80);
+            const podeVer = Boolean(alvoP && !alvoP.inCabin && (!alvoP.hidden || dist < 80));
             let moveSpeed = 2.5;
-            if (dist < 500 && podeVer) {
+                        if (j.fleeing) {
+                j.isDashing = false;
+                j.estado = "vadiando";
+                if (alvoP && dist < 900) {
+                    j.angle = Math.atan2(j.y - alvoP.y, j.x - alvoP.x);
+                    moveSpeed = j.speed * 0.8;
+                } else {
+                    j.timer -= dt / 60;
+                    if (j.timer <= 0) { j.angle = Math.random() * Math.PI * 2; j.timer = 3 + Math.random() * 5; }
+                    moveSpeed = 2.5 * 0.8;
+                }
+            } else if (dist < 500 && podeVer) {
                 j.estado = "cacando";
                 j.angle = Math.atan2(alvoP.y - j.y, alvoP.x - j.x);
                 if (agora - j.lastDash > 2000 && !j.isDashing) {
@@ -1264,19 +1543,52 @@ setInterval(() => {
                     j2.x -= Math.cos(ang) * ov; j2.y -= Math.sin(ang) * ov;
                 }
             }
+            for (let ai = 0; ai < room.animals.length; ai++) {
+                const a = room.animals[ai];
+                if (!a.alive) continue;
+                const d = Math.hypot(a.x - j1.x, a.y - j1.y);
+                if (d < a.r + j1.r && d > 0) {
+                    const ang = Math.atan2(a.y - j1.y, a.x - j1.x);
+                    const ov = (a.r + j1.r - d) * 0.5;
+                    j1.x -= Math.cos(ang) * ov; j1.y -= Math.sin(ang) * ov;
+                    a.x += Math.cos(ang) * ov; a.y += Math.sin(ang) * ov;
+                }
+            }
+            for (let zi = 0; zi < room.zombies.length; zi++) {
+                const zb = room.zombies[zi];
+                if (!zb.active) continue;
+                const dxz = zb.x - j1.x, dyz = zb.y - j1.y;
+                const minZ = j1.r + zb.r;
+                if (Math.abs(dxz) >= minZ || Math.abs(dyz) >= minZ) continue;
+                const dz = Math.hypot(dxz, dyz);
+                if (dz >= minZ) continue;
+                const angZ = dz > 0 ? Math.atan2(dyz, dxz) : Math.random() * Math.PI * 2;
+                const ovZ = (minZ - dz) * 0.5;
+                j1.x -= Math.cos(angZ) * ovZ; j1.y -= Math.sin(angZ) * ovZ;
+                zb.x += Math.cos(angZ) * ovZ; zb.y += Math.sin(angZ) * ovZ;
+                if ((j1.zBiteCooldown || 0) <= 0) {
+                    j1.zBiteCooldown = 45;
+                    zb.hp -= 25;
+                    if (zb.hp <= 0) {
+                        zb.hp = 0;
+                        zb.active = false;
+                        if (zb.type === "bomber" && !zb.exploded) explodirZumbiServidor(room, zb);
+                        io.to(room.id).emit("entity-killed", { kind: "zombie", id: zb.id, killerId: null, x: zb.x, y: zb.y });
+                    }
+                }
+            }
         }
 
         room.animals.forEach(a => {
             if (!a.alive) return;
-            let alvoP = vivos[0][1];
-            let dist = Math.hypot(alvoP.x - a.x, alvoP.y - a.y);
-            for (let i = 1; i < vivos.length; i++) {
+            let alvoP = null, dist = Infinity;
+            for (let i = 0; i < vivos.length; i++) {
                 const d2 = Math.hypot(vivos[i][1].x - a.x, vivos[i][1].y - a.y);
                 if (d2 < dist) { dist = d2; alvoP = vivos[i][1]; }
             }
 
             let spd = 2.4;
-            if (dist < 300) {
+            if (alvoP && dist < 300) {
                 a.angle = Math.atan2(a.y - alvoP.y, a.x - alvoP.x);
                 if (a.stamina > 0 && !a.isExhausted) {
                     spd = 6.0;
@@ -1300,7 +1612,7 @@ setInterval(() => {
 
             empurrarDeObstaculos(room, a, a.r + 2);
             for (const res of estruturasSolidas) {
-                if (res.type === "wall_wood" || res.type === "gate_wood") {
+                if (["wall_wood", "gate_wood", "campfire", "chest"].includes(res.type)) {
                     const d = Math.hypot(a.x - res.x, a.y - res.y);
                     const minD = a.r + (res.r || 24);
                     if (d < minD && d > 0) {
@@ -1319,16 +1631,20 @@ setInterval(() => {
         });
 
         io.to(room.id).emit("entities-update", {
-            zombies: room.zombies.map(z => ({
+            zombies: room.zombies.filter(z => z.active).map(z => ({
                 id: z.id, x: Math.round(z.x), y: Math.round(z.y), r: z.r,
                 hp: Math.round(z.hp), maxHp: z.maxHp, angle: Number(z.angle.toFixed(2)),
                 type: z.type, clothesVariant: z.clothesVariant,
                 attackProgress: Number(z.attackProgress.toFixed(2)), fuse: z.fuse,
-                burning: Boolean((room.isDay && !isInRiver(z.x, z.y) && !solBloqueado) || z.burnTimer > 0)
+                burning: Boolean((room.isDay && !isInRiver(z.x, z.y)) || z.burnTimer > 0),
+                isMad: Boolean(z.isMad),
+                mutation: z.mutation || null,
+                dashState: z.dashState || "idle"
             })),
             jaguars: room.jaguars.map(j => ({
                 id: j.id, x: Math.round(j.x), y: Math.round(j.y), r: j.r,
                 hp: Math.round(j.hp), maxHp: j.maxHp, angle: Number(j.angle.toFixed(2)),
+                fleeing: Boolean(j.fleeing),
                 estado: j.estado, isDashing: j.isDashing
             })),
             animals: room.animals.map(a => ({

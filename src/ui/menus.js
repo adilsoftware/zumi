@@ -1,18 +1,19 @@
 // 📋 MENUS: manual, configurações, crafting, mochila, baú, sacola, seletor de cor e tela de morte
 
-import { SONS, getAudioContext, tocarSom } from '../audio/sounds.js';
+import { SONS, atualizarVolumesAudio, getAudioContext, tocarSom } from '../audio/sounds.js';
 import { MAP } from '../core/constants.js';
 import { LIMITES, getLimiteItem, recipes } from '../data/recipes.js';
 import { getWeaponIndexFromKey } from '../data/weapons.js';
 import { drawItemPreview } from './drawings.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { iniciarMusicaProcedural, pararMusicaProcedural } from '../audio/music.js';
-import { canvas, ctx, isMobile, jaguars, state } from '../core/state.js';
 import { createParticles } from '../entities/particles.js';
-import { CORES_MARCADOR, adicionarAoInventario, camaAtiva, corPicker, fecharAtaques, gastarDoInventario, player, resetPesca } from '../entities/player.js';
+import { CORES_MARCADOR, adicionarAoInventario, camaAtiva, corPicker, fecharAtaques, gastarDoInventario, 
+player, resetPesca, sincronizarRecursosDaMochila } from '../entities/player.js';
 import { hintSystem, wrapText } from './hud.js';
-import { mouse } from './input.js';
 import { enviarBauAtualizado, enviarCorEstrutura } from '../net/multiplayer.js';
+import { canvas, ctx, isLowPerf, isMobile, jaguars, state } from '../core/state.js';
+import { gpCursorPos, mouse } from './input.js';
 
 const startBtn = document.getElementById("startBtn"); // você já deve ter esse
 const manualBtn = document.getElementById("manualBtn");
@@ -72,20 +73,54 @@ if (closeManualBtn) {
 state.configPanel = document.getElementById("configPanel");
 state.closeConfigBtn = document.getElementById("closeConfigBtn");
 state.layoutSelect = document.getElementById("layoutSelect");
+
+const musicToggleEl = document.getElementById("musicToggle");
+const musicVolumeEl = document.getElementById("musicVolume");
+const sfxToggleEl = document.getElementById("sfxToggle");
+const sfxVolumeEl = document.getElementById("sfxVolume");
+
+export function abrirPainelConfig() {
+    state.craftingOpen = false;
+    state.inventoryOpen = false;
+    state.placingCampfire = false;
+    if (state.layoutSelect) state.layoutSelect.value = state.keyboardLayout;
+    if (musicToggleEl) musicToggleEl.checked = state.musicEnabled;
+    if (musicVolumeEl) musicVolumeEl.value = Math.round((state.musicVolume ?? 0.8) * 100);
+    if (sfxToggleEl) sfxToggleEl.checked = state.sfxEnabled;
+    if (sfxVolumeEl) sfxVolumeEl.value = Math.round((state.sfxVolume ?? 0.85) * 100);
+    if (state.configPanel) state.configPanel.style.display = "flex";
+}
+
+function aplicarAudioDaUI() {
+    if (musicToggleEl) state.musicEnabled = musicToggleEl.checked;
+    if (musicVolumeEl) state.musicVolume = Number(musicVolumeEl.value) / 100;
+    if (sfxToggleEl) state.sfxEnabled = sfxToggleEl.checked;
+    if (sfxVolumeEl) state.sfxVolume = Number(sfxVolumeEl.value) / 100;
+
+    localStorage.setItem("zumi_music_enabled", state.musicEnabled);
+    localStorage.setItem("zumi_music_volume", state.musicVolume);
+    localStorage.setItem("zumi_sfx_enabled", state.sfxEnabled);
+    localStorage.setItem("zumi_sfx_volume", state.sfxVolume);
+
+    atualizarVolumesAudio();
+    if (!state.musicEnabled) {
+        pararMusicaProcedural();
+    } else if (state.isGameStarted && !player.dead && !state.melodiaInterval) {
+        iniciarMusicaProcedural();
+    }
+}
+
+[musicToggleEl, musicVolumeEl, sfxToggleEl, sfxVolumeEl].forEach(el => {
+    if (el) el.addEventListener("input", aplicarAudioDaUI);
+});
+
 if (state.closeConfigBtn) {
     state.closeConfigBtn.addEventListener("click", () => {
-        state.keyboardLayout = state.layoutSelect.value;
-        state.musicEnabled = document.getElementById("musicToggle").checked;
-        localStorage.setItem("zumi_keyboard_layout", state.keyboardLayout);
-        localStorage.setItem("zumi_music_enabled", state.musicEnabled);
-        
-        if (!state.musicEnabled) {
-            pararMusicaProcedural();
-        } else {
-            if (state.isGameStarted && !player.dead && !state.melodiaInterval) {
-                iniciarMusicaProcedural();
-            }
+        if (state.layoutSelect) {
+            state.keyboardLayout = state.layoutSelect.value;
+            localStorage.setItem("zumi_keyboard_layout", state.keyboardLayout);
         }
+        aplicarAudioDaUI();
         state.configPanel.style.display = "none";
     });
 }
@@ -99,14 +134,20 @@ const UI_CRAFT = {
     startX: 0,
     startY: 120
 };
+
+export function getCraftTotalPages() {
+    return isMobile ? 4 : 3;
+}
 export function getDisplayRecipes() {
     if (isMobile) {
         if (state.craftPage === 0) {
             return ["axe_wood", "pickaxe_wood", "spear", "campfire", "torch", "wood_convert", "wall_wood", "fishing_rod"];
         } else if (state.craftPage === 1) {
-            return ["bow", "arrow", "axe_stone", "pickaxe_stone", "spear_stone", "axe_gold", "pickaxe_gold", "spear_gold"];
+            return ["bow", "arrow", "axe_stone", "pickaxe_stone", "spear_stone", "axe_iron", "pickaxe_iron", "spear_iron"];
+        } else if (state.craftPage === 2) {
+            return ["axe_gold", "pickaxe_gold", "spear_gold", "knife_gold", "hoe_wood", "base_marker", "cabin", "bed"];
         } else {
-            return ["knife_gold", "hoe_wood", "base_marker", "cabin", "bed", "chest", "gate_wood"];
+            return ["chest", "gate_wood"];
         }
     } else {
         if (state.craftPage === 0) {
@@ -115,12 +156,14 @@ export function getDisplayRecipes() {
                 "torch", "wood_convert", "wall_wood", "fishing_rod",
                 "bow", "arrow", "axe_stone", "pickaxe_stone"
             ];
-        } else {
+        } else if (state.craftPage === 1) {
             return [
-                "spear_stone", "axe_gold", "pickaxe_gold", "spear_gold",
-                "knife_gold", "hoe_wood", "base_marker", "cabin",
-                "bed", "chest", "gate_wood"
+                "spear_stone", "axe_iron", "pickaxe_iron", "spear_iron",
+                "axe_gold", "pickaxe_gold", "spear_gold", "knife_gold",
+                "hoe_wood", "base_marker", "cabin", "bed"
             ];
+        } else {
+            return ["chest", "gate_wood"];
         }
     }
 }
@@ -192,6 +235,7 @@ export function drawSeletorCorMarker() {
         ctx.lineWidth = hover === i ? 4 : 2;
         ctx.stroke();
     });
+    drawCursorGamepad();
     ctx.restore();
 }
 // ---------- Morte com cama: tela diferenciada + renascer ----------
@@ -225,6 +269,8 @@ export function renascerNaCama() {
     player.stamina = player.maxStamina;
     player.exhausted = false;
     player.burnTimer = 0;
+    player.radTimer = 0;
+    player.radTickTimer = 0;
     player.knockVX = 0; player.knockVY = 0;
     player.x = cama.x;
     player.y = cama.y;
@@ -298,7 +344,7 @@ export function tentarAbrirBau(wx, wy) {
     state.inventoryOpen = true;
     state.craftingOpen = false;
     fecharAtaques();
-    tocarSom(SONS.selecionar);
+    tocarSom(bau.type === "loot_bag" ? SONS.sacola_abrir : SONS.bau_abrir);
     return true;
 }
 // Mesmo sistema de arrastar/soltar da mochila (player.draggingItem), agora nos slots 0..9 do baú
@@ -353,6 +399,7 @@ export function handleChestSlotClick(slotIndex) {
     const itemAtivo = player.slots[state.activeSlot];
     player.weapon = getWeaponIndexFromKey(itemAtivo ? itemAtivo.id : "hand");
     if (bau.type === "chest" && bau.id) enviarBauAtualizado(bau.id, bau.slots);
+    sincronizarRecursosDaMochila();
 }
 function desenharCaixaSlotBau(x, y, size, i) {
     const bau = state.activeChest;
@@ -459,62 +506,21 @@ function gpLinhasInventario() {
     rows.push({ reg: "hot", base: 0, n: 7 });
     return rows;
 }
-export function atualizarCursorGamepad() {
-    if (!state.gpState || !state.inventoryOpen) { gpCursor.pronto = false; return; }
-    const rows = gpLinhasInventario();
-    if (!gpCursor.pronto) { gpCursor.row = 0; gpCursor.col = 0; gpCursor.pronto = true; }
-    gpCursor.row = Math.min(gpCursor.row, rows.length - 1);
-
-    if (state.gpState.cima) gpCursor.row = Math.max(0, gpCursor.row - 1);
-    if (state.gpState.baixo) gpCursor.row = Math.min(rows.length - 1, gpCursor.row + 1);
-    const lin = rows[gpCursor.row];
-    if (state.gpState.esquerda) gpCursor.col = Math.max(0, gpCursor.col - 1);
-    if (state.gpState.direita) gpCursor.col = Math.min(lin.n - 1, gpCursor.col + 1);
-    gpCursor.col = Math.min(gpCursor.col, lin.n - 1);
-
-    if (state.gpState.confirmar) {
-        const slot = lin.base + gpCursor.col;
-        if (lin.reg === "chest") handleChestSlotClick(slot);
-        else handleSlotMovement(slot);
-    }
-    if (state.gpState.voltar) {
-        fecharInventario();
-        tocarSom(SONS.selecionar);
-    }
-}
+export function atualizarCursorGamepad() {}
 function drawCursorGamepad() {
-    if (!state.gpState || !state.inventoryOpen || !gpCursor.pronto) return;
-    const rows = gpLinhasInventario();
-    const lin = rows[Math.min(gpCursor.row, rows.length - 1)];
-    const L = getInvLayout();
-    const S = L.S, g = L.g;
-    const startX_M = canvas.width / 2 - (5 * (S + g)) / 2;
-    let x, y, s;
-    if (lin.reg === "hot") {
-        const hs = 70, hg = 12, tw = (7 * hs) + (6 * hg);
-        s = hs;
-        x = (canvas.width - tw) / 2 + gpCursor.col * (hs + hg);
-        y = canvas.height - 95;
-    } else {
-        s = S;
-        x = startX_M + gpCursor.col * (S + g);
-        if (lin.reg === "chest") {
-            y = L.chestY + gpCursor.row * (S + g);
-        } else {
-            y = L.backY + (gpCursor.row - (L.chestOn ? 2 : 0)) * (S + g);
-        }
-    }
+    if (!gpCursorPos.ativo) return;
     ctx.save();
     ctx.strokeStyle = "#f1c40f";
-    ctx.lineWidth = 4;
-    ctx.shadowColor = "#f1c40f";
-    ctx.shadowBlur = 10;
-    ctx.beginPath(); ctx.roundRect(x - 3, y - 3, s + 6, s + 6, 14); ctx.stroke();
-    ctx.shadowBlur = 0;
+    ctx.fillStyle = "rgba(241, 196, 15, 0.25)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(gpCursorPos.x, gpCursorPos.y, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = "rgba(255,255,255,0.85)";
-    ctx.font = "bold 14px Arial";
+    ctx.font = "bold 13px Arial";
     ctx.textAlign = "center";
-    ctx.fillText("D-Pad: mover   X: pegar/soltar   O: fechar", canvas.width / 2, canvas.height - 108);
+    ctx.fillText("Analógico Dir.: mover   X: selecionar/comprar   O: fechar", canvas.width / 2, canvas.height - 108);
     ctx.restore();
 }
 export function drawFullscreenInventory() {
@@ -541,8 +547,10 @@ export function drawFullscreenInventory() {
         ctx.textAlign = "center";
         ctx.fillStyle = "#2ecc71";
         ctx.font = isMobile ? "bold 40px 'Arial Black'" : "bold 56px 'Arial Black'";
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = "#2ecc71";
+        if (!isLowPerf) {
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = "#2ecc71";
+        }
         ctx.fillText("MOCHILA", centerX, isMobile ? 55 : (isWindowed ? 68 : 85));
         ctx.shadowBlur = 0;
     }
@@ -562,7 +570,9 @@ export function drawFullscreenInventory() {
     // Item sendo arrastado flutuando no mouse (SÓ APARECE NO PC)
     if (player.draggingItem && !isMobile) {
         ctx.globalAlpha = 0.8;
-        drawItemPreview(ctx, mouse.x, mouse.y, player.draggingItem.id, 1.2);
+        const dragX = gpCursorPos.ativo ? gpCursorPos.x : mouse.x;
+        const dragY = gpCursorPos.ativo ? gpCursorPos.y : mouse.y;
+        drawItemPreview(ctx, dragX, dragY, player.draggingItem.id, 1.2);
         ctx.globalAlpha = 1.0;
     }
 
@@ -612,7 +622,11 @@ export function drawFullscreenInventory() {
             pepper: "Pimenta ardente (+4 Comida / +15 Aquecimento). Concede +25% de velocidade por 5s!",
             coconut: "Coco da praia (+20 Comida / +5 Vida). Excelente refeição tropical.",
             meat: "Carne de Caça (+50 Comida / +10 Vida). Sustenta metade da sua fome.",
-            fish: "Peixe do Rio (+40 Comida / +10 Vida). Pescado fresco e nutritivo."
+            fish: "Peixe do Rio (+40 Comida / +10 Vida). Pescado fresco e nutritivo.",
+            iron: "Ferro mineral das montanhas. Usado em ferramentas resistentes e no Relógio.",
+            axe_iron: "Machado de Ferro. Corta árvores mais rápido que o de pedra.",
+            pickaxe_iron: "Picareta de Ferro. Minera pedra, ferro e ouro com agilidade.",
+            spear_iron: "Lança de Ferro. Ótimo alcance e dano alto contra monstros."
         };
 
         let itemHover = null;
@@ -733,7 +747,7 @@ export function checkCraftClick(mx, my) {
     const arrowY = canvas.height / 2;
     const arrowRadius = isMobile ? 25 : 45;
     
-    const totalPages = isMobile ? 3 : 2;
+    const totalPages = getCraftTotalPages();
     if (Math.hypot(mx - arrowX, my - arrowY) <= arrowRadius) {
         state.craftPage = (state.craftPage + 1) % totalPages;
         tocarSom(SONS.selecionar);
@@ -758,6 +772,7 @@ function checkResources(key) {
     if ((r.stone || 0) > player.stone) return false;
     if ((r.sticks || 0) > player.sticks) return false;
     if ((r.feather || 0) > player.feather) return false;
+    if ((r.iron || 0) > player.iron) return false;
     if ((r.gold || 0) > player.gold) return false; // --- ADICIONADO VERIFICAÇÃO DE OURO ---
     return true;
 }
@@ -770,8 +785,8 @@ export function tryCraft(id) {
                    (player.stone >= (r.stone || 0)) &&
                    (player.sticks >= (r.sticks || 0)) &&
                    (player.feather >= (r.feather || 0)) &&
-                   (player.gold >= (r.gold || 0));
-
+                   (player.gold >= (r.gold || 0)) &&
+                   (player.iron >= (r.iron || 0));
   if (canCraft) {
     // SE FOR REFINAR MADEIRA: o item adicionado é "wood", e não "wood_convert"!
     const itemAdicionado = (id === "wood_convert") ? "wood" : id;
@@ -791,6 +806,7 @@ export function tryCraft(id) {
       if (r.stone) gastarDoInventario("stone", r.stone);
       if (r.sticks) gastarDoInventario("sticks", r.sticks);
       if (r.feather) gastarDoInventario("feather", r.feather);
+      if (r.iron) gastarDoInventario("iron", r.iron);
       if (r.gold) gastarDoInventario("gold", r.gold);
       
       // SE FOR REFINAR MADEIRA: Soma a madeira no contador para poder comprar o machado!
@@ -834,6 +850,7 @@ export function devolverItemArrastado() {
         player.draggingSourceIndex = null;
         player.draggingFromChest = null;
         player.draggingSourceChestIndex = null;
+        sincronizarRecursosDaMochila();
     }
 }
 export function handleSlotMovement(index) {
@@ -889,11 +906,13 @@ export function handleSlotMovement(index) {
     }
 }
 export function fecharInventario() {
+    const tinhaBau = Boolean(state.activeChest && state.activeChest.type === "chest");
     if (state.inventoryOpen) {
-        devolverItemArrastado(); // Devolve o item pro slot antes de fechar!
+        devolverItemArrastado();
         state.inventoryOpen = false;
     }
-    state.activeChest = null; // 📦 fechar a mochila (botão FECHAR ou tecla E) também fecha o baú
+    state.activeChest = null;
+    if (tinhaBau) tocarSom(SONS.bau_fechar);
 }
 export function drawCraftingMenu() {
     if (!state.craftingOpen) return;
@@ -939,7 +958,8 @@ export function drawCraftingMenu() {
             { val: item.stone, color: "#757575", pV: player.stone },
             { val: item.sticks, color: "#d2b48c", pV: player.sticks },
             { val: item.gold, color: "#f1c40f", pV: player.gold },
-            { val: item.feather, color: "#eceff1", pV: player.feather }
+            { val: item.feather, color: "#eceff1", pV: player.feather },
+            { val: item.iron, color: "#b0bec5", pV: player.iron }
         ];
 
         regs.forEach(r => {
@@ -968,9 +988,10 @@ export function drawCraftingMenu() {
     ctx.fillStyle = "#2ecc71";
     ctx.beginPath(); ctx.arc(arrowX, arrowY, isMobile ? 25 : 36, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.font = `bold ${isMobile ? 20 : 28}px Arial`; ctx.textAlign = "center";
-    const lastPage = isMobile ? 2 : 1;
+    const lastPage = getCraftTotalPages() - 1;
     ctx.fillText(state.craftPage === lastPage ? "←" : "→", arrowX, arrowY + (isMobile ? 7 : 10));
-
+    
+    drawCursorGamepad();
     ctx.restore();
 }
 window.renascerNaCama = renascerNaCama;

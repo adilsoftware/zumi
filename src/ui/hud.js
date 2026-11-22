@@ -3,16 +3,16 @@
 import { GAME_HEIGHT, GAME_WIDTH, MAP, MOUNTAIN_COLOR, SAND_COLOR, SAND_WIDTH } from '../core/constants.js';
 import { drawItemPreview } from './drawings.js';
 import { circularRiver, mountains, rivers } from '../world/map.js';
-import { breuCanvas, canvas, ctx, isMobile, lightCanvas, state } from '../core/state.js';
 import { camX, camY, marcadoresBase, pescaGame, player } from '../entities/player.js';
 import { joystick, touchAim, touchMove } from './input.js';
 import { otherPlayers } from '../net/multiplayer.js';
+import { breuCanvas, canvas, ctx, isMobile, isTV, lightCanvas, state } from '../core/state.js';
 
 function resize(){
   const screenW = window.innerWidth;
   const screenH = window.innerHeight;
 
-  if (!isMobile) {
+  if (!isMobile && !isTV) {
     canvas.width = screenW;
     canvas.height = screenH;
     canvas.style.width = "100vw";
@@ -403,7 +403,7 @@ export function drawHints() {
         ctx.fillText(hintSystem.displayText, canvas.width / 2, 150);
     } else {
         ctx.font = "bold 14px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-        let tipX = 20, tipY = isMobile ? 275 : 355, maxWidth = 220, lineHeight = 17;
+        let tipX = 20, tipY = isMobile ? 275 : 383, maxWidth = 220, lineHeight = 17;
         let lines = wrapText(ctx, hintSystem.displayText, tipX, tipY, maxWidth, lineHeight);
         let bgHeight = lines.length * lineHeight + 10;
         ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
@@ -462,7 +462,7 @@ export function drawHotbar() {
 
 export function drawTemperatureUI() {
     if (!state.isGameStarted) return;
-    let x = 20, y = isMobile ? 205 : 325, w = 200, h = 18;
+    let x = 20, y = isMobile ? 205 : 353, w = 200, h = 18;
     ctx.save();
     const sPX = player.x - camX(), sPY = player.y - camY();
     if (sPX < (x + w + 30) && sPY > y - 30 && sPY < y + h + 20) ctx.globalAlpha = 0.25;

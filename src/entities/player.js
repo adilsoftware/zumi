@@ -1,9 +1,9 @@
 // 🧍 JOGADOR: dados, inventário, uso de itens, pesca, construções de base e desenho
 
-import { SONS, tocarSom } from '../audio/sounds.js';
+import { SONS, tocarSom, tocarSomMolinete } from '../audio/sounds.js';
 import { getCamX, getCamY } from '../core/camera.js';
 import { HOTBAR_SIZE, MAP } from '../core/constants.js';
-import { getLimiteItem } from '../data/recipes.js';
+import { LIMITES, getLimiteItem } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
 import { drawItemPreview } from '../ui/drawings.js';
 import { rivers } from '../world/map.js';
@@ -29,6 +29,8 @@ export const player = {
   attacking: false, 
   atkTimer: 0,
   burnTimer: 0,
+  radTimer: 0,
+  radTickTimer: 0,
   weapon: 0, // 0 é a "Mão" na sua lista de weapons
   accessory: null,
   hitTimer: 0,
@@ -42,7 +44,8 @@ export const player = {
   wood: 0, 
   feather: 0,
 arrows: 0,
-  stone: 0, 
+  stone: 0,
+  iron: 0,
   gold: 0, 
   sticks: 0,
   dead: false,
@@ -106,32 +109,32 @@ export function pescaPuxar() {
     const g = pescaGame;
     if (!g.ativa) return;
     g.tensao = Math.min(1.1, g.tensao + 0.12);
+    tocarSomMolinete(g.tensao, true);
     if (player.anzolDestX != null) createParticles(player.anzolDestX, player.anzolDestY, "rgba(255,255,255,0.8)", 2, 0.6);
 }
 function finalizarPesca(sucesso, mensagem) {
     pescaGame.ativa = false;
     if (sucesso) {
-        let preso = false;
         fishes.forEach(f => {
             if (f.presoNoAnzol && f.alive) {
                 f.alive = false;
                 f.presoNoAnzol = false;
-                preso = true;
             }
         });
         const guardou = adicionarAoInventario("fish", 1);
         if (guardou) {
             createParticles(player.x, player.y, "#ffffff", 14, 1.2, null, false, true);
             tocarSom(SONS.agua_anzol);
+            tocarSom(SONS.pesca_sucesso);
             hintSystem.show("FISGOU! +1 Peixe", "tip");
         } else {
-            tocarSom(SONS.erro);
+            tocarSom(SONS.pesca_falha);
             hintSystem.show("INVENTÁRIO CHEIO! O peixe escapou.", "alert");
         }
         resetPesca(false);
     } else {
-        resetPesca(true); // peixe assustado foge
-        tocarSom(SONS.erro);
+        resetPesca(true);
+        tocarSom(SONS.pesca_falha);
         state.screenShake = Math.max(state.screenShake, 4);
         hintSystem.show(mensagem, "alert");
     }
@@ -167,8 +170,12 @@ export function atualizarMinigamePesca(dt) {
     // Dentro da zona verde o progresso sobe; fora dela, desce
     const dentro = Math.abs(g.tensao - g.alvo) <= g.largura / 2;
     if (dentro) g.prog += dt / 100;
-    else g.prog = Math.max(0, g.prog - 0.6 * dt / 100);
-
+    if (dentro) {
+        g.prog += dt / 100;
+        tocarSomMolinete(g.tensao, false);
+    } else {
+        g.prog = Math.max(0, g.prog - 0.6 * dt / 100);
+    }
     if (g.prog >= 1) { finalizarPesca(true); return; }
 
     // Falhas (com 40 frames de tolerância no começo)
@@ -193,13 +200,13 @@ export function flechaBateuEmObstaculo(a) {
             const tipo = res.type;
             let raio;
             if (tipo === "tree" || tipo === "palm") raio = (res.r || 30) * 0.55;       // só o tronco
-            else if (tipo === "stone" || tipo === "gold") raio = (res.r || 25) * 0.9;
+            else if (tipo === "stone" || tipo === "gold" || tipo === "iron") raio = (res.r || 25) * 0.9;
             else if (tipo === "wall_wood" || tipo === "gate_wood") raio = (res.r || 24);
             else continue;
             if (Math.hypot(px - res.x, py - res.y) < raio) {
                 a.active = false;
                 a.x = px; a.y = py;
-                if (tipo === "stone" || tipo === "gold") {
+                if (tipo === "stone" || tipo === "gold" || tipo === "iron") {
                     createParticles(px, py, "#cfd8dc", 6, 1.4);
                     createParticles(px, py, "#ffeb3b", 4, 1.8); // faíscas
                     tocarSom(SONS.ferramenta_fraca);
@@ -260,6 +267,25 @@ export function adicionarAoInventario(itemId, quantidade = 1) {
     }
     return true;
 }
+export function sincronizarRecursosDaMochila() {
+    let wood = 0, stone = 0, iron = 0, gold = 0, sticks = 0, feather = 0;
+    for (let i = 0; i < player.slots.length; i++) {
+        const s = player.slots[i];
+        if (!s) continue;
+        if (s.id === "wood") wood += s.count;
+        else if (s.id === "stone") stone += s.count;
+        else if (s.id === "iron") iron += s.count;
+        else if (s.id === "gold") gold += s.count;
+        else if (s.id === "sticks") sticks += s.count;
+        else if (s.id === "feather") feather += s.count;
+    }
+    player.wood = Math.min(LIMITES.recursos, wood);
+    player.stone = Math.min(LIMITES.recursos, stone);
+    player.iron = Math.min(LIMITES.recursos, iron);
+    player.gold = Math.min(LIMITES.recursos, gold);
+    player.sticks = Math.min(LIMITES.recursos, sticks);
+    player.feather = Math.min(LIMITES.penas, feather);
+}
 // ===================== 🏕️ TRIO DE BASE: LOCALIZADOR + CABANA + CAMA =====================
 export const ESTRUTURAS_BASE = ["base_marker", "cabin", "bed", "chest"];
 export const ESTRUTURAS_ATRAVESSAVEIS = ["base_marker", "cabin", "bed", "loot_bag"]; // o jogador e os bichos passam por cima (entrar na cabana!)
@@ -307,6 +333,7 @@ export function colocarEstruturaBase(tipo, x, y, fromNetwork = false, netObj = n
                 r.alive = false;
                 r.destroyedFx = true;
                 SpatialGrid.removeStatic(r);
+                if (!fromNetwork && r.id !== undefined) enviarEstruturaDestruida(r.id);
                 createParticles(r.x, r.y, "#8d6e63", 8, 1.0);
             }
         });
@@ -349,12 +376,12 @@ export function destruirEstrutura(res, fromNetwork = false) {
     }
   }
 }
-export function feedbackFerramentaFraca(x, y, mensagem) {
+export function feedbackFerramentaFraca(x, y, mensagem, corFaísca = "#cfd8dc") {
   const agoraF = Date.now();
   if (agoraF - state.ultimoFeedbackFraca < 350) return;
   state.ultimoFeedbackFraca = agoraF;
-  createParticles(x, y, "#cfd8dc", 6, 1.4);
-  createParticles(x, y, "#ffeb3b", 4, 1.8);
+  createParticles(x, y, corFaísca, 6, 1.4);
+  createParticles(x, y, "#ffffff", 3, 1.2);
   state.screenShake = Math.max(state.screenShake, 4);
   tocarSom(SONS.ferramenta_fraca);
   hintSystem.show(mensagem, "tip");
@@ -383,7 +410,7 @@ export function shootArrowCharged(charge) {
     });
     gastarDoInventario("arrow", 1); // Gasta a flecha real da mochila!
     contarFlechas();
-    tocarSom(SONS.selecionar); 
+    tocarSom(SONS.arco);
 }
 export function contarFlechas() {
     let total = 0;
@@ -443,6 +470,7 @@ export function tentarComerFruta() {
         player.isLastFruit = (item.count <= 1);
         player.eatAnim = 40;
         usarItem(state.activeSlot);
+        tocarSom(SONS.comer);
     }
 }
 export function gastarDoInventario(itemId, quantidade) {
@@ -470,53 +498,6 @@ export function gastarDoInventario(itemId, quantidade) {
             }
         }
     }
-}
-function equiparItemPorIndice(index) {
-    fecharAtaques();
-
-    // Mapa: posição na grade do inventário -> ID do item
-    const indexToId = {
-        4: "campfire", 5: "spear", 6: "axe_wood", 7: "pickaxe_wood",
-        8: "axe_stone", 9: "pickaxe_stone", 11: "torch", 12: "fishing_rod",
-        15: "bow", 16: "spear_stone", 17: "axe_gold", 18: "pickaxe_gold",
-        19: "spear_gold", 20: "knife_gold"
-    };
-
-    const itemId = indexToId[index];
-    if (!itemId) return;
-
-    // Procura o item primeiro na hotbar (slots 0..6) e depois na mochila, sempre em player.slots
-    let achado = -1;
-    for (let i = 0; i < HOTBAR_SIZE; i++) {
-        if (player.slots[i] && player.slots[i].id === itemId) { achado = i; break; }
-    }
-    if (achado === -1) {
-        for (let i = HOTBAR_SIZE; i < player.slots.length; i++) {
-            if (player.slots[i] && player.slots[i].id === itemId) { achado = i; break; }
-        }
-    }
-
-    if (achado === -1) {
-        tocarSom(SONS.erro); // O jogador realmente não tem o item
-        return;
-    }
-
-    // Se estiver na mochila, traz para a hotbar (slot vazio, ou troca com o slot ativo)
-    if (achado >= HOTBAR_SIZE) {
-        let destino = -1;
-        for (let i = 0; i < HOTBAR_SIZE; i++) {
-            if (!player.slots[i]) { destino = i; break; }
-        }
-        if (destino === -1) destino = state.activeSlot;
-        const temp = player.slots[destino];
-        player.slots[destino] = player.slots[achado];
-        player.slots[achado] = temp;
-        achado = destino;
-    }
-
-    state.activeSlot = achado;
-    player.weapon = getWeaponIndexFromKey(itemId);
-    tocarSom(SONS.selecionar);
 }
 export function cancelarPescaria() {
     pescaGame.ativa = false;
@@ -641,8 +622,9 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
 
   // --- 3. DEFINIÇÃO DE CORES DAS FERRAMENTAS ---
   const isStone = (targetWeapon === 3 || targetWeapon === 4 || targetWeapon === 9);
+  const isIron = (targetWeapon === 15 || targetWeapon === 16 || targetWeapon === 17);
   const isGold = (targetWeapon === 10 || targetWeapon === 11 || targetWeapon === 12 || targetWeapon === 13);
-  const headColor = isGold ? "#f1c40f" : (isStone ? "#7f8c8d" : "#8d6e63"); 
+  const headColor = isGold ? "#f1c40f" : (isIron ? "#cfd8dc" : (isStone ? "#7f8c8d" : "#8d6e63"));
   const woodColor = "#5d4037";
 
   const isTwoHanded = (w.style === "axe" || w.style === "pickaxe");

@@ -1,9 +1,4 @@
 // 🧠 ESTADO COMPARTILHADO DO JOGO
-// Em ES Modules, quem importa uma variável `let` não pode reatribuí-la.
-// Por isso tudo que é reatribuído (dt, isDay, zombies, resources...) vive em `state`:
-//   state.isDay = false;  state.zombies = state.zombies.filter(...)
-// Listas que só sofrem push/splice e elementos do canvas são exportados direto.
-
 import { MAP } from './constants.js';
 
 export const state = {
@@ -23,9 +18,11 @@ export const state = {
   targetCamX: Math.random() * (MAP - 1280),
   targetCamY: Math.random() * (MAP - 720),
   lastCamChange: 0,
-  // (Sistema antigo "hotbar"/"player.inventory" removido: tudo vive em player.slots)
   activeSlot: 0,
   musicEnabled: localStorage.getItem("zumi_music_enabled") !== "false",
+  musicVolume: Number(localStorage.getItem("zumi_music_volume") ?? 0.8),
+  sfxEnabled: localStorage.getItem("zumi_sfx_enabled") !== "false",
+  sfxVolume: Number(localStorage.getItem("zumi_sfx_volume") ?? 0.85),
   isRaining: false,
   currentWeather: "clear",
   avisouAnoitecer: false,
@@ -39,7 +36,6 @@ export const state = {
   placingStructure: null,
   currentStructureAngle: 0,
   inventoryOpen: false,
-  // 🔥 Novas variáveis para evitar spam de abrir/fechar e exploits de soco rápido
   lastMenuToggleTime: 0,
   ultimoTickGlobal: Date.now(),
   ultimoBatimento: 0,
@@ -54,17 +50,14 @@ export const state = {
   passaroSoundTimer: 0,
   musicaAtiva: "none",
   transicionandoMusica: false,
-  // ===================== 🌙 FASES DA LUA + NOVOS ZUMBIS =====================
   explosions: [],
+  toxicClouds: [],
   currentMoon: null,
   moonBannerTimer: 0,
   avisouBomber: false,
   avisouBrute: false,
   bedRespawnDisponivel: false,
-  // ===========================================================================
-  // ===================== 📦 BAÚ DE ARMAZENAMENTO (CHEST) =====================
   activeChest: null,
-  // 🔨 Feedback quando a ferramenta é fraca demais para o alvo (com pequeno cooldown contra spam)
   ultimoFeedbackFraca: 0,
   melodiaInterval: null,
   estadoPerseguicao: "normal",
@@ -72,15 +65,10 @@ export const state = {
   passoPerseguicao: 0,
   fadeAcalmandoPasso: 0,
   tocandoEsperanca: false,
-  // === VARIÁVEIS DA CÂMERA DO MENU Mope.io ===
   isGameStarted: false,
   menuCamX: 10000,
   menuCamY: 10000,
-  // ==================================================================
-  // 🎮 SUPORTE A CONTROLE (PC e PS4/PS5 via Gamepad API do navegador) - NOVO
-  // ==================================================================
   gpState: null,
-  // --- VARIÁVEL GLOBAL DE TREMOR (Coloque junto com as outras variáveis de controle no início) ---
   screenShake: 0,
   lastFishRespawn: Date.now(),
   jaTestouSorteNoPeriodo: false,
@@ -93,16 +81,18 @@ export const state = {
   chatOpen: false,
   clans: [],
   roomCode: null,
+  decorGrid: new Map(),
 };
 
 export const canvas = document.getElementById("game");
-// Buffers de luz persistentes (não alocam memória a cada frame):
 export const lightCanvas = document.createElement('canvas');
 export const lCtx = lightCanvas.getContext('2d');
 export const breuCanvas = document.createElement('canvas');
 export const bCtx = breuCanvas.getContext('2d');
 export const ctx = canvas.getContext("2d");
 export const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+export const isTV = /SmartTV|SMART-TV|Tizen|Web0S|WebOS|BRAVIA|Android TV|GoogleTV|AFT|CrKey|Xbox|PlayStation|Nintendo/i.test(navigator.userAgent);
+export const isLowPerf = isMobile || isTV;
 export const inventorySlots = [];
 export const bushes = [];
 export const rocks = [];

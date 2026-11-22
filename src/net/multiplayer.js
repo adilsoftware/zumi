@@ -4,11 +4,11 @@ import { LIMITES } from '../data/recipes.js';
 import { LUAS } from '../data/moons.js';
 import { arrows, canvas, isMobile, jaguars, state, zombieSpits } from '../core/state.js';
 import { createParticles } from '../entities/particles.js';
-import { SONS, tocarSom, tocarSomTrovao } from '../audio/sounds.js';
+import { SONS, tocarSom, tocarSomExplosao, tocarSomLua, tocarSomTrovao } from '../audio/sounds.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
-import { weatherState } from '../world/weather.js';
 import { hintSystem } from '../ui/hud.js';
 import { limparTextoChat } from './nameFilter.js';
+import { criarZonaFogoRaio, weatherState } from '../world/weather.js';
 
 export const SERVERS = {
     brasil:    { name: "🇧🇷 Brasil", room: "brasil", url: null },
@@ -59,6 +59,7 @@ export function gerarIdEstrutura() {
 function getServerUrl(serverId = "brasil") {
     const srv = SERVERS[serverId];
     if (srv && srv.url) return srv.url;
+    if (window.location.protocol === "https:") return window.location.origin;
     const host = window.location.hostname || "localhost";
     return `http://${host}:3001`;
 }
@@ -218,10 +219,15 @@ export function aplicarEstadoMundo(data) {
     }
 
     if (eraDia && !state.isDay) {
-        state.avisouAnoitecer = false;
-        if (state.isBloodMoon) state.showBloodMoonText = 180;
-        else if (state.currentMoon) state.moonBannerTimer = 300;
+    state.avisouAnoitecer = false;
+    if (state.isBloodMoon) {
+        state.showBloodMoonText = 180;
+        tocarSomLua(null, true);
+    } else if (state.currentMoon) {
+        state.moonBannerTimer = 300;
+        tocarSomLua(state.currentMoon.id, false);
     }
+}
     if (!eraDia && state.isDay) {
         state.avisouAmanhecer = false;
         if (!player.dead) player.daysSurvived = (player.daysSurvived || 1) + 1;
@@ -265,7 +271,9 @@ export function sincronizarEntidadesRede(ent) {
                     fuse: s.fuse ?? item.fuse,
                     estado: s.estado ?? item.estado,
                     isDashing: s.isDashing ?? item.isDashing,
-                    burning: Boolean(s.burning)
+                    burning: Boolean(s.burning),
+                    mutation: s.mutation ?? item.mutation ?? null,
+                    dashState: s.dashState ?? item.dashState ?? "idle"
                 });
             }
             novaLista.push(item);
@@ -274,14 +282,24 @@ export function sincronizarEntidadesRede(ent) {
         novaLista.forEach(n => listaLocal.push(n));
     };
 
-    if (Array.isArray(ent.zombies)) atualizarLista(state.zombies, ent.zombies, (s) => ({ ...s, active: true, atkCooldown: 0 }));
+    if (Array.isArray(ent.zombies)) atualizarLista(state.zombies, ent.zombies, (s) => {
+        if (s.type === "bomber" && !state.avisouBomber) {
+            state.avisouBomber = true;
+            hintSystem.show("AVISO: Zumbi Explosivo! Mate-o de longe ou fuja antes que ele exploda.", "alert");
+        }
+        if (s.type === "brute" && !state.avisouBrute) {
+            state.avisouBrute = true;
+            hintSystem.show("AVISO: Brutamontes! Lento, mas aguenta muito dano e bate forte.", "alert");
+        }
+        return { ...s, active: true, atkCooldown: 0 };
+    });
     if (Array.isArray(ent.jaguars)) atualizarLista(jaguars, ent.jaguars, (s) => ({ ...s, alive: true }));
     if (Array.isArray(ent.animals)) atualizarLista(state.animals, ent.animals, (s) => ({ ...s, alive: true, color: "#8d6e63" }));
 }
 
 export function interpolarEntidadesRede(dt) {
     if (!state.isMultiplayer) return;
-    const f = Math.min(1, 0.35 * dt);
+    const f = Math.min(0.85, 0.22 * dt);
     const lerpLista = (lista) => {
         for (let i = 0; i < lista.length; i++) {
             const e = lista[i];
@@ -362,12 +380,14 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         if (!clanToastQueue.some(q => q.clanId === req.clanId && q.requesterId === req.requesterId)) {
             clanToastQueue.push(req);
             renderizarToastCla();
+            tocarSom(SONS.cla_pedido);
         }
     });
 
     socket.on("clan-request-result", ({ clanId, accepted, clanName }) => {
         if (clanId) pendingClanRequests.delete(clanId);
         atualizarUICla();
+        tocarSom(accepted ? SONS.cla_aceito : SONS.erro);
         hintSystem.show(
             accepted ? `Você foi aceito no clã ${clanName}!` : `Seu pedido para ${clanName} foi recusado.`,
             accepted ? "tip" : "alert"
@@ -404,6 +424,7 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
             state.screenShake = Math.max(state.screenShake, 24);
             hintSystem.show("VOCÊ FOI ATINGIDO POR UM RAIO! ENTRE NA ÁGUA!", "alert");
         }
+        criarZonaFogoRaio(x, y);
     });
 
     socket.on("entities-update", (ent) => {
@@ -431,14 +452,20 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         }
     });
 
-    socket.on("zombie-spit", (spit) => {
+        socket.on("zombie-spit", (spit) => {
+        if (Math.hypot(spit.x - player.x, spit.y - player.y) < 900) {
+            tocarSom(SONS.cuspe_disparo);
+        }
         zombieSpits.push({
             x: spit.x, y: spit.y, vx: spit.vx, vy: spit.vy,
-            dist: 0, maxDist: 450, active: true, damage: spit.damage || 12
+            dist: 0, maxDist: 450, active: true,
+            damage: spit.damage || 12,
+            isFire: Boolean(spit.isFire),
+            isRadioactive: Boolean(spit.isRadioactive)
         });
     });
 
-    socket.on("zombie-exploded", ({ id, x, y, r }) => {
+        socket.on("zombie-exploded", ({ id, x, y, r, toxic }) => {
         const idx = state.zombies.findIndex(z => z.id === id);
         if (idx !== -1) state.zombies.splice(idx, 1);
         state.explosions.push({ x, y, life: 26, max: 26, r: r || 140 });
@@ -446,7 +473,11 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         createParticles(x, y, "#ffeb3b", 12, 1.8);
         createParticles(x, y, "#424242", 10, 1.4);
         state.screenShake = Math.max(state.screenShake, 18);
-        try { tocarSomTrovao(state.musicEnabled); } catch (e) {}
+        try { tocarSomExplosao(Boolean(toxic)); } catch (e) {}
+        if (toxic) {
+            state.toxicClouds.push({ x, y, r: r || 140, life: 300, max: 300 });
+            createParticles(x, y, "#76ff03", 18, 2.0);
+        }
     });
 
     socket.on("arrow-shot", (a) => {
@@ -508,7 +539,8 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
             state.screenShake = Math.max(state.screenShake, 5);
         }
         createParticles(player.x, player.y, "#ff4d4d", 8, 1.2, null, true);
-        if (!data.fromZombie) tocarSom(SONS.erro);
+        tocarSom(SONS.dano_jogador);
+        state._playedHitSfxThisFrame = true;
         enviarPosicao();
     });
 
@@ -526,6 +558,7 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
     socket.on("chat-message", ({ id, name, text }) => {
         const msg = limparTextoChat(text);
         if (!msg) return;
+        if (id !== socket.id) tocarSom(SONS.chat_msg);
 
         if (id === socket.id) {
             player.chatText = msg;
@@ -716,7 +749,15 @@ export function avisarMorteServidor() {
     if (!socket || !socket.connected) return;
     socket.emit("player-died");
 }
-
+export function desconectarMultiplayer() {
+    if (socket) {
+        socket.disconnect();
+        socket = null;
+    }
+    onWorldInitCallback = null;
+    onServerFullCallback = null;
+    pendingJoin = null;
+}
 export function causarDanoPvP(targetId, damage) {
     if (!socket || !socket.connected) return;
     const op = otherPlayers[targetId];
@@ -765,50 +806,46 @@ export function desenharBalaoFala(ctxRef, x, y, texto) {
     ctxRef.fillText(texto, x, y - h / 2 + 1, 184);
     ctxRef.restore();
 }
+export function desenharOutroJogador(ctx, camX, camY, p) {
+    if (!p || p.dead || p.hidden) return;
 
+    const screenX = p.x - camX;
+    const screenY = p.y - camY;
+
+    drawPlayer(ctx, screenX, screenY, p.angle, false, p);
+
+    if (p.chatTimer > 0) p.chatTimer -= state.dt;
+
+    const barW = 38;
+    const barH = 5;
+    const hpPct = Math.max(0, Math.min(1, (p.hp !== undefined ? p.hp : 100) / (p.maxHp || 100)));
+    const mesmoCla = !!(p.clanId && player.clanId && p.clanId === player.clanId);
+
+    ctx.save();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+    ctx.fillRect(screenX - barW / 2, screenY - 32, barW, barH);
+    ctx.fillStyle = hpPct > 0.3 ? "#2ecc71" : "#e74c3c";
+    ctx.fillRect(screenX - barW / 2, screenY - 32, barW * hpPct, barH);
+    ctx.strokeStyle = "#202020";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(screenX - barW / 2, screenY - 32, barW, barH);
+
+    ctx.fillStyle = mesmoCla ? "#00e5ff" : "#ffffff";
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.75)";
+    ctx.lineWidth = 3;
+    ctx.font = "bold 12px Arial";
+    ctx.textAlign = "center";
+    const nome = nomeComTag(p.name, p.clanTag);
+    ctx.strokeText(nome, screenX, screenY - 39);
+    ctx.fillText(nome, screenX, screenY - 39);
+    ctx.restore();
+
+    if (p.chatText && p.chatTimer > 0) {
+        desenharBalaoFala(ctx, screenX, screenY - 54, p.chatText);
+    }
+}
 export function desenharOutrosJogadores(ctx, camX, camY) {
     const ids = Object.keys(otherPlayers);
-
-    ids.forEach(id => {
-        const p = otherPlayers[id];
-        if (p.dead) return;
-
-        const screenX = p.x - camX;
-        const screenY = p.y - camY;
-
-        drawPlayer(ctx, screenX, screenY, p.angle, p.hidden, p);
-
-        if (p.chatTimer > 0) p.chatTimer -= state.dt;
-        if (p.hidden) return;
-
-        const barW = 38;
-        const barH = 5;
-        const hpPct = Math.max(0, Math.min(1, (p.hp !== undefined ? p.hp : 100) / (p.maxHp || 100)));
-        const mesmoCla = !!(p.clanId && player.clanId && p.clanId === player.clanId);
-
-        ctx.save();
-        ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
-        ctx.fillRect(screenX - barW / 2, screenY - 32, barW, barH);
-        ctx.fillStyle = hpPct > 0.3 ? "#2ecc71" : "#e74c3c";
-        ctx.fillRect(screenX - barW / 2, screenY - 32, barW * hpPct, barH);
-        ctx.strokeStyle = "#202020";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(screenX - barW / 2, screenY - 32, barW, barH);
-
-        ctx.fillStyle = mesmoCla ? "#00e5ff" : "#ffffff";
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.75)";
-        ctx.lineWidth = 3;
-        ctx.font = "bold 12px Arial";
-        ctx.textAlign = "center";
-        const nome = nomeComTag(p.name, p.clanTag);
-        ctx.strokeText(nome, screenX, screenY - 39);
-        ctx.fillText(nome, screenX, screenY - 39);
-        ctx.restore();
-
-        if (p.chatText && p.chatTimer > 0) {
-            desenharBalaoFala(ctx, screenX, screenY - 54, p.chatText);
-        }
-    });
 
     if (!canvas || !state.isGameStarted || player.dead) return;
 

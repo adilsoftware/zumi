@@ -2,7 +2,7 @@
 
 import { MAP } from '../core/constants.js';
 import { algae, findSafeSpawn, isInRiver, isInSand, mountains, rivers } from '../world/map.js';
-import { birds, ctx, fireflies, fishes, flowers, jaguars, state } from '../core/state.js';
+import { birds, canvas, ctx, fireflies, fishes, flowers, isLowPerf, jaguars, state } from '../core/state.js';
 import { player } from './player.js';
 
 // 🔧 MODELO PADRÃO DE RECURSO (UNIFICAÇÃO BASE)
@@ -116,18 +116,28 @@ export function spawnJaguar() {
         estado: "vadiando",
         timer: 3 + Math.random() * 5,
         lastDash: Date.now(),
-        isDashing: false
+        isDashing: false,
+        fleeing: false,
+        panicChecked: false,
+        zBiteCooldown: 0
     });
+}
+export function verificarPanicoOnca(j) {
+    if (j.panicChecked || !j.alive || j.hp <= 0) return;
+    if (j.hp < j.maxHp * 0.10) {
+        j.panicChecked = true;
+        j.fleeing = Math.random() < 0.55;
+    }
 }
 export function drawRock(rock, offsetX=0, offsetY=0, scale=1){
   if(!rock.active) return;
   ctx.save();
-  if(rock.type === "gold") {
+  if(rock.type === "gold" && !isLowPerf) {
     let glow = Math.sin(Date.now()/300) * 5;
     ctx.shadowBlur = 10 + glow;
     ctx.shadowColor = "#FFD700";
   }
-  ctx.fillStyle = rock.color;
+  ctx.fillStyle = rock.type === "iron" ? "#78909c" : rock.color;
   ctx.beginPath();
   rock.points.forEach((p,i)=>{
     const px = (rock.x + p.x) * scale - offsetX;
@@ -137,6 +147,17 @@ export function drawRock(rock, offsetX=0, offsetY=0, scale=1){
   });
   ctx.closePath();
   ctx.fill();
+
+  if (rock.type === "iron") {
+    ctx.strokeStyle = "#cfd8dc";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  if (rock.type === "gold" && isLowPerf) {
+    ctx.strokeStyle = "#fff59d";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 export function handleFishRespawn() {
@@ -254,6 +275,8 @@ export function semearFlores(rng = Math.random){
 // 🌿 ALGAS AQUÁTICAS LIMPAS E PLANAS (.IO STYLE)
 export function drawAlgae(offsetX, offsetY) {
     algae.forEach(group => {
+        if (group.x < offsetX - 100 || group.x > offsetX + canvas.width + 100 ||
+            group.y < offsetY - 100 || group.y > offsetY + canvas.height + 100) return;
         group.stalks.forEach(s => {
             ctx.save();
             const time = Date.now() * group.speed + s.phase;

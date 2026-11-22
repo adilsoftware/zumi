@@ -14,8 +14,9 @@ import { corPicker, marcadoresBase, player } from './entities/player.js';
 import { semearFlores, spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
 import { entrarFullscreen, hintSystem } from './ui/hud.js';
 import { validarENormalizarNome } from './net/nameFilter.js';
-import { aplicarEstruturaRede, aplicarEstadoMundo, conectarMultiplayer, criarCla, enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla, sincronizarEntidadesRede } from './net/multiplayer.js';
-
+import { aplicarEstruturaRede, aplicarEstadoMundo, avisarMorteServidor, conectarMultiplayer, criarCla,
+enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla,
+sincronizarEntidadesRede, desconectarMultiplayer } from './net/multiplayer.js';
 
 function loop(timestamp) {
   if (!state.running) return;
@@ -45,7 +46,62 @@ function acharSpawnPerto(cx, cy) {
   }
   return findSafeSpawn();
 }
+function acharSpawnAleatorioMapa() {
+  const etapasZombie = [1200, 700, 0];
+  for (const minZ of etapasZombie) {
+    for (let t = 0; t < 80; t++) {
+      const tx = 120 + Math.random() * (MAP - 240);
+      const ty = 120 + Math.random() * (MAP - 240);
+      if (isInRiver(tx, ty)) continue;
+      if (mountains.some(m => Math.hypot(tx - m.x, ty - m.y) < m.r + 60)) continue;
+      const pertoObs = SpatialGrid.getNearby(tx, ty).some(r =>
+        r.alive && r.type !== "stick" && Math.hypot(tx - r.x, ty - r.y) < (r.r || 25) + 35
+      );
+      if (pertoObs) continue;
+      const pertoZumbi = minZ > 0 && state.zombies.some(z => z.active && Math.hypot(tx - z.x, ty - z.y) < minZ);
+      if (pertoZumbi) continue;
+      return { x: tx, y: ty };
+    }
+  }
+  return findSafeSpawn();
+}
 
+setInterval(() => {
+  if (!document.hidden || !state.isGameStarted || player.dead) return;
+  const dtSec = 60; // ~1 segundo (60 frames) em aba minimizada
+
+  if (player.foodCooldown > 0) {
+    player.foodCooldown = Math.max(0, player.foodCooldown - dtSec);
+  } else {
+    player.food = Math.max(0, player.food - 0.009 * dtSec);
+  }
+
+  if (player.food <= 0) {
+    player.hp -= 0.075 * dtSec;
+  } else if (player.food > player.maxFood * 0.75 && player.hp < player.maxHp) {
+    player.hp = Math.min(player.maxHp, player.hp + 0.04 * dtSec);
+  }
+
+  if (player.stamina < player.maxStamina) {
+    player.stamina = Math.min(player.maxStamina, player.stamina + 0.4 * dtSec);
+    if (player.exhausted && player.stamina >= player.maxStamina - 0.1) {
+      player.stamina = player.maxStamina;
+      player.exhausted = false;
+    }
+  }
+
+  if (player.hp <= 0 && !player.dead) {
+    player.hp = 0;
+    player.dead = true;
+    avisarMorteServidor();
+    const deathEl = document.getElementById("deathMsg");
+    if (deathEl) deathEl.innerHTML = `Você sobreviveu por ${state.dayCount} dias!`;
+    const goEl = document.getElementById("gameOver");
+    if (goEl) goEl.style.display = "flex";
+  }
+
+  enviarPosicao();
+}, 1000);
 function iniciarPartida(worldData = null) {
   state.isMultiplayer = Boolean(worldData);
 
@@ -55,7 +111,7 @@ function iniciarPartida(worldData = null) {
 
   player.slots = new Array(27).fill(null);
   player.weapon = 0;
-  player.wood = 0; player.stone = 0; player.gold = 0; player.sticks = 0; player.feather = 0;
+  player.wood = 0; player.stone = 0; player.iron = 0; player.gold = 0; player.sticks = 0; player.feather = 0;
   player.daysSurvived = 1;
   player.kills = 0;
   player.chatText = "";
@@ -75,6 +131,9 @@ function iniciarPartida(worldData = null) {
   state.currentMoon = null;
   state.moonBannerTimer = 0;
   state.explosions = [];
+  state.toxicClouds = [];
+  player.radTimer = 0;
+  player.radTickTimer = 0;
   state.avisouBomber = false;
   state.avisouBrute = false;
   state.chatMessages = [];
@@ -122,7 +181,7 @@ function iniciarPartida(worldData = null) {
   player.temp = 100;
   player.dead = false;
 
-  const posSegura = acharSpawnPerto(13000 + (Math.random() > 0.5 ? 50 : -50), 10500);
+  const posSegura = acharSpawnAleatorioMapa();
   player.x = posSegura.x;
   player.y = posSegura.y;
 
@@ -271,6 +330,7 @@ function entrarNoJogo(serverId, roomCode = null) {
   const fallbackTimer = setTimeout(() => {
     if (!iniciou) {
       iniciou = true;
+      desconectarMultiplayer();
       if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
       iniciarPartida(null);
     }
@@ -341,6 +401,7 @@ export function inicializarMundo(seed = null) {
   bushes.length = 0;
   groundDetails.length = 0;
   flowers.length = 0;
+  state.decorGrid = new Map();
   birds.length = 0;
   jaguars.length = 0;
   fishes.length = 0;
@@ -370,6 +431,12 @@ export function inicializarMundo(seed = null) {
       state.resources.push({
         type: "stone", x: r.x, y: r.y, r: r.r,
         hp: 100, maxHp: 100, alive: true, ref: r
+      });
+    });
+    m.ironRocks.forEach(r => {
+      state.resources.push({
+        type: "iron", x: r.x, y: r.y, r: r.r,
+        hp: 170, maxHp: 170, alive: true, ref: r
       });
     });
   });
@@ -467,6 +534,16 @@ export function inicializarMundo(seed = null) {
       color: rng() < 0.55 ? "#2d7239" : "#24602f"
     });
   }
+  const addDecorGrid = (item, kind) => {
+    item._dk = kind;
+    const cx = Math.floor(item.x / 500);
+    const cy = Math.floor(item.y / 500);
+    const key = `${cx},${cy}`;
+    if (!state.decorGrid.has(key)) state.decorGrid.set(key, []);
+    state.decorGrid.get(key).push(item);
+  };
+  groundDetails.forEach(g => addDecorGrid(g, "g"));
+  flowers.forEach(f => addDecorGrid(f, "f"));
 }
 
 inicializarMundo(null);

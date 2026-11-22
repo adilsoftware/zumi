@@ -1,6 +1,6 @@
 // 🔄 LÓGICA DO JOGO (um frame)
 
-import { SONS, iniciarSomChuva, pararSomChuva, tocarSom } from '../audio/sounds.js';
+import { SONS, atualizarSomFogueira, atualizarSomPassos, iniciarSomChuva, pararSomChuva, tocarSom, tocarSomLua, tocarSomPavio } from '../audio/sounds.js';
 import { BLOOD_MOON_CHANCE, BLOOD_MOON_DURATION, DAY_DURATION, HOTBAR_SIZE, MAP, NIGHT_DURATION } from './constants.js';
 import { LIMITES, recipes } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
@@ -9,12 +9,12 @@ import { SpatialGrid } from '../world/spatialGrid.js';
 import { updateWeather, weatherState } from '../world/weather.js';
 import { gerenciarSonsDiurnos, gerenciarSonsNoturnos, iniciarDroneDiurno, iniciarDroneNoturno, pararDroneDiurno, pararDroneNoturno, pararMusicaProcedural } from '../audio/music.js';
 import { arrows, birds, bushes, canvas, dayGains, dayOscs, droneGains, droneOscs, fishes, isMobile, jaguars, particles, rabbitHoles, state, zombieSpits } from './state.js';
-import { explodirZumbi, luaMult, sortearLuaDaNoite, spawnZombie } from '../entities/enemies.js';
+import { explodirZumbi, luaMult, sortearLuaDaNoite, spawnZombie, spawnarZumbisEmBandos } from '../entities/enemies.js';
 import { createParticles } from '../entities/particles.js';
 import { ESTRUTURAS_ATRAVESSAVEIS, ESTRUTURAS_BASE, adicionarAoInventario, atualizarMinigamePesca, camX, camY, contarFlechas, destruirEstrutura, feedbackFerramentaFraca, flechaBateuEmObstaculo, iniciarMinigamePesca, pescaGame, player, resetPesca, shootArrowCharged } from '../entities/player.js';
-import { atualizarVagalumes, cleanDeadFishes, handleFishRespawn, spawnAnimal, spawnBird, spawnJaguar } from '../entities/wildlife.js';
+import { atualizarVagalumes, cleanDeadFishes, handleFishRespawn, spawnAnimal, spawnBird, spawnJaguar, verificarPanicoOnca } from '../entities/wildlife.js';
 import { hintSystem } from '../ui/hud.js';
-import { joystick, keys, lerGamepad, mouse, touchAim, touchMove } from '../ui/input.js';
+import { atualizarControleMenusEAcoes, joystick, keys, lerGamepad, mouse, touchAim, touchMove } from '../ui/input.js';
 import { atualizarCursorGamepad, bauMaisProximo, devolverItemArrastado, fecharInventario, prepararTelaDeMorte, removerSacola, renascerNaCama } from '../ui/menus.js';
 import { otherPlayers, causarDanoPvP, avisarMorteServidor, enviarArbustoColhido, enviarDanoEntidade, enviarDanoEstrutura, enviarRecursoDanificado, enviarRecursoDestruido, interpolarEntidadesRede, podeAtravessarPortao } from '../net/multiplayer.js';
 
@@ -43,17 +43,14 @@ export function update(){
             tocarSom(SONS.selecionar);
         }
         if ((state.gpState.proximoSlot || state.gpState.slotAnterior) && !state.craftingOpen && !state.inventoryOpen) {
-            let novo = state.activeSlot;
-            let tentativas = 0;
-            do {
-                novo = state.gpState.proximoSlot ? (novo + 1) % HOTBAR_SIZE : (novo - 1 + HOTBAR_SIZE) % HOTBAR_SIZE;
-                tentativas++;
-            } while (!player.slots[novo] && novo !== state.activeSlot && tentativas < HOTBAR_SIZE);
-            state.activeSlot = novo;
+            state.activeSlot = state.gpState.proximoSlot
+                ? (state.activeSlot + 1) % HOTBAR_SIZE
+                : (state.activeSlot - 1 + HOTBAR_SIZE) % HOTBAR_SIZE;
             const itemNoSlotGP = player.slots[state.activeSlot];
             player.weapon = getWeaponIndexFromKey(itemNoSlotGP ? itemNoSlotGP.id : "hand");
             tocarSom(SONS.selecionar);
         }
+        atualizarControleMenusEAcoes(state.gpState, state.dt);
     }
 
     SpatialGrid.clearDynamic();
@@ -115,6 +112,8 @@ export function update(){
             player.attackProgress = 0;
             pararMusicaProcedural();
             pararSomChuva();
+            atualizarSomFogueira(false, Infinity);
+            atualizarSomPassos(false, false, false, false, 1);
             state.musicaAtiva = "none";
             state.transicionandoMusica = false;
             return;
@@ -122,6 +121,8 @@ export function update(){
     }
 
     if (!state.isGameStarted || player.dead) return;
+    const hpAntesFrame = player.hp;
+    state._playedHitSfxThisFrame = false;
 
     if (state.activeChest) {
         const distBau = Math.hypot(player.x - state.activeChest.x, player.y - state.activeChest.y);
@@ -163,7 +164,11 @@ export function update(){
         }
         if (player.inCabin) player.hidden = true;
     }
-
+    {
+        const noMatoAgora = player.hidden && !player.inCabin;
+        if (noMatoAgora && !state.estavaNoMato) state.bushSession = (state.bushSession || 0) + 1;
+        state.estavaNoMato = noMatoAgora;
+    }
     if (!state.isMultiplayer) {
         if (state.isDay && state.worldTime >= DAY_DURATION) {
             state.isDay = false;
@@ -178,6 +183,7 @@ export function update(){
                 state.bloodMoonTimer = 0;
                 state.showBloodMoonText = 180;
                 for (let i = 0; i < 3; i++) spawnZombie("blood");
+                tocarSomLua(null, true);
             } else {
                 state.isBloodMoon = false;
             }
@@ -186,7 +192,7 @@ export function update(){
 
             let qtdInvasao = state.isBloodMoon ? 12 : 5;
             qtdInvasao = Math.max(1, Math.round(qtdInvasao * luaMult("spawn")));
-            for (let i = 0; i < qtdInvasao; i++) spawnZombie("normal");
+            spawnarZumbisEmBandos(qtdInvasao);
         }
         else if (!state.isDay && state.worldTime >= NIGHT_DURATION) {
             state.isDay = true;
@@ -232,7 +238,7 @@ export function update(){
             let normalCount = (state.dayCount >= 1) ? (state.isBloodMoon ? 12 : 4) : 0;
             let bloodCount = state.isBloodMoon ? 2 : 0;
             normalCount = Math.round(normalCount * luaMult("spawn"));
-            for (let i = 0; i < normalCount; i++) spawnZombie("normal");
+            spawnarZumbisEmBandos(normalCount);
             for (let i = 0; i < bloodCount; i++) spawnZombie("blood");
             state.zombieSpawnTimer = 0;
         }
@@ -256,7 +262,7 @@ export function update(){
             const perto = SpatialGrid.getNearby(px, py);
             for (const r of perto) {
                 if (!r.alive) continue;
-                const ehObstaculo = r.type === "tree" || r.type === "palm" || r.type === "stone" || r.type === "gold" || r.type === "wall_wood" || r.type === "gate_wood" || r.type === "campfire" || r.type === "chest";
+                const ehObstaculo = r.type === "tree" || r.type === "palm" || r.type === "stone" || r.type === "gold" || r.type === "wall_wood" || r.type === "gate_wood" || r.type === "campfire" || r.type === "chest" || r.type === "iron";
                 if (ehObstaculo && Math.hypot(px - r.x, py - r.y) < (r.r || 20)) return false;
             }
         }
@@ -280,7 +286,19 @@ export function update(){
             let alvoX = player.x;
             let alvoY = player.y;
 
-            if (player.inCabin && z.type !== "blood") {
+            let ignoraPeloMato = false;
+            if (player.hidden && !player.inCabin) {
+                if (z.bushSession !== state.bushSession) {
+                    z.bushSession = state.bushSession;
+                    z.bushIgnora = Math.random() < 0.25;
+                }
+                ignoraPeloMato = z.bushIgnora && dist > 60;
+            } else {
+                z.bushSession = null;
+                z.bushIgnora = false;
+            }
+
+            if ((player.inCabin && z.type !== "blood") || ignoraPeloMato) {
                 if (z.wanderTimer === undefined || z.wanderTimer <= 0) {
                     z.wanderAng = Math.random() * Math.PI * 2;
                     z.wanderTimer = 120 + Math.random() * 120;
@@ -295,17 +313,43 @@ export function update(){
                 const alvoEstrutura = estruturasPerto.find(r => r.alive && (r.type === "wall_wood" || r.type === "gate_wood" || r.type === "campfire" || r.type === "cabin" || r.type === "bed" || r.type === "chest"));
                 if (alvoEstrutura) { alvoX = alvoEstrutura.x; alvoY = alvoEstrutura.y; }
             }
+            let presaFera = null, presaKind = null;
+            if (z.alertJaguar) {
+                if (z.alertJaguar.alive && agora < z.alertUntil && Math.hypot(z.alertJaguar.x - z.x, z.alertJaguar.y - z.y) < 1200) {
+                    presaFera = z.alertJaguar; presaKind = "jaguar";
+                } else {
+                    z.alertJaguar = null;
+                }
+            }
+            if (!presaFera && z.isMad) {
+                let melhorD = 600;
+                for (const jg of jaguars) {
+                    if (!jg.alive) continue;
+                    const dj = Math.hypot(jg.x - z.x, jg.y - z.y);
+                    if (dj < melhorD) { melhorD = dj; presaFera = jg; presaKind = "jaguar"; }
+                }
+                for (const ani of state.animals) {
+                    if (!ani.alive || ani.isInHole) continue;
+                    const da = Math.hypot(ani.x - z.x, ani.y - z.y);
+                    if (da < melhorD) { melhorD = da; presaFera = ani; presaKind = "animal"; }
+                }
+                for (const bd of birds) {
+                    if (!bd.active) continue;
+                    const db = Math.hypot(bd.x - z.x, bd.y - z.y);
+                    if (db < melhorD) { melhorD = db; presaFera = bd; presaKind = "bird"; }
+                }
+            }
+            if (presaFera) { alvoX = presaFera.x; alvoY = presaFera.y; }
 
             let inWaterZombie = isInRiver(z.x, z.y);
             let speedZ = z.speed;
             if (inWaterZombie) speedZ /= 2;
 
-            let solBloqueado = (state.currentWeather === "cloudy" || state.isRaining);
-            let isBurning = state.isDay && !inWaterZombie && !solBloqueado;
+            let isBurning = state.isDay && !inWaterZombie;
             let angle;
 
             if (isBurning) {
-                let damageFactor = state.isRaining ? 0.25 : 1.0;
+                let damageFactor = state.isRaining ? 0.25 : (state.currentWeather === "cloudy" ? 0.50 : 1.0);
                 z.hp -= 0.8 * damageFactor * state.dt;
                 if (z.hp <= 0) { z.active = false; z.noExplode = true; }
                 let deveFugir = !state.isRaining || (z.rainBehavior === "flee");
@@ -321,9 +365,36 @@ export function update(){
             if (z.type === "spitter" && distAoAlvo < 420 && !isBurning) {
                 if (cuspidorTemVisaoLivre(z.x, z.y, alvoX, alvoY)) deveAndar = false;
             }
+            let speedMultDash = 1.0;
+            let moveAngle = angle;
+            if (z.type === "runner" && z.mutation === "blue_dash" && !isBurning) {
+                if (z.dashCooldown > 0) z.dashCooldown -= 1 * state.dt;
+                if (z.dashState === "idle" && z.dashCooldown <= 0 && distAoAlvo >= 110 && distAoAlvo <= 280 && !player.inCabin) {
+                    z.dashState = "charging";
+                    z.dashTimer = 30; // para por 0.5 segundo
+                    z.dashAngle = Math.atan2(alvoY - z.y, alvoX - z.x);
+                } else if (z.dashState === "charging") {
+                    deveAndar = false;
+                    z.angle = z.dashAngle;
+                    z.dashTimer -= 1 * state.dt;
+                    if (z.dashTimer <= 0) {
+                        z.dashState = "dashing";
+                        z.dashTimer = 22;
+                    }
+                } else if (z.dashState === "dashing") {
+                    speedMultDash = 2.3;
+                    moveAngle = z.dashAngle;
+                    z.angle = z.dashAngle;
+                    z.dashTimer -= 1 * state.dt;
+                    if (z.dashTimer <= 0) {
+                        z.dashState = "idle";
+                        z.dashCooldown = 180;
+                    }
+                }
+            }
             if (deveAndar) {
-                z.x += Math.cos(angle) * speedZ * state.dt;
-                z.y += Math.sin(angle) * speedZ * state.dt;
+                z.x += Math.cos(moveAngle) * speedZ * speedMultDash * state.dt;
+                z.y += Math.sin(moveAngle) * speedZ * speedMultDash * state.dt;
             }
 
             if (z.attackProgress > 0) {
@@ -335,17 +406,45 @@ export function update(){
                 if (z.spitTimer === undefined) z.spitTimer = 0;
                 if (z.spitTimer > 0) z.spitTimer -= 1 * state.dt;
                 else {
+                    const pertoFogoRaio = weatherState.fireZones.some(fz => Math.hypot(z.x - fz.x, z.y - fz.y) < fz.r + 45);
                     zombieSpits.push({
                         x: z.x, y: z.y,
                         vx: Math.cos(z.angle) * 8.5,
                         vy: Math.sin(z.angle) * 8.5,
-                        dist: 0, maxDist: 450, active: true, damage: 12
+                        dist: 0, maxDist: 450, active: true,
+                        damage: pertoFogoRaio ? 20 : 12,
+                        isFire: pertoFogoRaio,
+                        isRadioactive: z.mutation === "radioactive"
                     });
+                    if (Math.hypot(z.x - player.x, z.y - player.y) < 900) tocarSom(SONS.cuspe_disparo);
                     z.attackProgress = 1.0;
                     z.spitTimer = 110 + Math.random() * 60;
                 }
             }
-
+                        if (presaFera && z.atkCooldown <= 0 && Math.hypot(presaFera.x - z.x, presaFera.y - z.y) < z.r + (presaFera.r || 15) + 6) {
+                z.attackProgress = 1.0;
+                z.atkCooldown = 60;
+                createParticles(presaFera.x, presaFera.y, "#ff4d4d", 4, 1.0, z.angle, true);
+                if (presaKind === "jaguar") {
+                    if (z.isMad) {
+                        state.zombies.forEach(o => {
+                            if (o.active && o.type !== "spitter" && Math.hypot(o.x - z.x, o.y - z.y) <= 400) {
+                                o.alertJaguar = presaFera;
+                                o.alertUntil = agora + 15000;
+                            }
+                        });
+                    }
+                    presaFera.hp -= (z.type === "blood" ? 18 : 10);
+                    verificarPanicoOnca(presaFera);
+                    if (presaFera.hp <= 0) presaFera.alive = false;
+                } else if (presaKind === "animal") {
+                    presaFera.hp -= 25;
+                    if (presaFera.hp <= 0) presaFera.alive = false;
+                } else {
+                    presaFera.hp -= 25;
+                    if (presaFera.hp <= 0) presaFera.active = false;
+                }
+            }
             const obstaculosPerto = SpatialGrid.getNearby(z.x, z.y);
             obstaculosPerto.forEach(res => {
                 if (!res.alive || res.type === "stick" || res.type === "feather") return;
@@ -406,9 +505,16 @@ export function update(){
             if (z.type !== "bomber" && !(player.inCabin && z.type !== "blood") && dist < player.r + z.r) {
                 if (z.atkCooldown <= 0) {
                     z.attackProgress = 1.0;
-                    player.hp -= (z.type === "blood") ? 12.0 : (z.type === "brute") ? 16.0 : (z.type === "runner") ? 3.5 : 5.0;
+                    let baseDmg = (z.type === "blood") ? 12.0 : (z.type === "brute") ? 16.0 : (z.type === "runner") ? 3.5 : 5.0;
+                    if (z.mutation === "red_eyes") baseDmg *= 1.10;
+                    player.hp -= baseDmg;
                     createParticles(player.x, player.y, "#ff4d4d", 5, 1.2, z.angle, true);
                     z.atkCooldown = (z.type === "brute") ? 80 : 60;
+                    if (player.hidden && !player.inCabin) {
+                        state.zombies.forEach(o => {
+                            if (o.active && Math.hypot(o.x - z.x, o.y - z.y) <= 450) o.bushIgnora = false;
+                        });
+                    }
                 }
             }
 
@@ -447,6 +553,45 @@ export function update(){
             }
         });
     }
+    state.zombies.forEach(z => {
+        if (!z.active || z.type !== "bomber" || z.fuse === undefined || z.fuse < 0) return;
+        const distSom = Math.hypot(player.x - z.x, player.y - z.y);
+        if (distSom > 900) return;
+        if (!z._nextFuseTick || agora >= z._nextFuseTick) {
+            const prog = Math.max(0, Math.min(1, 1 - z.fuse / 55));
+            tocarSomPavio(prog, Math.max(0.15, 1 - distSom / 900));
+            z._nextFuseTick = agora + Math.round(340 - prog * 245);
+        }
+    });
+    if (passouUmSegundo) {
+        state.zombies.forEach(z => {
+            if (z.active && z.mutation === "radioactive") {
+                createParticles(z.x, z.y, "#76ff03", 4, 0.65);
+            }
+        });
+    }
+
+    for (let ti = state.toxicClouds.length - 1; ti >= 0; ti--) {
+        const tc = state.toxicClouds[ti];
+        tc.life -= 1 * state.dt;
+        if (Math.random() < 0.25) {
+            createParticles(
+                tc.x + (Math.random() - 0.5) * tc.r * 1.4,
+                tc.y + (Math.random() - 0.5) * tc.r * 1.4,
+                "#76ff03", 1, 0.45
+            );
+        }
+        if (!state.isMultiplayer && !player.dead && Math.hypot(player.x - tc.x, player.y - tc.y) < tc.r + player.r) {
+            tc.tickTimer -= 1 * state.dt;
+            if (tc.tickTimer <= 0) {
+                player.hp -= 3.5; // entre 3 e 4 HP por segundo
+                tc.tickTimer = 60;
+                createParticles(player.x, player.y, "#76ff03", 4, 0.7);
+            }
+        }
+        if (tc.life <= 0) state.toxicClouds.splice(ti, 1);
+    }
+
     for (let ei = state.explosions.length - 1; ei >= 0; ei--) {
         state.explosions[ei].life -= 1 * state.dt;
         if (state.explosions[ei].life <= 0) state.explosions.splice(ei, 1);
@@ -463,7 +608,7 @@ export function update(){
         state.resources.forEach(res => {
             if (!res.alive) {
                 if (passouUmSegundo) res.respawnTimer++;
-                let tempoNecessario = (res.type === "gold") ? 180 : 120;
+                let tempoNecessario = (res.type === "gold") ? 180 : (res.type === "iron" ? 150 : 120);
                 if (res.respawnTimer >= tempoNecessario) {
                     res.alive = true;
                     res.respawnTimer = 0;
@@ -564,7 +709,20 @@ export function update(){
                 else if (Math.random() < 0.3) createParticles(player.x, player.y, "#ff5722", 2, 0.5);
             }
         }
-
+        if (player.radTimer > 0) {
+            player.radTimer -= 1 * state.dt;
+            player.radTickTimer -= 1 * state.dt;
+            if (Math.random() < 0.25) {
+                createParticles(player.x, player.y, "#76ff03", 1, 0.55);
+            }
+            if (player.radTickTimer <= 0) {
+                player.hp -= 2.5;
+                player.radTickTimer = 90;
+                createParticles(player.x, player.y, "#76ff03", 6, 0.85);
+                tocarSom(SONS.radiacao_tick);
+                state._playedHitSfxThisFrame = true;
+            }
+        }
         if (player.temp <= 0) {
             player.temp = 0;
             player.hp -= 0.025 * state.dt;
@@ -613,11 +771,19 @@ export function update(){
             avisarMorteServidor();
         }
 
+        const estavaExausto = player.exhausted;
         if (player.stamina <= 0) { player.stamina = 0; player.exhausted = true; }
         if (player.exhausted && player.stamina >= player.maxStamina - 0.1) { player.stamina = player.maxStamina; player.exhausted = false; }
-        if (isSprinting) player.stamina -= 0.8;
+        if (isSprinting) player.stamina -= 0.8 * state.dt;
         else if (player.stamina < player.maxStamina) player.stamina = Math.min(player.stamina + 0.4 * state.dt, player.maxStamina);
 
+        if (!estavaExausto && player.exhausted) {
+            tocarSom(SONS.ofegante);
+            player._nextPantAt = agora + 2200;
+        } else if (player.exhausted && isMoving && agora >= (player._nextPantAt || 0)) {
+            tocarSom(SONS.ofegante);
+            player._nextPantAt = agora + 2400;
+        }
         let moveSpeed = (isSprinting && !player.exhausted && isMoving) ? player.speed * 1.8 : player.speed;
         moveSpeed *= player.speedMultiplier;
         moveSpeed *= (player.coldSlow || 1.0);
@@ -676,15 +842,38 @@ export function update(){
 
         player.x = Math.max(player.r, Math.min(MAP - player.r, player.x));
         player.y = Math.max(player.r, Math.min(MAP - player.r, player.y));
-    }
+        
+        atualizarSomPassos(
+            isMoving && !state.inventoryOpen && !state.craftingOpen,
+            inWater,
+            isSprinting,
+            isInSand(player.x, player.y),
+            state.dt
+        );
 
+        let distFogueiraPerto = Infinity;
+        for (let fi = 0; fi < state.resources.length; fi++) {
+            const rf = state.resources[fi];
+            if (rf.alive && rf.type === "campfire") {
+                const df = Math.hypot(player.x - rf.x, player.y - rf.y);
+                if (df < distFogueiraPerto) distFogueiraPerto = df;
+            }
+        }
+        atualizarSomFogueira(true, distFogueiraPerto);
+    }
     const nearbyStuff = SpatialGrid.getNearby(player.x, player.y);
     nearbyStuff.forEach(res => {
         if (!res.alive) return;
         if (res.type === "stick" || res.type === "feather") return;
         if (ESTRUTURAS_ATRAVESSAVEIS.includes(res.type)) return;
-        if (res.type === "gate_wood" && podeAtravessarPortao(res)) return;
-
+        if (res.type === "gate_wood" && podeAtravessarPortao(res)) {
+            const aberto = Math.hypot(player.x - res.x, player.y - res.y) < 80;
+            if (res._wasOpen !== undefined && res._wasOpen !== aberto) {
+                tocarSom(SONS.portao);
+            }
+            res._wasOpen = aberto;
+            return;
+        }
         const dx = player.x - res.x;
         const dy = player.y - (res.type === "palm" ? res.y + 10 : res.y);
         const dist = Math.hypot(dx, dy);
@@ -712,20 +901,24 @@ export function update(){
         }
     });
 
-    state.resources.filter(r => r.type === "campfire" && r.alive).forEach(fog => {
-        state.resources.forEach(obj => {
-            if (fog === obj || !obj.alive || obj.type === "stick" || ESTRUTURAS_ATRAVESSAVEIS.includes(obj.type)) return;
+    for (let fi = 0; fi < state.resources.length; fi++) {
+        const fog = state.resources[fi];
+        if (!fog.alive || fog.type !== "campfire") continue;
+        const pertoFog = SpatialGrid.getNearby(fog.x, fog.y);
+        for (let oi = 0; oi < pertoFog.length; oi++) {
+            const obj = pertoFog[oi];
+            if (fog === obj || !obj.alive || obj.type === "stick" || obj.type === "feather" || ESTRUTURAS_ATRAVESSAVEIS.includes(obj.type)) continue;
             const dx = fog.x - obj.x, dy = fog.y - obj.y;
             const dist = Math.hypot(dx, dy);
             const minDist = fog.r + (obj.r || 20);
-            if (dist < minDist) {
+            if (dist < minDist && dist > 0) {
                 const angle = Math.atan2(dy, dx);
                 const overlap = minDist - dist;
                 fog.x += Math.cos(angle) * overlap;
                 fog.y += Math.sin(angle) * overlap;
             }
-        });
-    });
+        }
+    }
 
     state.animals.forEach(ani => {
         if (!ani.alive) return;
@@ -864,7 +1057,8 @@ export function update(){
         jaguars.forEach(j => {
             if (!j.alive) return;
             if (j.biteCooldown > 0) j.biteCooldown -= 1 * state.dt;
-
+            if (j.zBiteCooldown > 0) j.zBiteCooldown -= 1 * state.dt;
+            
             const dx = player.x - j.x, dy = player.y - j.y;
             const distToPlayer = Math.hypot(dx, dy);
 
@@ -872,7 +1066,18 @@ export function update(){
                 let podeVerPlayer = player.inCabin ? false : (!player.hidden || distToPlayer < 80);
                 let moveSpeed = 0;
 
-                if (distToPlayer < 500 && podeVerPlayer) {
+                if (j.fleeing) {
+                    j.isDashing = false;
+                    j.estado = "vadiando";
+                    if (distToPlayer < 900) {
+                        j.angle = Math.atan2(-dy, -dx);
+                        moveSpeed = j.speed * 0.8;
+                    } else {
+                        if (passouUmSegundo) j.timer--;
+                        if (!j.timer || j.timer <= 0) { j.angle = Math.random() * Math.PI * 2; j.timer = 3 + Math.random() * 5; }
+                        moveSpeed = 2.5 * 0.8;
+                    }
+                } else if (distToPlayer < 500 && podeVerPlayer) {
                     j.estado = "cacando";
                     j.angle = Math.atan2(dy, dx);
                     if (agora - j.lastDash > 2000 && !j.isDashing) {
@@ -958,7 +1163,24 @@ export function update(){
                         ani.x += Math.cos(angleCol) * overlap * 0.5; ani.y += Math.sin(angleCol) * overlap * 0.5;
                     }
                 });
-
+                state.zombies.forEach(zb => {
+                    if (!zb.active) return;
+                    const zdx = zb.x - j.x, zdy = zb.y - j.y;
+                    const zd = Math.hypot(zdx, zdy);
+                    const minZD = j.r + zb.r;
+                    if (zd < minZD && zd > 0) {
+                        const angZ = Math.atan2(zdy, zdx);
+                        const ovZ = (minZD - zd) * 0.5;
+                        j.x -= Math.cos(angZ) * ovZ; j.y -= Math.sin(angZ) * ovZ;
+                        zb.x += Math.cos(angZ) * ovZ; zb.y += Math.sin(angZ) * ovZ;
+                        if ((j.zBiteCooldown || 0) <= 0) {
+                            j.zBiteCooldown = 45;
+                            zb.hp -= 25;
+                            createParticles(zb.x, zb.y, "#6aff6a", 5, 0.8, angZ, true);
+                            if (zb.hp <= 0) zb.active = false;
+                        }
+                    }
+                });
                 birds.forEach(b => {
                     if (!b.active || !b.resting) return;
                     let d = Math.hypot(b.x - j.x, b.y - j.y);
@@ -1000,6 +1222,26 @@ export function update(){
             }
         });
       }
+      state.zombies.forEach(z => {
+        if (!z.active) return;
+        const dx = player.x - z.x;
+        const dy = player.y - z.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = player.r + (z.r || 22);
+        if (dist < minDist && dist > 0) {
+            const ang = Math.atan2(dy, dx);
+            const overlap = minDist - dist;
+            if (state.isMultiplayer) {
+                player.x += Math.cos(ang) * overlap;
+                player.y += Math.sin(ang) * overlap;
+            } else {
+                player.x += Math.cos(ang) * (overlap * 0.5);
+                player.y += Math.sin(ang) * (overlap * 0.5);
+                z.x -= Math.cos(ang) * (overlap * 0.5);
+                z.y -= Math.sin(ang) * (overlap * 0.5);
+            }
+        }
+    });
     state.resources.forEach(res => {
         if (!res.alive) return;
         if (res.type === "stick") {
@@ -1036,13 +1278,22 @@ export function update(){
     if (player.weapon === 8 && !player.dead) {
         if (tentandoAtacar && totalFlechas > 0 && !player.attacking) {
             player.bowCharge = Math.min(1.0, (player.bowCharge || 0) + 0.03 * state.dt);
+            if (player.bowCharge >= 0.12 && (player._bowStage || 0) < 1) {
+                player._bowStage = 1;
+                tocarSom(SONS.arco_esticar);
+            } else if (player.bowCharge >= 0.55 && player._bowStage < 2) {
+                player._bowStage = 2;
+                tocarSom(SONS.arco_esticar);
+            }
         } else if (!tentandoAtacar && player.bowCharge > 0) {
             shootArrowCharged(player.bowCharge);
             player.attacking = true;
             player.atkTimer = weapons[8].speed;
             player.bowCharge = 0;
+            player._bowStage = 0;
         } else {
             player.bowCharge = 0;
+            player._bowStage = 0;
         }
     }
 
@@ -1053,7 +1304,8 @@ export function update(){
             player.attacking = true;
             player.atkTimer = w.speed;
             player.attackProgress = 1;
-
+            tocarSom(SONS.swing);
+            
             const hx = player.x + Math.cos(player.angle) * w.range;
             const hy = player.y + Math.sin(player.angle) * w.range;
 
@@ -1097,9 +1349,11 @@ export function update(){
                             feedbackFerramentaFraca(hx, hy, "Este machado é muito fraco para esta árvore!");
                         } else {
                             res.hp -= w.damage;
+                            tocarSom(SONS.madeira);
                             createParticles(hx, hy, res.type === "tree" ? "#6d4c41" : "#27ae60", 6, 1.0, player.angle);
 
                             if (res.hp <= 0) {
+                                tocarSom(SONS.arvoreCaiu);
                                 if (res._mapIdx !== undefined) enviarRecursoDestruido(res._mapIdx, res.type);
                                 res.alive = false;
                                 res.respawnTimer = 0;
@@ -1124,15 +1378,21 @@ export function update(){
                             }
                         }
                     }
-                } else if (res.type === "stone" || res.type === "gold") {
+                } else if (res.type === "stone" || res.type === "iron" || res.type === "gold") {
                     if (w.style === "pickaxe") {
-                        if (player.weapon === 2 && res.type === "gold") {
-                            feedbackFerramentaFraca(hx, hy, "Você precisa de uma picareta de pedra para minerar ouro!");
+                        if (player.weapon === 2 && (res.type === "gold" || res.type === "iron")) {
+                            feedbackFerramentaFraca(
+                                hx, hy,
+                                res.type === "gold" ? "Você precisa de uma picareta de pedra para minerar ouro!" : "Você precisa de uma picareta de pedra para minerar ferro!",
+                                res.type === "gold" ? "#FFD700" : "#cfd8dc"
+                            );
                         } else {
                             res.hp -= w.damage;
-                            createParticles(hx, hy, res.type === "gold" ? "#FFD700" : "#7f8c8d", 8, 1.0, player.angle);
+                            tocarSom(SONS.picareta);
+                            createParticles(hx, hy, res.type === "gold" ? "#FFD700" : (res.type === "iron" ? "#cfd8dc" : "#7f8c8d"), 8, 1.0, player.angle);
 
                             if (res.hp <= 0) {
+                                tocarSom(SONS.pedraQuebra);
                                 if (res._mapIdx !== undefined) enviarRecursoDestruido(res._mapIdx, res.type);
                                 res.alive = false;
                                 res.respawnTimer = 0;
@@ -1140,6 +1400,10 @@ export function update(){
                                 if (res.type === "gold") {
                                     player.gold = Math.min(LIMITES.recursos, player.gold + 1);
                                     adicionarAoInventario("gold", 1);
+                                }
+                                if (res.type === "iron") {
+                                    player.iron = Math.min(LIMITES.recursos, player.iron + 1);
+                                    adicionarAoInventario("iron", 1);
                                 }
                                 if (res.type === "stone") {
                                     player.stone = Math.min(LIMITES.recursos, player.stone + 1);
@@ -1151,6 +1415,13 @@ export function update(){
                             }
                         }
                     }
+                    else if (res.type === "iron" || res.type === "gold") {
+                        feedbackFerramentaFraca(
+                            hx, hy,
+                            res.type === "gold" ? "Use uma picareta para minerar ouro!" : "Use uma picareta para minerar ferro!",
+                            res.type === "gold" ? "#FFD700" : "#cfd8dc"
+                        );
+                    }                   
                 } else if (["wall_wood", "gate_wood", "campfire", "chest", "cabin", "bed", "base_marker"].includes(res.type)) {
                     res.hp -= w.damage;
                     createParticles(hx, hy, res.type === "campfire" ? "#e67e22" : "#8d6e63", 5, 1.0, player.angle);
@@ -1163,6 +1434,7 @@ export function update(){
                 if (!z.active) return;
                 if (Math.hypot(hx - z.x, hy - z.y) < z.r + 15) {
                     const dano = w.damage * luaMult("dano");
+                    tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#6aff6a", 6, 1.0, player.angle, true);
                     if (state.isMultiplayer) {
                         enviarDanoEntidade("zombie", z.id, dano);
@@ -1176,11 +1448,13 @@ export function update(){
             jaguars.forEach(j => {
                 if (!j.alive) return;
                 if (Math.hypot(hx - j.x, hy - j.y) < j.r + 15) {
+                    tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#d3a625", 6, 1.0, player.angle, true);
                     if (state.isMultiplayer) {
                         enviarDanoEntidade("jaguar", j.id, w.damage);
                     } else {
                         j.hp -= w.damage;
+                        verificarPanicoOnca(j);
                         if (j.hp <= 0) {
                             j.alive = false;
                             adicionarAoInventario("meat", 2);
@@ -1194,6 +1468,7 @@ export function update(){
                 if (!b.active || !b.resting) return;
                 if (Math.hypot(hx - b.x, hy - b.y) < b.r + 15) {
                     b.hp -= w.damage;
+                    tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#ff0000", 8, 1.0, player.angle, true);
                     if (b.hp <= 0) {
                         b.active = false;
@@ -1213,6 +1488,7 @@ export function update(){
             state.animals.forEach(ani => {
                 if (!ani.alive || ani.isInHole) return;
                 if (Math.hypot(hx - ani.x, hy - ani.y) < ani.r + 15) {
+                    tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#fce4ec", 6, 1.0, player.angle, true);
                     if (state.isMultiplayer) {
                         enviarDanoEntidade("animal", ani.id, w.damage);
@@ -1232,6 +1508,7 @@ export function update(){
                 const distHit = Math.hypot(hx - op.x, hy - op.y);
                 if (distHit < 40) {
                     causarDanoPvP(id, w.damage);
+                    tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#ff4d4d", 6, 1.0, player.angle, true);
                 }
             });
@@ -1266,8 +1543,10 @@ export function update(){
                         createParticles(hx, hy, "#8d6e63", 6, 0.8, player.angle);
                         item.count--;
                         if (item.count <= 0) player.slots[slotSemente] = null;
+                        tocarSom(SONS.plantar);
                     } else if (!temObstaculo && !naAgua && slotSemente === -1) {
                         tocarSom(SONS.erro);
+                        state._playedHitSfxThisFrame = true;
                         hintSystem.show("PRECISA DE UMA FRUTA NA MOCHILA PRA PLANTAR!", "alert");
                     }
                 }
@@ -1333,6 +1612,7 @@ export function update(){
                         enviarDanoEntidade(tipo, obj.id, dano);
                     } else {
                         obj.hp -= dano;
+                        if (tipo === "jaguar") verificarPanicoOnca(obj);
                         if (obj.hp <= 0) {
                             if (ehBichoVivo) obj.alive = false; else obj.active = false;
                             if (tipo === "jaguar") adicionarAoInventario("meat", 2);
@@ -1376,6 +1656,12 @@ export function update(){
         let s = zombieSpits[i];
         s.x += s.vx * state.dt;
         s.y += s.vy * state.dt;
+        if (s.isRadioactive && Math.random() < 0.7) {
+            createParticles(s.x, s.y, "#76ff03", 1, 0.4);
+        }
+        if (s.isFire && Math.random() < 0.6) {
+            createParticles(s.x, s.y, "#ff5722", 1, 0.4);
+        }
         s.dist += Math.hypot(s.vx, s.vy) * state.dt;
         if (s.dist > s.maxDist) s.active = false;
 
@@ -1383,17 +1669,24 @@ export function update(){
         if (d < player.r + 6 && s.active) {
             player.hp -= s.damage;
             s.active = false;
-            createParticles(player.x, player.y, s.isFire ? "#ff5722" : "#2ecc71", 8, 0.9);
-            tocarSom(SONS.erro);
+            createParticles(player.x, player.y, s.isFire ? "#ff5722" : (s.isRadioactive ? "#76ff03" : "#2ecc71"), 8, 0.9);
+            tocarSom(SONS.cuspe_acerto);
+            state._playedHitSfxThisFrame = true;
             if (s.isFire && !isInRiver(player.x, player.y)) {
                 player.burnTimer = 150;
                 hintSystem.show("VOCÊ ESTÁ PEGANDO FOGO! ENTRE NA ÁGUA!", "alert");
+            }
+            if (s.isRadioactive) {
+                player.radTimer = 360;    // 6 segundos
+                player.radTickTimer = 90; // primeiro dano extra após 1.5s
+                createParticles(player.x, player.y, "#76ff03", 8, 0.9);
+                hintSystem.show(s.isFire ? "FOGO RADIOATIVO! ENTRE NA ÁGUA!" : "VOCÊ FOI ENVENENADO POR RADIAÇÃO!", "alert");
             }
         }
 
         state.resources.forEach(res => {
             if (!res.alive || !s.active) return;
-            if (res.type === "tree" || res.type === "palm" || res.type === "stone" || res.type === "gold") {
+                        if (res.type === "tree" || res.type === "palm" || res.type === "stone" || res.type === "gold" || res.type === "iron") {
                 if (Math.hypot(s.x - res.x, s.y - res.y) < (res.r || 20) + 6) {
                     s.active = false;
                     createParticles(s.x, s.y, s.isFire ? "#ff5722" : "#2ecc71", 5, 0.7);
@@ -1406,6 +1699,17 @@ export function update(){
                     createParticles(s.x, s.y, "#ff5722", 8, 1.2);
                 }
             }
+            if (!s.isFire) {
+            for (let fi = 0; fi < weatherState.fireZones.length; fi++) {
+                const fz = weatherState.fireZones[fi];
+                if (Math.hypot(s.x - fz.x, s.y - fz.y) < fz.r + 15) {
+                    s.isFire = true;
+                    s.damage += 8;
+                    createParticles(s.x, s.y, "#ff5722", 8, 1.2);
+                    break;
+                }
+            }
+        }
             if (res.type === "wall_wood" || res.type === "gate_wood") {
                 if (Math.hypot(s.x - res.x, s.y - res.y) < res.r + 6) {
                     if (!state.isMultiplayer) res.hp -= s.damage;
@@ -1479,7 +1783,7 @@ export function update(){
                 for (let cIdx = 0; cIdx < obstaculosCoelho.length; cIdx++) {
                     const res = obstaculosCoelho[cIdx];
                     if (!res.alive || res.type === "stick" || res.type === "feather") continue;
-                    if (res.type === "tree" || res.type === "stone" || res.type === "gold" || res.type === "palm" || res.type === "wall_wood" || res.type === "gate_wood") {
+                    if (res.type === "tree" || res.type === "stone" || res.type === "gold" || res.type === "palm" || res.type === "wall_wood" || res.type === "gate_wood" || res.type === "iron") {
                         const rDx = a.x - res.x, rDy = a.y - res.y;
                         const colRadius = (res.type === "palm") ? 20 : (res.r || 20);
                         const minDist = a.r + colRadius + 2;
@@ -1553,7 +1857,7 @@ export function update(){
         let b = birds[i];
         if (!b.active) continue;
         const distPlayer = Math.hypot(player.x - b.x, player.y - b.y);
-        const dt = 0.016;
+        const dt = 0.016 * state.dt;
 
         if (distPlayer < 1000) {
             if (b.resting) {
@@ -1572,14 +1876,14 @@ export function update(){
                     if (b.timer <= 0) { b.angle = Math.random() * Math.PI * 2; b.timer = 3 + Math.random() * 5; }
                     if (b.stamina < 8) b.stamina += dt * 0.1;
                 }
-                b.x += Math.cos(b.angle) * b.speed;
-                b.y += Math.sin(b.angle) * b.speed;
-                b.stamina -= 0.005;
+                b.x += Math.cos(b.angle) * b.speed * state.dt;
+                b.y += Math.sin(b.angle) * b.speed * state.dt;
+                b.stamina -= 0.005 * state.dt;
                 if (b.stamina <= 0) b.resting = true;
             }
         } else {
-            b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5);
-            b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5);
+            b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5 * state.dt);
+            b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5 * state.dt);
         }
 
         let batendoNaBordaB = false;
@@ -1635,4 +1939,8 @@ export function update(){
     gerenciarSonsNoturnos();
     gerenciarSonsDiurnos(passouUmSegundo);
     atualizarVagalumes();
+    
+    if (!player.dead && (hpAntesFrame - player.hp) >= 2.0 && !state._playedHitSfxThisFrame) {
+        tocarSom(SONS.dano_jogador);
+    }
 }

@@ -96,7 +96,7 @@ export function gerarAmbienteEstatico(rng = Math.random) {
     algae.length = 0;
 
     mPos.forEach(pos => {
-        const m = { x: pos.x, y: pos.y, r: M_RADIUS, color: MOUNTAIN_COLOR, goldRocks: [], stoneRocks: [] };
+        const m = { x: pos.x, y: pos.y, r: M_RADIUS, color: MOUNTAIN_COLOR, goldRocks: [], stoneRocks: [], ironRocks: [] };
         for (let i = 0; i < 25; i++) {
             const a = rng() * Math.PI * 2;
             const d = m.r * (0.4 + rng() * 0.5);
@@ -107,6 +107,14 @@ export function gerarAmbienteEstatico(rng = Math.random) {
             m.stoneRocks.push(makeRock(m.x + Math.cos(a2) * d2, m.y + Math.sin(a2) * d2, 30, "#7f8c8d", "stone", rng));
         }
         mountains.push(m);
+    });
+
+    mountains.forEach(m => {
+        for (let i = 0; i < 18; i++) {
+            const a3 = rng() * Math.PI * 2;
+            const d3 = m.r * (0.4 + rng() * 0.5);
+            m.ironRocks.push(makeRock(m.x + Math.cos(a3) * d3, m.y + Math.sin(a3) * d3, 27, "#90a4ae", "iron", rng));
+        }
     });
 
     spawnAlgae(150, rng);

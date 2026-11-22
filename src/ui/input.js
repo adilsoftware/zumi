@@ -8,7 +8,7 @@ import { SpatialGrid } from '../world/spatialGrid.js';
 import { canvas, gpBotoesAnteriores, isMobile, state } from '../core/state.js';
 import { ESTRUTURAS_ATRAVESSAVEIS, ESTRUTURAS_BASE, camX, camY, cancelarPescaria, colocarEstruturaBase, corPicker, fecharAtaques, gastarDoInventario, pescaGame, pescaPuxar, player, resetPesca, tentarComerFruta } from '../entities/player.js';
 import { hintSystem } from './hud.js';
-import { MENU_TOGGLE_COOLDOWN, checkCraftClick, fecharInventario, getCraftItemPos, getDisplayRecipes, getInvLayout, handleChestSlotClick, handleSlotMovement, renascerNaCama, tentarAbrirBau, tratarCliqueSeletorCor, tryCraft } from './menus.js';
+import { MENU_TOGGLE_COOLDOWN, abrirPainelConfig, checkCraftClick, fecharInventario, getCraftItemPos, getDisplayRecipes, getInvLayout, handleChestSlotClick, handleSlotMovement, renascerNaCama, tentarAbrirBau, getCraftTotalPages, tratarCliqueSeletorCor, tryCraft } from './menus.js';
 import { abrirChat, abrirPainelCla, enviarEstrutura, fecharPainelCla, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
 
 export let touchMove = { active:false, id:null, startX:0, startY:0, dx:0, dy:0 };
@@ -33,14 +33,7 @@ if(isMobile){
 
       const cfgX = canvas.width - 240, cfgY = 15, cfgW = 60, cfgH = 60;
       if (tx >= cfgX && tx <= cfgX + cfgW && ty >= cfgY && ty <= cfgY + cfgH) {
-          state.craftingOpen = false;
-          state.inventoryOpen = false;
-          state.placingCampfire = false;
-          state.layoutSelect.value = state.keyboardLayout;
-          if (document.getElementById("musicToggle")) {
-              document.getElementById("musicToggle").checked = state.musicEnabled;
-          }
-          state.configPanel.style.display = "flex";
+          abrirPainelConfig();
           tocarSom(SONS.selecionar);
           continue;
       }
@@ -121,7 +114,7 @@ if(isMobile){
           }
           const arrowX = canvas.width - 40, arrowY = canvas.height / 2;
           if (Math.hypot(tx - arrowX, ty - arrowY) <= 50) {
-              state.craftPage = (state.craftPage + 1) % 3;
+              state.craftPage = (state.craftPage + 1) % getCraftTotalPages();
               tocarSom(SONS.selecionar);
               continue;
           }
@@ -364,7 +357,7 @@ canvas.addEventListener("touchend", e => {
       state.touchAttack = false;
   });
 }
-
+export const gpCursorPos = { x: 640, y: 360, ativo: false };
 export const keys = {}, mouse = { x: 0, y: 0, down: false };
 export function lerGamepad() {
     if (!navigator.getGamepads) return null;
@@ -384,19 +377,21 @@ export function lerGamepad() {
     const apertouAgora = (i) => botoes[i] && !anteriores[i];
 
     const resultado = {
-        moveX, moveY, aimX, aimY,
-        atacar: botoes[7] || botoes[0],
-        abrirMochila: apertouAgora(3),
-        cima: apertouAgora(12),
-        baixo: apertouAgora(13),
-        esquerda: apertouAgora(14),
-        direita: apertouAgora(15),
-        confirmar: apertouAgora(0),
-        voltar: apertouAgora(1),
-        abrirCrafting: apertouAgora(9),
-        slotAnterior: apertouAgora(4),
-        proximoSlot: apertouAgora(5)
-    };
+moveX, moveY, aimX, aimY,
+atacar: botoes[7] || botoes[0],
+colocarEstrutura: apertouAgora(7) || apertouAgora(0),
+comer: apertouAgora(2) || apertouAgora(6), // Quadrado / X(Xbox) ou L2
+abrirMochila: apertouAgora(3),
+cima: apertouAgora(12),
+baixo: apertouAgora(13),
+esquerda: apertouAgora(14),
+direita: apertouAgora(15),
+confirmar: apertouAgora(0),
+voltar: apertouAgora(1),
+abrirCrafting: apertouAgora(9),
+slotAnterior: apertouAgora(4),
+proximoSlot: apertouAgora(5)
+};
     gpBotoesAnteriores[pad.index] = botoes;
     return resultado;
 }
@@ -442,17 +437,18 @@ onkeydown = e => {
       fecharPainelCla();
   }
 
-  if (k === "f") {
+if (k === "f") {
       const temTocha = player.slots.some(s => s && s.id === "torch");
       if (temTocha) {
           if (player.accessory === "torch") {
               player.accessory = null;
               hintSystem.show("TOCHA DESEQUIPADA DO CORPO", "tip");
+              tocarSom(SONS.selecionar);
           } else {
               player.accessory = "torch";
               hintSystem.show("TOCHA EQUIPADA NO CORPO! (Mão livre)", "tip");
+              tocarSom(SONS.tocha_equipar);
           }
-          tocarSom(SONS.selecionar);
       } else {
           hintSystem.show("VOCÊ NÃO TEM UMA TOCHA NA MOCHILA!", "alert");
       }
@@ -530,7 +526,7 @@ onkeyup = e => {
 };
 
 if(!isMobile){
-  onmousemove = e => { mouse.x = e.clientX; mouse.y = e.clientY; };
+  onmousemove = e => { mouse.x = e.clientX; mouse.y = e.clientY; gpCursorPos.ativo = false; };
   onmouseup = () => { mouse.down = false; };
 }
 
@@ -573,11 +569,7 @@ canvas.addEventListener("mousedown", e => {
         if (mx >= 20 && mx <= 180 && my >= 25 && my <= 65) {
             e.stopPropagation();
             tocarSom(SONS.selecionar);
-            state.craftingOpen = false;
-            state.inventoryOpen = false;
-            state.placingCampfire = false;
-            state.layoutSelect.value = state.keyboardLayout;
-            state.configPanel.style.display = "flex";
+            abrirPainelConfig();
             fecharAtaques();
             return;
         }
@@ -751,3 +743,155 @@ window.addEventListener("keydown", (e) => {
         e.preventDefault();
     }
 });
+export function atualizarControleMenusEAcoes(gp, dt) {
+    if (!gp) { gpCursorPos.ativo = false; return; }
+
+    // 1. Navegação com Analógico Direito (ou D-Pad) dentro de Craft / Mochila / Seletor de Cor
+    if (corPicker.ativo || state.craftingOpen || state.inventoryOpen) {
+        gpCursorPos.ativo = true;
+        if (gpCursorPos.x < 0 || gpCursorPos.x > canvas.width) gpCursorPos.x = canvas.width / 2;
+        if (gpCursorPos.y < 0 || gpCursorPos.y > canvas.height) gpCursorPos.y = canvas.height / 2;
+
+        let dx = Math.abs(gp.aimX) > 0.18 ? gp.aimX : 0;
+        let dy = Math.abs(gp.aimY) > 0.18 ? gp.aimY : 0;
+        if (gp.esquerda) dx = -1;
+        if (gp.direita) dx = 1;
+        if (gp.cima) dy = -1;
+        if (gp.baixo) dy = 1;
+
+        if (dx !== 0 || dy !== 0 || gp.confirmar) {
+            gpCursorPos.ativo = true;
+            if (gpCursorPos.x < 0 || gpCursorPos.x > canvas.width) gpCursorPos.x = canvas.width / 2;
+            if (gpCursorPos.y < 0 || gpCursorPos.y > canvas.height) gpCursorPos.y = canvas.height / 2;
+
+            gpCursorPos.x = Math.max(0, Math.min(canvas.width, gpCursorPos.x + dx * 11 * dt));
+            gpCursorPos.y = Math.max(0, Math.min(canvas.height, gpCursorPos.y + dy * 11 * dt));
+
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = rect.left + (gpCursorPos.x / canvas.width) * rect.width;
+            mouse.y = rect.top + (gpCursorPos.y / canvas.height) * rect.height;
+        }
+        if (state.craftingOpen && (gp.proximoSlot || gp.slotAnterior)) {
+            const totalPages = getCraftTotalPages();
+            state.craftPage = gp.proximoSlot
+                ? (state.craftPage + 1) % totalPages
+                : (state.craftPage - 1 + totalPages) % totalPages;
+            tocarSom(SONS.selecionar);
+        }
+
+        if (gp.confirmar) {
+            const cx = gpCursorPos.x, cy = gpCursorPos.y;
+            if (corPicker.ativo) {
+                tratarCliqueSeletorCor(cx, cy);
+            } else if (state.craftingOpen) {
+                checkCraftClick(cx, cy);
+            } else if (state.inventoryOpen) {
+                const Linv = getInvLayout();
+                const slotSize = Linv.S, gap = Linv.g, centerX = canvas.width / 2, gridStartY = Linv.backY;
+                const startX_M = centerX - (5 * (slotSize + gap)) / 2;
+                let clicou = false;
+                if (Linv.chestOn) {
+                    for (let i = 0; i < 10; i++) {
+                        const sx = startX_M + (i % 5) * (slotSize + gap);
+                        const sy = Linv.chestY + Math.floor(i / 5) * (slotSize + gap);
+                        if (cx >= sx && cx <= sx + slotSize && cy >= sy && cy <= sy + slotSize) {
+                            handleChestSlotClick(i); clicou = true; break;
+                        }
+                    }
+                }
+                for (let i = 0; i < 20 && !clicou; i++) {
+                    const sx = startX_M + (i % 5) * (slotSize + gap);
+                    const sy = gridStartY + Math.floor(i / 5) * (slotSize + gap);
+                    if (cx >= sx && cx <= sx + slotSize && cy >= sy && cy <= sy + slotSize) {
+                        handleSlotMovement(i + 7); clicou = true; break;
+                    }
+                }
+                if (!clicou) {
+                    const hs = 70, hg = 12, tw = (7 * hs) + (6 * hg);
+                    const hx_start = (canvas.width - tw) / 2, hy_start = canvas.height - 95;
+                    for (let i = 0; i < 7; i++) {
+                        const sx = hx_start + i * (hs + hg);
+                        if (cx >= sx && cx <= sx + hs && cy >= hy_start && cy <= hy_start + hs) {
+                            handleSlotMovement(i); break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (gp.voltar) {
+            if (state.craftingOpen) state.craftingOpen = false;
+            else if (state.inventoryOpen) fecharInventario();
+            tocarSom(SONS.selecionar);
+        }
+        return;
+    }
+
+    gpCursorPos.ativo = false;
+
+    // 2. Comer ou Girar Cerca/Portão no jogo (Quadrado / L2)
+    if (gp.comer) {
+        if (state.placingStructure === "wall_wood" || state.placingStructure === "gate_wood") {
+            state.currentStructureAngle = (state.currentStructureAngle === 0) ? Math.PI / 2 : 0;
+            tocarSom(SONS.selecionar);
+        } else {
+            const consumiveis = ["apple", "grape", "pepper", "meat", "fish", "coconut"];
+            const itemAtual = player.slots[state.activeSlot];
+            if (itemAtual && consumiveis.includes(itemAtual.id)) {
+                tentarComerFruta();
+            } else {
+                // Se não estiver segurando comida, come a primeira fruta/carne da hotbar (0..6)
+                for (let i = 0; i < HOTBAR_SIZE; i++) {
+                    if (player.slots[i] && consumiveis.includes(player.slots[i].id)) {
+                        const prev = state.activeSlot;
+                        state.activeSlot = i;
+                        tentarComerFruta();
+                        if (player.slots[prev]) state.activeSlot = prev;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Colocar estrutura na frente do player com R2 ou X
+    if (state.placingStructure && gp.colocarEstrutura) {
+        let posX = player.x + Math.cos(player.angle) * 55;
+        let posY = player.y + Math.sin(player.angle) * 55;
+        if ((state.placingStructure === "campfire" || state.placingStructure === "gate_wood" || ESTRUTURAS_BASE.includes(state.placingStructure)) && isInRiver(posX, posY)) {
+            hintSystem.show("NÃO É POSSÍVEL CONSTRUIR NA ÁGUA!", "alert");
+            tocarSom(SONS.erro);
+            return;
+        }
+        if (state.placingStructure === "campfire") {
+            const fog = { type: "campfire", x: posX, y: posY, r: 30, hp: 180, maxHp: 180, alive: true, fuel: 1000, id: gerarIdEstrutura() };
+            state.resources.push(fog); SpatialGrid.insertStatic(fog); enviarEstrutura(fog);
+        } else if (state.placingStructure === "wall_wood" || state.placingStructure === "gate_wood") {
+            const tipo = state.placingStructure;
+            const est = tipo === "wall_wood"
+                ? { type: "wall_wood", x: posX, y: posY, r: 24, hp: 400, maxHp: 400, alive: true, angle: state.currentStructureAngle, id: gerarIdEstrutura() }
+                : { type: "gate_wood", x: posX, y: posY, r: 24, hp: 450, maxHp: 450, alive: true, angle: state.currentStructureAngle, id: gerarIdEstrutura(), ownerId: getMeuSocketId(), clanId: player.clanId || null };
+            state.resources.push(est); SpatialGrid.insertStatic(est); enviarEstrutura(est);
+        } else if (ESTRUTURAS_BASE.includes(state.placingStructure)) {
+            colocarEstruturaBase(state.placingStructure, posX, posY);
+        }
+        gastarDoInventario(state.placingStructure, 1);
+        tocarSom(SONS.fogueira_colocar);
+    }
+    // 4. Pescar com a Vara no controle (R2 ou X)
+    if (player.weapon === 7 && gp.colocarEstrutura) {
+        if (pescaGame.ativa) {
+            pescaPuxar();
+        } else if (!state.isFishing && !player.attacking) {
+            const fx = player.x + Math.cos(player.angle) * 140;
+            const fy = player.y + Math.sin(player.angle) * 140;
+            if (isInRiver(fx, fy) || isInSand(fx, fy)) {
+                player.anzolDestX = fx;
+                player.anzolDestY = fy;
+                player.attacking = true;
+                player.atkTimer = weapons[7].speed;
+                tocarSom(SONS.agua_anzol);
+            }
+        }
+    }
+}

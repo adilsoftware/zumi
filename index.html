@@ -119,22 +119,39 @@
   <!-- PAINEL DE CONFIGURAÇÕES -->
   <div id="configPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:9999; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center;">
       <h2 style="color:#2ecc71; font-size: 40px; margin-bottom:20px; font-weight: bold; text-shadow: 0 0 15px rgba(46,204,113,0.5);">CONFIGURAÇÃO</h2>
-      <div style="width: 100%; max-width: 450px; text-align: left; background: rgba(255,255,255,0.05); padding: 30px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); display:flex; flex-direction:column; gap:25px;">
+      <div style="width: 100%; max-width: 450px; text-align: left; background: rgba(255,255,255,0.05); padding: 26px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); display:flex; flex-direction:column; gap:18px;">
           <div>
-              <label style="font-size: 18px; font-weight: bold; display: block; margin-bottom: 10px; color: #bdc3c7;">Layout do Teclado:</label>
-              <select id="layoutSelect" style="width: 100%; padding: 14px; font-size: 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: #1c2833; color: white; cursor: pointer; outline: none;">
+              <label style="font-size: 17px; font-weight: bold; display: block; margin-bottom: 8px; color: #bdc3c7;">Layout do Teclado:</label>
+              <select id="layoutSelect" style="width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: #1c2833; color: white; cursor: pointer; outline: none;">
                   <option value="QWERTY">Padrão WASD (QWERTY)</option>
                   <option value="AZERTY">ZQSD (AZERTY - Europeu)</option>
               </select>
           </div>
           
-          <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(0,0,0,0.2); padding: 15px; border-radius: 12px;">
-              <label style="font-size: 18px; font-weight: bold; color: #bdc3c7;">Música de Fundo:</label>
-              <input type="checkbox" id="musicToggle" checked style="width: 28px; height: 28px; cursor: pointer; accent-color: #2ecc71;">
+          <div style="background: rgba(0,0,0,0.22); padding: 14px; border-radius: 12px; display:flex; flex-direction:column; gap:10px;">
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                  <label style="font-size: 17px; font-weight: bold; color: #bdc3c7;">🎵 Música de Fundo:</label>
+                  <input type="checkbox" id="musicToggle" checked style="width: 24px; height: 24px; cursor: pointer; accent-color: #2ecc71;">
+              </div>
+              <div style="display:flex; align-items:center; gap:10px;">
+                  <span style="font-size:13px; color:#95a5a6; min-width:56px;">Volume:</span>
+                  <input type="range" id="musicVolume" min="0" max="100" value="80" style="flex:1; accent-color:#2ecc71; cursor:pointer;">
+              </div>
+          </div>
+
+          <div style="background: rgba(0,0,0,0.22); padding: 14px; border-radius: 12px; display:flex; flex-direction:column; gap:10px;">
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                  <label style="font-size: 17px; font-weight: bold; color: #bdc3c7;">🔊 Efeitos Sonoros (SFX):</label>
+                  <input type="checkbox" id="sfxToggle" checked style="width: 24px; height: 24px; cursor: pointer; accent-color: #2ecc71;">
+              </div>
+              <div style="display:flex; align-items:center; gap:10px;">
+                  <span style="font-size:13px; color:#95a5a6; min-width:56px;">Volume:</span>
+                  <input type="range" id="sfxVolume" min="0" max="100" value="85" style="flex:1; accent-color:#2ecc71; cursor:pointer;">
+              </div>
           </div>
       </div>
       
-      <button id="closeConfigBtn" style="margin-top:40px; background:#2ecc71; padding: 15px 50px; border-radius: 40px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 22px; transition: 0.3s; box-shadow: 0 5px 15px rgba(0,0,0,0.3);">SALVAR E VOLTAR</button>
+      <button id="closeConfigBtn" style="margin-top:32px; background:#2ecc71; padding: 15px 50px; border-radius: 40px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 22px; transition: 0.3s; box-shadow: 0 5px 15px rgba(0,0,0,0.3);">SALVAR E VOLTAR</button>
   </div>
 
   <!-- PAINEL DE CLÃS -->

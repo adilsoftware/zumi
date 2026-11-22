@@ -4,7 +4,7 @@ import { desenharBau, desenharCabana, desenharCama, desenharMarcadorBase, desenh
 import { circularRiver, mountains, rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { drawAtmosphereEffects, drawWeather } from '../world/weather.js';
-import { arrows, bCtx, birds, breuCanvas, bushes, canvas, ctx, fireflies, fishes, flowers, groundDetails, isMobile, jaguars, lCtx, lightCanvas, particles, rabbitHoles, state, zombieSpits } from './state.js';
+import { arrows, bCtx, birds, breuCanvas, bushes, canvas, ctx, fireflies, fishes, flowers, groundDetails, isLowPerf, isMobile, jaguars, lCtx, lightCanvas, particles, rabbitHoles, state, zombieSpits } from './state.js';
 import { luaMult } from '../entities/enemies.js';
 import { drawExplosoes } from '../entities/particles.js';
 import { ESTRUTURAS_BASE, camX, camY, drawPlayer, marcadoresBase, player } from '../entities/player.js';
@@ -12,7 +12,8 @@ import { drawAlgae, drawRock } from '../entities/wildlife.js';
 import { drawAimJoystick, drawBloodMoonText, drawHints, drawHotbar, drawJoystick, drawLuaBanner, drawLuaIndicador, drawMinigamePesca, drawMobileHUD, drawTemperatureUI } from '../ui/hud.js';
 import { mouse } from '../ui/input.js';
 import { drawCraftingMenu, drawFullscreenInventory, drawSeletorCorMarker } from '../ui/menus.js';
-import { desenharBalaoFala, desenharOutrosJogadores, nomeComTag, otherPlayers, podeAtravessarPortao } from '../net/multiplayer.js';
+import { desenharBalaoFala, desenharOutroJogador, desenharOutrosJogadores, 
+nomeComTag, otherPlayers, podeAtravessarPortao } from '../net/multiplayer.js';
 
 const stars = [];
 for(let i=0;i<400;i++){
@@ -32,67 +33,67 @@ export function draw(){
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle="#3f8f4d"; ctx.fillRect(-camX(),-camY(),MAP,MAP);
   
-   groundDetails.forEach(g => {
-      // Culling: só renderiza o que de fato está aparecendo na tela para evitar qualquer lag
-      if (g.x > camX() - 40 && g.x < camX() + canvas.width + 40 &&
-          g.y > camY() - 40 && g.y < camY() + canvas.height + 40) {
-          
-          const rx = g.x - camX();
-          const ry = g.y - camY();
+const cLeft = camX(), cTop = camY();
+const wind = Math.sin(Date.now() * 0.0025) * 0.25;
+const cosW = Math.cos(wind);
+const sinW = Math.sin(wind);
+const renderDecorItem = (item) => {
+if (item.x < cLeft - 50 || item.x > cLeft + canvas.width + 50 ||
+item.y < cTop - 50 || item.y > cTop + canvas.height + 50) return;
+const rx = item.x - cLeft;
+const ry = item.y - cTop;
+if (item._dk === "f" || (!item._dk && item.size !== undefined && item.type === undefined)) {
+const petalaR = item.size * 0.85;
+const distPetala = item.size * 1.05;
+ctx.fillStyle = item.color;
+for (let p = 0; p < 4; p++) {
+const ang = (Math.PI / 2) * p;
+ctx.beginPath();
+ctx.arc(rx + Math.cos(ang) * distPetala, ry + Math.sin(ang) * distPetala, petalaR, 0, Math.PI * 2);
+ctx.fill();
+}
+ctx.fillStyle = "#f1c40f";
+ctx.beginPath();
+ctx.arc(rx, ry, item.size * 0.7, 0, Math.PI * 2);
+ctx.fill();
+} else if (item.type === "pebble") {
+ctx.fillStyle = "#3c3c3c";
+ctx.globalAlpha = 0.22;
+ctx.beginPath();
+ctx.arc(rx, ry, item.size * 0.6, 0, Math.PI * 2);
+ctx.fill();
+ctx.globalAlpha = 1.0;
+} else {
+ctx.strokeStyle = item.color;
+ctx.lineWidth = 1.8;
+ctx.lineCap = "round";
+ctx.beginPath();
+ctx.moveTo(rx, ry);
+ctx.lineTo(rx - sinW * item.size, ry - cosW * item.size);
+ctx.moveTo(rx, ry);
+ctx.lineTo(rx + (-0.55 * cosW + 0.75 * sinW) * item.size, ry + (-0.55 * sinW - 0.75 * cosW) * item.size);
+ctx.moveTo(rx, ry);
+ctx.lineTo(rx + (0.55 * cosW + 0.75 * sinW) * item.size, ry + (0.55 * sinW - 0.75 * cosW) * item.size);
+ctx.stroke();
+}
+};
+if (state.decorGrid && state.decorGrid.size > 0) {
+const cx0 = Math.floor((cLeft - 50) / 500);
+const cx1 = Math.floor((cLeft + canvas.width + 50) / 500);
+const cy0 = Math.floor((cTop - 50) / 500);
+const cy1 = Math.floor((cTop + canvas.height + 50) / 500);
+for (let cx = cx0; cx <= cx1; cx++) {
+for (let cy = cy0; cy <= cy1; cy++) {
+const cell = state.decorGrid.get(cx + "," + cy);
+if (!cell) continue;
+for (let k = 0; k < cell.length; k++) renderDecorItem(cell[k]);
+}
+}
+} else {
+groundDetails.forEach(renderDecorItem);
+flowers.forEach(renderDecorItem);
+}
 
-          if (g.type === "pebble") {
-              ctx.fillStyle = "#3c3c3c";
-              ctx.globalAlpha = 0.22;
-              ctx.beginPath();
-              ctx.arc(rx, ry, g.size * 0.6, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.globalAlpha = 1.0;
-          } else {
-              // Brisa calculada diretamente nas pontas das folhas (Zero overhead de matriz)
-              const wind = Math.sin(Date.now() * 0.0025 + g.x * 0.008) * 0.25;
-              const cosW = Math.cos(wind);
-              const sinW = Math.sin(wind);
-              
-              ctx.strokeStyle = g.color;
-              ctx.lineWidth = 1.8;
-              ctx.lineCap = "round";
-              
-              ctx.beginPath();
-              // Folha central inclinada pelo vento
-              ctx.moveTo(rx, ry);
-              ctx.lineTo(rx - sinW * g.size, ry - cosW * g.size);
-              // Folha esquerda
-              ctx.moveTo(rx, ry);
-              ctx.lineTo(rx + (-0.55 * cosW + 0.75 * sinW) * g.size, ry + (-0.55 * sinW - 0.75 * cosW) * g.size);
-              // Folha direita
-              ctx.moveTo(rx, ry);
-              ctx.lineTo(rx + (0.55 * cosW + 0.75 * sinW) * g.size, ry + (0.55 * sinW - 0.75 * cosW) * g.size);
-              
-              ctx.stroke();
-          }
-      }
-  });
-flowers.forEach(f => {
-    const rx = f.x - camX();
-    const ry = f.y - camY();
-    if (rx > -50 && rx < canvas.width + 50 && ry > -50 && ry < canvas.height + 50) {
-        const petalaR = f.size * 0.85;
-        const distPetala = f.size * 1.05;
-        
-        ctx.fillStyle = f.color;
-        for (let p = 0; p < 4; p++) {
-            const ang = (Math.PI / 2) * p;
-            ctx.beginPath();
-            ctx.arc(rx + Math.cos(ang) * distPetala, ry + Math.sin(ang) * distPetala, petalaR, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        
-        ctx.fillStyle = "#f1c40f";
-        ctx.beginPath();
-        ctx.arc(rx, ry, f.size * 0.7, 0, Math.PI * 2);
-        ctx.fill();
-    }
-});
   ctx.fillStyle = SAND_COLOR; 
   ctx.fillRect(rivers[0].x-camX(), rivers[0].y-SAND_WIDTH-camY(), rivers[0].w, rivers[0].h + (SAND_WIDTH*2));
   ctx.beginPath(); ctx.arc(circularRiver.x-camX(), circularRiver.y-camY(), circularRiver.r + SAND_WIDTH, 0, Math.PI*2); ctx.fill();
@@ -460,11 +461,12 @@ flowers.forEach(f => {
       
       m.goldRocks.forEach(gr => drawRock(gr, camX(), camY()));
       m.stoneRocks.forEach(sr => drawRock(sr, camX(), camY()));
+      m.ironRocks.forEach(ir => drawRock(ir, camX(), camY()));
   });
 // Desenha barra de vida de pedras e ouro que estiverem danificados na tela:
   const visiveisMinerios = SpatialGrid.getNearby(player.x, player.y);
   visiveisMinerios.forEach(res => {
-      if (!res.alive || (res.type !== "stone" && res.type !== "gold")) return;
+      if (!res.alive || (res.type !== "stone" && res.type !== "iron" && res.type !== "gold")) return;
       const hpPct = res.hp / res.maxHp;
       if (hpPct >= 1) return;
 
@@ -476,7 +478,7 @@ flowers.forEach(f => {
       ctx.fillStyle = "rgba(0,0,0,0.6)";
       ctx.fillRect(x, y, barW, barH);
 
-      ctx.fillStyle = res.type === "gold" ? "#FFD700" : "#bdc3c7";
+      ctx.fillStyle = res.type === "gold" ? "#FFD700" : (res.type === "iron" ? "#cfd8dc" : "#bdc3c7");
       ctx.fillRect(x, y, barW * hpPct, barH);
   });
   // 🟢 CAMADA CORRETA DAS FOGUEIRAS DA MONTANHA
@@ -623,7 +625,7 @@ state.zombies.forEach(z => {
           ctx.fillRect(-barW/2, yBarra, barW, barH);
           
           let preenchimento = (z.hp / maxHpVal) * barW;
-          ctx.fillStyle = "#2ecc71"; // Verde vida
+          ctx.fillStyle = "#2ecc71";
           ctx.fillRect(-barW/2, yBarra, preenchimento, barH);
       }
 
@@ -643,11 +645,10 @@ state.zombies.forEach(z => {
           eyeColor = "#ffffff";  
       }
 
-      // Cores dos novos tipos de zumbi
       if (z.type === "bomber") {
           bodyColor = "#c0661a"; armColor = "#e67e22"; handColor = "#8a3b0b"; eyeColor = "#ffeb3b";
           if (z.fuse !== undefined && z.fuse >= 0 && Math.floor(Date.now() / 90) % 2 === 0) {
-              bodyColor = "#ffffff"; armColor = "#ffe0b2"; // pisca quando o pavio está aceso
+              bodyColor = "#ffffff"; armColor = "#ffe0b2";
           }
       } else if (z.type === "brute") {
           bodyColor = "#3f5b4a"; armColor = "#5f7f6b"; handColor = "#2b3f33"; eyeColor = "#ff5252";
@@ -655,24 +656,28 @@ state.zombies.forEach(z => {
           bodyColor = "#8bab3a"; armColor = "#b5d44a"; handColor = "#6b8a24"; eyeColor = "#ffffff";
       }
 
-      // Escolhe a cor da roupa com base na variante sorteada (se houver)
-      // Escolhe a cor da roupa com base na variante sorteada (se houver)
+      if (z.type === "runner" && z.mutation === "blue_dash") {
+          bodyColor = "#3d85a8"; armColor = "#5ca8c9"; handColor = "#265c78"; eyeColor = "#e0f7fa";
+      }
+      if (z.mutation === "red_eyes") {
+          eyeColor = "#ff1744";
+      }
+
       let clothesColor = null;
       if (z.clothesVariant > 0) {
           const coresRoupas = [
               null, 
-              "#4b3b8c", // 1. Roxo clássico (Steve)
-              "#962d2d", // 2. Vermelho sobrevivente
-              "#2d2d2d", // 3. Preto sombrio
-              "#e67e22", // 4. Laranja prisioneiro
-              "#d35400", // 5. Marrom terra / explorador
-              "#1abc9c", // 6. Verde-água / Teal (Novo!)
-              "#eceff1"  // 7. Branco jaleco / cientista (Novo!)
+              "#4b3b8c",
+              "#962d2d",
+              "#2d2d2d",
+              "#e67e22",
+              "#d35400",
+              "#1abc9c",
+              "#eceff1"
           ];
           clothesColor = coresRoupas[z.clothesVariant];
       }
 
-      // Animação fluida de soco
       let swing = (z.attackProgress || 0) * 14; 
 
       // 2. DESENHO DAS MÃOS GIGANTES
@@ -702,15 +707,15 @@ state.zombies.forEach(z => {
       ctx.fill();
       ctx.stroke();
 
-      // --- NOVO: GLÂNDULA ÁCIDA BRILHANTE NO PEITO DO SPITTER ---
+      // GLÂNDULA ÁCIDA BRILHANTE NO PEITO DO SPITTER
       if (z.type === "spitter") {
-          ctx.fillStyle = "rgba(46, 204, 113, 0.4)";
+          ctx.fillStyle = z.mutation === "radioactive" ? "rgba(118, 255, 3, 0.72)" : "rgba(46, 204, 113, 0.4)";
           ctx.beginPath();
           ctx.arc(0, 0, z.r * 0.65, 0, Math.PI * 2);
           ctx.fill();
       }
 
-      // 3.5 DESENHO DAS ROUPAS DINÂMICAS (Apenas se z.clothesVariant > 0)
+      // 3.5 DESENHO DAS ROUPAS DINÂMICAS
       if (clothesColor) {
           ctx.fillStyle = clothesColor;
           ctx.beginPath();
@@ -718,27 +723,41 @@ state.zombies.forEach(z => {
           ctx.fill();
       }
 
-      // --- DETALHES VISUAIS DOS NOVOS ZUMBIS ---
+      // DETALHES VISUAIS DOS NOVOS ZUMBIS
       if (z.type === "bomber") {
-          // Colete de dinamites + brilho pulsante
           ctx.save();
-          ctx.shadowColor = "#ff9800";
-          ctx.shadowBlur = 10 + 6 * Math.sin(Date.now() / 120);
-          [-1, 0, 1].forEach(i => {
-              ctx.fillStyle = "#c0392b";
-              ctx.fillRect(-6, i * 9 - 4, 12, 8);
-              ctx.fillStyle = "#f1c40f";
-              ctx.fillRect(-6, i * 9 - 1, 12, 2);
-          });
+          if (z.mutation === "toxic") {
+              if (!isLowPerf) {
+                  ctx.shadowColor = "#76ff03";
+                  ctx.shadowBlur = 12 + 6 * Math.sin(Date.now() / 110);
+              }
+              [-1, 1].forEach(lado => {
+                  ctx.fillStyle = "#388e3c";
+                  ctx.fillRect(-7, lado * 9 - 5, 14, 10);
+                  ctx.fillStyle = "#76ff03";
+                  ctx.fillRect(-4, lado * 9 - 2, 8, 4);
+              });
+          } else {
+              if (!isLowPerf) {
+                  ctx.shadowColor = "#ff9800";
+                  ctx.shadowBlur = 10 + 6 * Math.sin(Date.now() / 120);
+              }
+              [-1, 0, 1].forEach(i => {
+                  ctx.fillStyle = "#c0392b";
+                  ctx.fillRect(-6, i * 9 - 4, 12, 8);
+                  ctx.fillStyle = "#f1c40f";
+                  ctx.fillRect(-6, i * 9 - 1, 12, 2);
+              });
+          }
           ctx.restore();
-          // Pavio no topo da cabeça
           ctx.strokeStyle = "#8d6e63";
           ctx.lineWidth = 2;
           ctx.beginPath(); ctx.moveTo(-z.r * 0.2, 0); ctx.lineTo(-z.r * 0.2, -z.r - 6); ctx.stroke();
-          ctx.fillStyle = (Math.floor(Date.now() / 100) % 2 === 0) ? "#ffeb3b" : "#ff5722";
+          ctx.fillStyle = (Math.floor(Date.now() / 100) % 2 === 0)
+              ? (z.mutation === "toxic" ? "#76ff03" : "#ffeb3b")
+              : "#ff5722";
           ctx.beginPath(); ctx.arc(-z.r * 0.2, -z.r - 7, 3 + (z.fuse >= 0 ? 2 : 0), 0, Math.PI * 2); ctx.fill();
       } else if (z.type === "brute") {
-          // Ombreiras com espinhos e placa no peito
           [1, -1].forEach(lado => {
               ctx.fillStyle = "#78909c";
               ctx.beginPath(); ctx.arc(2, lado * z.r * 0.85, 12, 0, Math.PI * 2); ctx.fill();
@@ -755,15 +774,21 @@ state.zombies.forEach(z => {
           ctx.lineWidth = 5;
           ctx.beginPath(); ctx.arc(0, 0, z.r * 0.6, -1.0, 1.0); ctx.stroke();
       } else if (z.type === "runner") {
-          // Rastro de velocidade
-          ctx.strokeStyle = "rgba(220,255,120,0.45)";
-          ctx.lineWidth = 2;
+          if (z.mutation === "blue_dash" && z.dashState === "charging") {
+              ctx.strokeStyle = "rgba(0, 229, 255, 0.85)";
+              ctx.lineWidth = 3;
+              ctx.beginPath(); ctx.arc(0, 0, z.r + 5, 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.strokeStyle = (z.mutation === "blue_dash")
+              ? (z.dashState === "dashing" ? "rgba(0, 229, 255, 0.85)" : "rgba(100, 210, 255, 0.5)")
+              : "rgba(220,255,120,0.45)";
+          ctx.lineWidth = (z.mutation === "blue_dash" && z.dashState === "dashing") ? 3.5 : 2;
           [-8, 0, 8].forEach(oy => {
               ctx.beginPath(); ctx.moveTo(-z.r - 4, oy); ctx.lineTo(-z.r - 16, oy); ctx.stroke();
           });
       }
 
-      // --- NOVO: CICATRIZ DE TECIDO PODRE EXPOSTO NO CRÂNIO ---
+      // CICATRIZ NO CRÂNIO
       ctx.strokeStyle = "rgba(10, 30, 15, 0.4)";
       ctx.lineWidth = 3.5;
       ctx.lineCap = "round";
@@ -773,11 +798,17 @@ state.zombies.forEach(z => {
       ctx.stroke();
 
       // 4. ROSTO E PUPILAS VERMELHAS (Sem boca)
+      ctx.save();
+      if (z.mutation === "red_eyes" && !isLowPerf) {
+          ctx.shadowColor = "#ff1744";
+          ctx.shadowBlur = 10;
+      }
       ctx.fillStyle = eyeColor;
       ctx.beginPath();
-      ctx.arc(z.r * 0.4, -6, 3, 0, Math.PI * 2); 
-      ctx.arc(z.r * 0.4, 6, 3, 0, Math.PI * 2);  
+      ctx.arc(z.r * 0.4, -6, z.mutation === "red_eyes" ? 3.6 : 3, 0, Math.PI * 2); 
+      ctx.arc(z.r * 0.4, 6, z.mutation === "red_eyes" ? 3.6 : 3, 0, Math.PI * 2);  
       ctx.fill();
+      ctx.restore();
 
       ctx.fillStyle = "#ff0000";
       ctx.beginPath();
@@ -791,13 +822,20 @@ state.zombies.forEach(z => {
 // --- DESENHO DOS GUSPES DO ZUMBI ---
 zombieSpits.forEach(s => {
     ctx.save();
-    const corProjetil = s.isFire ? "#ff5722" : "#2ecc71";
+    const corProjetil = (s.isFire && s.isRadioactive) ? "#76ff03" : (s.isFire ? "#ff5722" : (s.isRadioactive ? "#76ff03" : "#2ecc71"));
     ctx.fillStyle = corProjetil;
-    ctx.shadowBlur = s.isFire ? 14 : 8;
-    ctx.shadowColor = corProjetil;
+    if (!isLowPerf) {
+        ctx.shadowBlur = (s.isFire || s.isRadioactive) ? 14 : 8;
+        ctx.shadowColor = s.isFire ? "#ff5722" : corProjetil;
+    }
     ctx.beginPath();
-    ctx.arc(s.x - camX(), s.y - camY(), s.isFire ? 7.5 : 6, 0, Math.PI * 2);
+    ctx.arc(s.x - camX(), s.y - camY(), (s.isFire || s.isRadioactive) ? 7.5 : 6, 0, Math.PI * 2);
     ctx.fill();
+    if (s.isFire && s.isRadioactive) {
+        ctx.strokeStyle = "#ff5722";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+    }
     ctx.restore();
 });
 drawBloodMoonText();
@@ -828,7 +866,13 @@ const viewMargin = 120;
 
   player.t = 'p';
   depthSortList.push(player);
-
+  Object.values(otherPlayers).forEach(op => {
+    if (op.dead || op.hidden) return;
+    if (op.x > minX && op.x < maxX && op.y > minY && op.y < maxY) {
+      op.t = 'op';
+      depthSortList.push(op);
+    }
+  });
   depthSortList.sort((a, b) => a.y - b.y);
 
   depthSortList.forEach(obj => {
@@ -935,7 +979,11 @@ if(obj.hp < obj.maxHp){
              desenharBalaoFala(ctx, player.x - camX(), player.y - camY() - 50, player.chatText);
          }
      }
- }  });
+   }
+         else if (obj.t === 'op') {
+    desenharOutroJogador(ctx, camX(), camY(), obj);
+   }
+     });
 desenharOutrosJogadores(ctx, camX(), camY());
 drawAlgae(camX(), camY());
   particles.forEach(p => {
@@ -1401,13 +1449,23 @@ if(!state.isDay) {
     ctx.globalAlpha = Math.min(1, s.a * luaMult("stars")); ctx.fillStyle = "white";
     ctx.fillRect(((s.x - camX()*0.1) + canvas.width) % canvas.width, ((s.y - camY()*0.1) + canvas.height) % canvas.height, s.s, s.s);
   });
+  const camLeft = camX(), camTop = camY();
+  const visibleCampfires = [];
+  for (let i = 0; i < state.resources.length; i++) {
+    const res = state.resources[i];
+    if (res.type === "campfire" && res.alive &&
+        res.x > camLeft - 660 && res.x < camLeft + canvas.width + 660 &&
+        res.y > camTop - 660 && res.y < camTop + canvas.height + 660) {
+      visibleCampfires.push(res);
+    }
+  }
   ctx.restore();
 
   // --- 3. ETAPA A: PENUMBRA (Sua Etapa A original) ---
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, canvas.width, canvas.height); 
-  state.resources.forEach(res => {
+  visibleCampfires.forEach(res => {
     if(res.type === "campfire" && res.alive) {
       const fx = res.x - camX(); const fy = res.y - camY();
       ctx.moveTo(fx + 650, fy);
@@ -1429,7 +1487,7 @@ if(!state.isDay) {
   bCtx.clearRect(0, 0, canvas.width, canvas.height);
 
   // Luzes das Fogueiras
-  state.resources.forEach(res => {
+  visibleCampfires.forEach(res => {
     if(res.type === "campfire" && res.alive) {
       const fx = res.x - camX(); 
       const fy = res.y - camY();
@@ -1477,7 +1535,7 @@ if(!state.isDay) {
   ctx.fillStyle = viguette;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  state.resources.forEach(res => {
+  visibleCampfires.forEach(res => {
     if(res.type === "campfire" && res.alive) {
       const fx = res.x - camX(); const fy = res.y - camY();
       
@@ -1590,11 +1648,12 @@ drawAtmosphereEffects(ctx, canvas, state.dt, state.isGameStarted, player, state.
 
     // 1. DESENHO DOS RECURSOS COM "TEXTURAS"
     const resourcesUI = [
-      { label: "MADEIRA", value: player.wood, color: "#8b5a2b", detail: "#5d4037" },
-      { label: "GRAVETO", value: player.sticks, color: "#d2b48c", detail: "#8b5a2b" },
-      { label: "PEDRA", value: player.stone, color: "#7f8c8d", detail: "#4f5b5c" },
-      { label: "OURO", value: player.gold, color: "#f1c40f", detail: "#d4ac0d" }
-    ];
+    { label: "MADEIRA", value: player.wood, color: "#8b5a2b", detail: "#5d4037" },
+    { label: "GRAVETO", value: player.sticks, color: "#d2b48c", detail: "#8b5a2b" },
+    { label: "PEDRA", value: player.stone, color: "#7f8c8d", detail: "#4f5b5c" },
+    { label: "FERRO", value: player.iron, color: "#b0bec5", detail: "#607d8b" },
+    { label: "OURO", value: player.gold, color: "#f1c40f", detail: "#d4ac0d" }
+  ];
 
     resourcesUI.forEach((res, i) => {
       let x = 20;
@@ -1624,7 +1683,7 @@ drawAtmosphereEffects(ctx, canvas, state.dt, state.isGameStarted, player, state.
     });
 
     // 2. BARRAS DE STATUS (HP, STAMINA, FOME)
-    let barY = 205;
+    let barY = 233;
     const bars = [
       { name: "VIDA", color: "#e74c3c", val: player.hp, max: player.maxHp, icon: "❤️" },
       { name: "ENERGIA", color: player.exhausted ? "#95a5a6" : "#f1c40f", val: player.stamina, max: player.maxStamina, icon: "⚡" },
