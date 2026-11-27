@@ -4,6 +4,7 @@ import { iniciarDroneAmbiente, pararDroneAmbiente, tocarCantoDeGrilo, tocarNotaM
 import { DAY_DURATION } from '../core/constants.js';
 import { jaguars, state } from '../core/state.js';
 import { player } from '../entities/player.js';
+import { getMeuSocketId } from '../net/multiplayer.js';
 
 export function iniciarDroneDiurno() {
     iniciarDroneAmbiente("day");
@@ -129,9 +130,10 @@ export function iniciarMusicaProcedural() {
             return;
         }
 
-        // 1. PERSEGUIÇÃO DA ONÇA
-        const oncaAtiva = jaguars.some(j => j.alive && j.estado === "cacando");
-
+        // 1. PERSEGUIÇÃO DA ONÇA (Exclusivamente quando está caçando o JOGADOR)
+        const meuId = getMeuSocketId();
+        const oncaAtiva = jaguars.some(j => j.alive && (j.chasingPlayerId === meuId || j.cp === meuId));
+        
         if (oncaAtiva) {
             state.estadoPerseguicao = "cacando";
             state.fadeAcalmandoPasso = 0;

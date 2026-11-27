@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "node tests/shared.test.mjs && node --import ./tests/stubs/register.mjs tests/server.smoke.mjs",
+    "test": "node tests/shared.test.mjs && node tests/sim.features.test.mjs && node --import ./tests/stubs/register.mjs tests/server.smoke.mjs",
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "start": "node server/index.js"

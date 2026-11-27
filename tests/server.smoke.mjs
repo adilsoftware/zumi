@@ -29,9 +29,15 @@ const init = s1.recebidos.find(r => r.ev === "world-init");
 ok(!!init, "world-init não foi enviado");
 console.log("world-init: seed", init?.dados.seed, "| estruturas", init?.dados.structures?.length, "| entidades", Object.keys(init?.dados.entities || {}).join(","));
 ok(Number.isFinite(init?.dados.seed), "seed inválida");
+ok(Array.isArray(init?.dados.tocas), "world-init sem lista de tocas");
+ok(Array.isArray(init?.dados.plantations), "world-init sem plantações");
 
 // jogador se posiciona no meio do mapa e o mundo roda 11 minutos (vira dia/noite, nasce zumbi)
 s1.receber("player-movement", { x: 13000, y: 9000, angle: 0, weapon: 0, hp: 100, maxHp: 100, dead: false, hidden: false, inCabin: false, name: "Teste" });
+// eventos novos do cliente passam pelo mesmo mundo do servidor (não podem derrubar nada)
+for (const ev of ["plant-seed", "harvest-plantation", "respawn-bed", "struggle", "fish-caught", "fish-released"]) {
+  try { s1.receber(ev, { x: 13040, y: 9000, fruitId: "apple", id: "x", bedId: "x" }); } catch (e) { ok(false, "evento " + ev + " quebrou: " + e.message); }
+}
 const intervals = timers.slice();
 let ticks = 0, maxZumbis = 0;
 const tickLento = intervals.find(t => t.ms >= 1000);   // 1s (clima/etc)
@@ -54,8 +60,11 @@ const ws = [...LOG].reverse().find(l => l.ev === "world-state");
 console.log("world-state final: dia", ws?.dados.dayCount, "| isDay", ws?.dados.isDay, "| lua", ws?.dados.currentMoonId, "| clima", ws?.dados.weather);
 ok(erros.length === 0, "houve exceções");
 ok(conta("entities-update") > 100, "poucos entities-update");
-ok(ult?.dados.jaguars?.length === 10 && ult?.dados.animals?.length >= 20, "onças/coelhos faltando");
+ok(ult?.dados.jaguars?.length === 10 && ult?.dados.animals?.length >= 10, "onças/coelhos faltando (onças caçam coelhos, então não exigimos 20)");
 ok(ws?.dados.dayCount >= 2, "o dia não avançou");
+const wl = s1.recebidos.filter(r => r.ev === "wildlife-update");
+ok(wl.length > 100, "poucos wildlife-update (pássaros/peixes por proximidade)");
+ok(wl.every(r => Array.isArray(r.dados.birds) && Array.isArray(r.dados.fish)), "wildlife-update malformado");
 console.log("máximo de zumbis vivos ao mesmo tempo:", maxZumbis);
 ok(maxZumbis > 0, "nenhum zumbi nasceu");
 console.log(falhas === 0 && erros.length === 0 ? "\n✅ SERVIDOR SOBE E RODA 11 MIN SEM ERRO" : `\n❌ ${falhas} falhas, ${erros.length} exceções`);

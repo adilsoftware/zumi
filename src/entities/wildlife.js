@@ -122,13 +122,6 @@ export function spawnJaguar() {
         zBiteCooldown: 0
     });
 }
-export function verificarPanicoOnca(j) {
-    if (j.panicChecked || !j.alive || j.hp <= 0) return;
-    if (j.hp < j.maxHp * 0.10) {
-        j.panicChecked = true;
-        j.fleeing = Math.random() < 0.55;
-    }
-}
 export function drawRock(rock, offsetX=0, offsetY=0, scale=1){
   if(!rock.active) return;
   ctx.save();
@@ -159,26 +152,6 @@ export function drawRock(rock, offsetX=0, offsetY=0, scale=1){
     ctx.stroke();
   }
   ctx.restore();
-}
-export function handleFishRespawn() {
-    const agora = Date.now();
-    if (fishes.length < 25) {
-        let tempoNecessario = 60000 + Math.random() * 120000;
-
-        if (agora - state.lastFishRespawn > tempoNecessario) {
-            let quantidade = Math.floor(Math.random() * 3) + 1;
-            spawnFishes(quantidade); 
-            state.lastFishRespawn = agora;
-            console.log(quantidade + " novos peixes nasceram no rio.");
-        }
-    }
-}
-export function cleanDeadFishes() {
-    for (let i = fishes.length - 1; i >= 0; i--) {
-        if (!fishes[i].alive) {
-            fishes.splice(i, 1);
-        }
-    }
 }
 export function spawnAnimal() {
   let pos = findSafeSpawn();

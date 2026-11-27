@@ -662,6 +662,9 @@ state.zombies.forEach(z => {
       if (z.mutation === "red_eyes") {
           eyeColor = "#ff1744";
       }
+      if (z.isMad) {
+          eyeColor = "#00ff66"; // verde esmeralda/tóxico nítido, mantendo brilho abaixo da mutação vermelha
+      }
 
       let clothesColor = null;
       if (z.clothesVariant > 0) {
@@ -797,11 +800,14 @@ state.zombies.forEach(z => {
       ctx.lineTo(-z.r * 0.1, -z.r * 0.5);
       ctx.stroke();
 
-      // 4. ROSTO E PUPILAS VERMELHAS (Sem boca)
+      // 4. ROSTO E PUPILAS (Sem boca)
       ctx.save();
       if (z.mutation === "red_eyes" && !isLowPerf) {
           ctx.shadowColor = "#ff1744";
           ctx.shadowBlur = 10;
+      } else if (z.isMad && !isLowPerf) {
+          ctx.shadowColor = "#00e676";
+          ctx.shadowBlur = 6;
       }
       ctx.fillStyle = eyeColor;
       ctx.beginPath();
@@ -810,7 +816,7 @@ state.zombies.forEach(z => {
       ctx.fill();
       ctx.restore();
 
-      ctx.fillStyle = "#ff0000";
+      ctx.fillStyle = z.isMad ? "#006622" : "#ff0000";
       ctx.beginPath();
       ctx.arc(z.r * 0.4 + 1, -6, 1.2, 0, Math.PI * 2);
       ctx.arc(z.r * 0.4 + 1, 6, 1.2, 0, Math.PI * 2);
@@ -837,6 +843,54 @@ zombieSpits.forEach(s => {
         ctx.stroke();
     }
     ctx.restore();
+});
+// --- DESENHO DAS TOCAS NA CAMADA DO CHÃO (sempre abaixo de jogador/árvores/animais) ---
+rabbitHoles.forEach(h => {
+  if (h.x > camX() - 100 && h.x < camX() + canvas.width + 100 &&
+      h.y > camY() - 100 && h.y < camY() + canvas.height + 100) {
+    const hx = h.x - camX(), hy = h.y - camY();
+    const r = h.r || 18;
+
+    // Monte de terra cavada em volta
+    ctx.fillStyle = "#6d4c41";
+    ctx.beginPath(); ctx.ellipse(hx, hy + 4, r * 1.35, r * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Abertura escura da toca
+    ctx.fillStyle = h.occupied ? "#4e342e" : "#2b1d18";
+    ctx.beginPath(); ctx.ellipse(hx, hy + 4, r * 0.92, r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#3e2723"; ctx.lineWidth = 2; ctx.stroke();
+
+    // Quando ocupada: tampão de terra + orelhinhas discretas lá dentro (indica bloqueio físico)
+    if (h.occupied) {
+      ctx.fillStyle = "#8d6e63";
+      ctx.beginPath(); ctx.ellipse(hx, hy + 5, r * 0.68, r * 0.44, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#5d4037";
+      ctx.beginPath(); ctx.ellipse(hx - 4, hy + 3, 4.5, 2.5, -0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(hx + 4, hy + 3, 4.5, 2.5, 0.4, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = "#1a110e";
+      ctx.beginPath(); ctx.ellipse(hx, hy + 5, r * 0.6, r * 0.38, 0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Grumos de terra ao redor
+    ctx.fillStyle = "#8d6e63";
+    for (let i = 0; i < 5; i++) {
+      const ang = i * 1.3 + (h.x % 7);
+      ctx.beginPath();
+      ctx.arc(hx + Math.cos(ang) * r * 1.12, hy + 4 + Math.sin(ang) * r * 0.72, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Barra de vida se o jogador estiver batendo na toca
+    const maxHp = h.maxHp || 800;
+    if (h.hp !== undefined && h.hp < maxHp) {
+      const bw = 34, bh = 4;
+      ctx.fillStyle = "rgba(0,0,0,0.65)";
+      ctx.fillRect(hx - bw / 2, hy - r - 10, bw, bh);
+      ctx.fillStyle = "#a1887f";
+      ctx.fillRect(hx - bw / 2, hy - r - 10, Math.max(0, (h.hp / maxHp) * bw), bh);
+    }
+  }
 });
 drawBloodMoonText();
 const viewMargin = 120;
@@ -1008,98 +1062,117 @@ drawAlgae(camX(), camY());
       }
       ctx.restore();
   });
-// --- DESENHO DAS TOCAS ---
-rabbitHoles.forEach(h => {
-  if (h.x > camX() - 100 && h.x < camX() + canvas.width + 100 &&
-      h.y > camY() - 100 && h.y < camY() + canvas.height + 100) {
-
-    ctx.fillStyle = "#4e342e"; // Marrom bem escuro
-    ctx.beginPath();
-    ctx.ellipse(h.x - camX(), h.y - camY() + 5, h.r, h.r * 0.6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    
-    // Borda de terra em volta
-    ctx.strokeStyle = "#3e2723";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-}});
   state.animals.forEach(a => {
-    if (!a.alive) return;
-    if (a.x > camX() - 100 && a.x < camX() + canvas.width + 100 && 
+    if (!a.alive || a.isInHole) return;
+    if (a.x > camX() - 100 && a.x < camX() + canvas.width + 100 &&
         a.y > camY() - 100 && a.y < camY() + canvas.height + 100) {
 
-    // --- NOVO: SE ESTIVER NA TOCA, FICA ESCONDIDO ---
-    if (a.isInHole) {
-        // Checa se é dia e se o player está longe para poder sair
-        const distPlayer = Math.hypot(player.x - a.x, player.y - a.y);
-        
-        // Se amanhecer E o player estiver longe (> 400), ele sai
-        if (state.isDay && distPlayer > 400) {
-            a.isInHole = false;
-        }
-        return; // Enquanto estiver na toca, não executa o resto do código (IA/Movimento)
-    }
     ctx.save();
     ctx.translate(a.x - camX(), a.y - camY());
-    // --- BARRA DE VIDA (VERDE CLARO) ---
+
+    // Barra de vida
     if (a.hp < a.maxHp) {
-        const barW = 30; // largura da barra
-        const barH = 5;  // altura da barra
-        
-        // Fundo da barra (cinza escuro)
-        ctx.fillStyle = "#444";
-        ctx.fillRect(-barW/2, -a.r - 15, barW, barH);
-        
-        // Vida atual (verde claro)
-        ctx.fillStyle = "#90ee90"; // LightGreen
-        const currentBarW = (a.hp / a.maxHp) * barW;
-        ctx.fillRect(-barW/2, -a.r - 15, currentBarW, barH);
+        const barW = 30, barH = 5;
+        ctx.fillStyle = "rgba(0,0,0,0.6)";
+        ctx.fillRect(-barW/2, -a.r - 16, barW, barH);
+        ctx.fillStyle = "#90ee90";
+        ctx.fillRect(-barW/2, -a.r - 16, (a.hp / a.maxHp) * barW, barH);
     }
+
+    const t = Date.now() * 0.001 + (a.x % 13);
+    const aleijado = Boolean(a.crippled);
+    const cavando = Boolean(a.digging);
+
+    // Sombra suave no chão
+    ctx.fillStyle = "rgba(0,0,0,0.16)";
+    ctx.beginPath(); ctx.ellipse(0, 4, 15, 10, 0, 0, Math.PI * 2); ctx.fill();
+
     ctx.rotate(a.angle);
 
-    // --- ORELHAS (Marrom original) ---
-    ctx.fillStyle = "#8d6e63"; // Cor marrom original do coelho
-    
-    // Orelha Esquerda (Oval inclinada)
-    ctx.beginPath();
-    ctx.ellipse(-8, -10, 10, 4, -Math.PI/3, 0, Math.PI * 2);
-    ctx.fill();
-    // Interior da orelha (Rosa clarinho sutil)
-    ctx.fillStyle = "#ffcdd2";
-    ctx.beginPath();
-    ctx.ellipse(-8, -10, 7, 2, -Math.PI/3, 0, Math.PI * 2);
-    ctx.fill();
+    // Movimento sutil: pulinho leve na corrida, patinhas cavando na toca
+    const salto = aleijado ? Math.sin(t * 5) * 0.6 : (a.run ? Math.abs(Math.sin(t * 13)) * 2.5 : 0);
+    ctx.translate(salto * 0.4, 0);
 
-    // Orelha Direita (Oval inclinada)
-    ctx.fillStyle = "#8d6e63"; // Reseta cor para marrom
-    ctx.beginPath();
-    ctx.ellipse(-8, 10, 10, 4, Math.PI/3, 0, Math.PI * 2);
-    ctx.fill();
-    // Interior da orelha
-    ctx.fillStyle = "#ffcdd2";
-    ctx.beginPath();
-    ctx.ellipse(-8, 10, 7, 2, Math.PI/3, 0, Math.PI * 2);
-    ctx.fill();
+    const pelo = aleijado ? "#7a6158" : "#9c7c6d";
+    const peloClaro = aleijado ? "#9a8077" : "#b89a8c";
+    const contorno = "#4a372f";
 
-    // --- CORPO (O "Formato Original" ovalizado) ---
-    ctx.fillStyle = "#8d6e63"; // Marrom original
-    ctx.beginPath();
-    // Usamos ellipse em vez de arc para dar um formato mais orgânico, mas mantendo o tamanho original (~30px total)
-    ctx.ellipse(0, 0, 16, 12, 0, 0, Math.PI * 2); 
-    ctx.fill();
+    // Patinhas dianteiras sutis (alternam ao cavar)
+    const digL = cavando ? Math.sin(t * 22) * 3.5 : 0;
+    const digR = cavando ? -Math.sin(t * 22) * 3.5 : 0;
+    const step = a.run && !aleijado ? Math.sin(t * 13) * 2.5 : 0;
+    ctx.fillStyle = peloClaro;
+    ctx.strokeStyle = contorno;
+    ctx.lineWidth = 1.6;
+    [
+        { x: 9 + step + digL, y: -6.5 },
+        { x: 9 - step + digR, y: 6.5 }
+    ].forEach(pt => {
+        ctx.beginPath(); ctx.ellipse(pt.x, pt.y, 4.2, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+    });
 
-    // --- RABINHO (Pompom branco sutil) ---
-    ctx.fillStyle = "#fafafa";
-    ctx.beginPath();
-    ctx.arc(-14, 0, 5, 0, Math.PI * 2); // Um pequeno pompom nas costas
-    ctx.fill();
+    // Patas traseiras sutis (aparecem de leve na lateral traseira)
+    [-1, 1].forEach(lado => {
+        ctx.fillStyle = pelo;
+        ctx.beginPath(); ctx.ellipse(-7 - step * 0.7, lado * 8.5, 5, 3, lado * 0.2, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+    });
 
-    // --- OLHOS (Do tamanho original) ---
-    ctx.fillStyle = "#000";
-    ctx.beginPath();
-    ctx.arc(10, -5, 1.8, 0, Math.PI * 2); // Olho esquerdo
-    ctx.arc(10, 5, 1.8, 0, Math.PI * 2);  // Olho direito
-    ctx.fill();
+    // Rabinho de algodão
+    ctx.fillStyle = "#f5f5f5";
+    ctx.strokeStyle = contorno;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(-14.5, 0, 4.2, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // Corpo oval harmonioso estilo .io
+    ctx.fillStyle = pelo;
+    ctx.strokeStyle = contorno;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.ellipse(-1, 0, 14, 10.5, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // Lombo mais claro
+    ctx.fillStyle = peloClaro;
+    ctx.beginPath(); ctx.ellipse(-1.5, 0, 8.5, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Cabeça arredondada
+    ctx.fillStyle = pelo;
+    ctx.strokeStyle = contorno;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(9.5, 0, 7.5, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // Orelhas longas e proporcionais por cima da cabeça
+    const earBack = a.run || aleijado ? 1.25 : 0.85;
+    [-1, 1].forEach(lado => {
+        ctx.save();
+        ctx.translate(6.5, lado * 3.8);
+        ctx.rotate(lado * earBack);
+        ctx.fillStyle = pelo;
+        ctx.strokeStyle = contorno;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.ellipse(-7, 0, 8.5, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#f4b6c2";
+        ctx.beginPath(); ctx.ellipse(-7, 0, 5.5, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+    });
+
+    // Olhos expressivos e focinho rosado
+    ctx.fillStyle = "#1c1c1c";
+    ctx.beginPath(); ctx.arc(12.2, -3.5, 1.8, 0, Math.PI * 2); ctx.arc(12.2, 3.5, 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.arc(12.8, -4.0, 0.7, 0, Math.PI * 2); ctx.arc(12.8, 3.0, 0.7, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = "#ffab91";
+    ctx.beginPath(); ctx.arc(16.5, 0, 2.0, 0, Math.PI * 2); ctx.fill();
+
+    if (aleijado) {
+        ctx.fillStyle = "#b71c1c";
+        ctx.beginPath(); ctx.ellipse(-4, 5.5, 3.8, 2.4, 0.35, 0, Math.PI * 2); ctx.fill();
+    }
 
     ctx.restore();
 }});
@@ -1167,115 +1240,279 @@ birds.forEach(b => {
         ctx.restore();
     }
 });
-// --- DESENHO DO PEIXE (ESTILO CLÁSSICO COM NOVAS SKINS) ---
+// --- DESENHO DOS PEIXES (5 RAÇAS COM FORMATOS REAIS E DISTINTOS) ---
 fishes.forEach(f => {
   if (!f.alive) return;
-    // Só desenha se estiver na tela (Culling)
-    if (f.x > camX() - 50 && f.x < camX() + canvas.width + 50 &&
-        f.y > camY() - 50 && f.y < camY() + canvas.height + 50) {
-        
-        ctx.save();
-        ctx.translate(f.x - camX(), f.y - camY());
-        ctx.rotate(f.angle);
+  if (f.x > camX() - 50 && f.x < camX() + canvas.width + 50 &&
+      f.y > camY() - 50 && f.y < camY() + canvas.height + 50) {
 
-        if (f.isBoosting) {
-            ctx.fillStyle = "rgba(255, 255, 255, 0.5)"; 
-            ctx.beginPath();
-            ctx.arc(-f.r - 5, -3, 3, 0, Math.PI * 2);
-            ctx.arc(-f.r - 8, 2, 2.5, 0, Math.PI * 2);
-            ctx.arc(-f.r - 12, -1, 2, 0, Math.PI * 2);
-            ctx.fill();
-        }
+    ctx.save();
+    ctx.translate(f.x - camX(), f.y - camY());
+    ctx.rotate(f.angle);
 
-        // --- AJUSTE DINÂMICO DE PELE/COR ---
-        let corFinal = f.color;
-        if (f.pele === 1) corFinal = "#FF8C00"; // Nemo (Força cor Laranja)
-        if (f.pele === 2) corFinal = "#f1c40f"; // Peixe Tigre (Força cor Dourada)
+    const forma = f.forma || 0; // 0: Normal/Palhaço, 1: Enguia-Lúcio, 2: Baiacu-Carpa, 3: Grande de Rio, 4: Alevino
+    if (f.isBoosting) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.beginPath();
+        ctx.arc(-f.r - 6, -3, 3, 0, Math.PI * 2);
+        ctx.arc(-f.r - 10, 2, 2.5, 0, Math.PI * 2);
+        ctx.arc(-f.r - 15, -1, 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
 
-        ctx.strokeStyle = "#000000"; ctx.lineWidth = 3; 
-        
-        // Nadadeiras
+    let corFinal = f.color || "#3b78b5";
+    if (f.pele === 1) corFinal = "#FF8C00";
+    if (f.pele === 2) corFinal = "#f1c40f";
+    const corEscura = "#102027";
+    ctx.strokeStyle = corEscura;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = "round";
+
+    if (forma === 1) {
+        // 2. PEIXE COMPRIDO / ENGUIA-LÚCIO: corpo alongado e fino, nadadeiras traseiras pontiagudas
+        const swim = Math.sin(Date.now() * 0.012 + (f.x % 10)) * 2.5;
         ctx.fillStyle = corFinal;
+        // Nadadeiras traseiras pontiagudas
         [1, -1].forEach(lado => {
-            ctx.beginPath(); ctx.arc(-2, f.r * lado, f.r * 0.4, 0, Math.PI * 2);
+            ctx.beginPath();
+            ctx.moveTo(-8, lado * 4);
+            ctx.lineTo(-19, lado * 9 + swim * 0.4);
+            ctx.lineTo(-13, lado * 3);
+            ctx.closePath();
             ctx.fill(); ctx.stroke();
         });
+        // Cauda afilada em lança
+        ctx.beginPath();
+        ctx.moveTo(-18, 0);
+        ctx.lineTo(-30, -7 + swim);
+        ctx.lineTo(-26, swim * 0.6);
+        ctx.lineTo(-30, 7 + swim);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Corpo longo sinuoso
+        ctx.beginPath();
+        ctx.moveTo(20, 0);
+        ctx.quadraticCurveTo(8, -6.5, -19, -2.5);
+        ctx.lineTo(-19, 2.5);
+        ctx.quadraticCurveTo(8, 6.5, 20, 0);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Olhos
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(13, -2.6, 2.4, 0, Math.PI * 2); ctx.arc(13, 2.6, 2.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(13.8, -2.6, 1.2, 0, Math.PI * 2); ctx.arc(13.8, 2.6, 1.2, 0, Math.PI * 2); ctx.fill();
 
-        // Corpo
-        ctx.beginPath(); ctx.arc(0, 0, f.r, 0, Math.PI * 2);
+    } else if (forma === 2) {
+        // 3. PEIXE GORDO / BAIACU-CARPA: corpo arredondado e volumoso, barbatana dorsal saliente
+        ctx.fillStyle = corFinal;
+        // Nadadeiras peitorais curtas e largas
+        [1, -1].forEach(lado => {
+            ctx.beginPath();
+            ctx.ellipse(0, lado * 15, 6, 4.5, lado * 0.4, 0, Math.PI * 2);
+            ctx.fill(); ctx.stroke();
+        });
+        // Cauda em leque arredondada
+        ctx.beginPath();
+        ctx.moveTo(-13, 0);
+        ctx.quadraticCurveTo(-24, -10, -25, 0);
+        ctx.quadraticCurveTo(-24, 10, -13, 0);
+        ctx.fill(); ctx.stroke();
+        // Corpo rechonchudo
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 15.5, 14, 0, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        // Barbatana dorsal saliente no topo
+        ctx.fillStyle = "rgba(255,255,255,0.28)";
+        ctx.beginPath();
+        ctx.moveTo(-7, -3);
+        ctx.quadraticCurveTo(-1, -11, 5, -2);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Olhos grandes
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(8, -5.5, 4.2, 0, Math.PI * 2); ctx.arc(8, 5.5, 4.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(9.5, -5.5, 2.1, 0, Math.PI * 2); ctx.arc(9.5, 5.5, 2.1, 0, Math.PI * 2); ctx.fill();
+
+    } else if (forma === 3) {
+        // 5. PEIXE GRANDE DE RIO (TUCUNARÉ/DOURADO): mandíbula saliente e barbatana detalhada
+        ctx.fillStyle = corFinal;
+        // Nadadeiras peitorais robustas
+        [1, -1].forEach(lado => {
+            ctx.beginPath();
+            ctx.moveTo(4, lado * 11);
+            ctx.lineTo(-6, lado * 19);
+            ctx.lineTo(-8, lado * 10);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+        });
+        // Cauda ampla e forte
+        ctx.beginPath();
+        ctx.moveTo(-17, 0);
+        ctx.lineTo(-29, -12);
+        ctx.quadraticCurveTo(-24, 0, -29, 12);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Corpo forte com mandíbula saliente
+        ctx.beginPath();
+        ctx.moveTo(23, 0);
+        ctx.lineTo(17, -7);
+        ctx.quadraticCurveTo(0, -15, -18, -5);
+        ctx.lineTo(-18, 5);
+        ctx.quadraticCurveTo(0, 15, 17, 7);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Listras de Tucunaré / escamas
+        ctx.fillStyle = "rgba(0,0,0,0.35)";
+        ctx.fillRect(-4, -9, 3, 18);
+        ctx.fillRect(4, -9, 3, 18);
+        // Barbatana dorsal detalhada com raios
+        ctx.fillStyle = corFinal;
+        ctx.beginPath();
+        ctx.moveTo(4, -2); ctx.lineTo(-11, -6); ctx.lineTo(-13, 0); ctx.lineTo(-11, 6); ctx.lineTo(4, 2);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Boca/mandíbula marcada + olhos
+        ctx.strokeStyle = corEscura; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(15, 0); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(12, -4.8, 3.8, 0, Math.PI * 2); ctx.arc(12, 4.8, 3.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(13.4, -4.8, 2, 0, Math.PI * 2); ctx.arc(13.4, 4.8, 2, 0, Math.PI * 2); ctx.fill();
+
+    } else if (forma === 4) {
+        // 4. PEIXE PEQUENO (ALEVINO): formato ágil com cauda bifurcada bem definida
+        ctx.fillStyle = corFinal;
+        // Cauda bifurcada em V bem nítido
+        ctx.beginPath();
+        ctx.moveTo(-9, 0);
+        ctx.lineTo(-18, -7);
+        ctx.lineTo(-13, 0);
+        ctx.lineTo(-18, 7);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Nadadeirinhas ágeis
+        [1, -1].forEach(lado => {
+            ctx.beginPath();
+            ctx.moveTo(1, lado * 5.5);
+            ctx.lineTo(-4, lado * 9.5);
+            ctx.lineTo(-3, lado * 5);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+        });
+        // Corpo esguio pequeno
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 10, 5.8, 0, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        // Olhos proporcionalmente grandes de alevino
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(5.5, -2.2, 2.5, 0, Math.PI * 2); ctx.arc(5.5, 2.2, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(6.3, -2.2, 1.3, 0, Math.PI * 2); ctx.arc(6.3, 2.2, 1.3, 0, Math.PI * 2); ctx.fill();
+
+    } else {
+        // 1. PEIXE NORMAL / PALHAÇO: corpo oval clássico com listras brancas
+        ctx.fillStyle = corFinal;
+        // Nadadeiras laterais
+        [1, -1].forEach(lado => {
+            ctx.beginPath();
+            ctx.ellipse(-1, lado * 10.5, 5, 3.2, lado * 0.35, 0, Math.PI * 2);
+            ctx.fill(); ctx.stroke();
+        });
+        // Cauda clássica
+        ctx.beginPath();
+        ctx.moveTo(-13, 0);
+        ctx.lineTo(-22, -7.5);
+        ctx.quadraticCurveTo(-19, 0, -22, 7.5);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Corpo oval clássico
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 14, 10, 0, 0, Math.PI * 2);
         ctx.fill(); ctx.stroke();
 
-        // --- DETELHES DAS LISTRAS DA PELE ---
-        if (f.pele === 1) { // Nemo: duas listras brancas verticais
-            ctx.fillStyle = "#ffffff";
-            ctx.fillRect(-f.r * 0.3, -f.r * 0.7, 4, f.r * 1.4);
-            ctx.fillRect(f.r * 0.2, -f.r * 0.6, 3, f.r * 1.2);
-        } else if (f.pele === 2) { // Peixe Tigre: três listras escuras finas
+        // Listras brancas clássicas (Palhaço / Normal estilizado)
+        if (f.pele === 2) {
             ctx.fillStyle = "#2d2d2d";
-            ctx.fillRect(-f.r * 0.4, -f.r * 0.7, 2, f.r * 1.4);
-            ctx.fillRect(0, -f.r * 0.8, 2, f.r * 1.6);
-            ctx.fillRect(f.r * 0.4, -f.r * 0.5, 2, f.r * 1.0);
+            ctx.fillRect(-6, -8.5, 2.4, 17);
+            ctx.fillRect(0, -9.5, 2.4, 19);
+            ctx.fillRect(6, -7.5, 2.4, 15);
+        } else {
+            ctx.fillStyle = f.pele === 1 ? "#ffffff" : "rgba(255,255,255,0.75)";
+            ctx.fillRect(-5, -8.5, 3.5, 17);
+            ctx.fillRect(3, -8.5, 3, 17);
         }
 
-        // Rabo
-        ctx.fillStyle = corFinal;
-        ctx.beginPath(); ctx.moveTo(-f.r, 0); ctx.lineTo(-f.r - 10, -8);
-        ctx.lineTo(-f.r - 10, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
-
         // Olhos
-        ctx.fillStyle = "white";
-        ctx.beginPath(); ctx.arc(f.r * 0.5, -f.r * 0.4, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(f.r * 0.5, f.r * 0.4, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "black";
-        ctx.beginPath(); ctx.arc(f.r * 0.65, -f.r * 0.4, 2, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(f.r * 0.65, f.r * 0.4, 2, 0, Math.PI * 2); ctx.fill();
-        
-        ctx.restore();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(8, -4, 3.4, 0, Math.PI * 2); ctx.arc(8, 4, 3.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(9.2, -4, 1.7, 0, Math.PI * 2); ctx.arc(9.2, 4, 1.7, 0, Math.PI * 2); ctx.fill();
     }
+
+    ctx.restore();
+  }
 });
 jaguars.forEach(j => {
     if (!j.alive) return;
 
-    // Culling (Só desenha o que está na tela)
     if (j.x > camX() - 150 && j.x < camX() + canvas.width + 150 &&
         j.y > camY() - 150 && j.y < camY() + canvas.height + 150) {
 
         ctx.save();
         ctx.translate(j.x - camX(), j.y - camY());
 
-        // --- 1. BARRA DE VIDA (Corrigida para usar j.hp e j.maxHp) ---
-        if (j.hp < j.maxHp) { 
+        // --- 1. BARRA DE VIDA ---
+        if (j.hp < j.maxHp) {
             let larguraBarra = 50;
             let alturaBarra = 7;
-            let yBarra = -j.r - 20; 
+            let yBarra = -j.r - 20;
 
             ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
             ctx.fillRect(-larguraBarra / 2, yBarra, larguraBarra, alturaBarra);
 
-            // Cálculo da porcentagem usando os nomes corretos:
             let preenchimento = (j.hp / j.maxHp) * larguraBarra;
-            ctx.fillStyle = "#2ecc71"; 
+            ctx.fillStyle = "#2ecc71";
             ctx.fillRect(-larguraBarra / 2, yBarra, preenchimento, alturaBarra);
         }
 
-        const breath = Math.sin(Date.now() * 0.005) * 1.5;
+        const breath = Math.sin(Date.now() * 0.004) * 1.0;
         const currentR = j.r + breath;
 
+        // Passada suave baseada no deslocamento real (zero tremelique quando parada)
+        if (j._prevX === undefined) { j._prevX = j.x; j._prevY = j.y; j._walkDist = 0; j._crouchPull = 0; }
+        const moved = Math.hypot(j.x - j._prevX, j.y - j._prevY);
+        j._prevX = j.x;
+        j._prevY = j.y;
+        if (moved > 0.25 && j.mode !== "crouch" && j.mode !== "pounce") {
+            j._walkDist += Math.min(moved, 12) * 0.11;
+        }
+
+        const modo = j.mode || "wander";
+        const agachada = modo === "crouch" || modo === "pin" || modo === "finish" || modo === "feed";
+        const pulando = modo === "pounce";
+        const seria = modo === "serious";
+        const manca = Boolean(j.fleeing) || (j.hp < j.maxHp * 0.3);
+
+        // Interpolação suave do recuo das patas na tocaia (evita estalo seco)
+        const targetPull = (modo === "crouch") ? 1 : 0;
+        j._crouchPull += (targetPull - j._crouchPull) * Math.min(1, 0.16 * state.dt);
+
         // --- 2. SOMBRA NO CHÃO ---
-        ctx.fillStyle = "rgba(0,0,0,0.15)";
+        ctx.fillStyle = "rgba(0,0,0,0.16)";
         ctx.beginPath();
-        // Usando currentR para a sombra "pulsar" junto com o corpo
-        ctx.ellipse(0, currentR * 0.2, currentR * 1.3, currentR * 0.9, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, currentR * 0.2, currentR * 1.25, currentR * 0.9, 0, 0, Math.PI * 2);
         ctx.fill();
 
+        // No pulo, eleva suavemente sem distorcer as proporções do corpo
+        if (pulando) {
+            const alt = Math.sin(Math.min(1, j.lp || 0) * Math.PI) * 11;
+            ctx.translate(0, -alt * 0.55);
+        }
         ctx.rotate(j.angle);
 
-        // 2. RABO (Grande e externo, com animação)
+        // Leve inclinação apenas quando manca, sem esticar/esmagar grotescamente o corpo
+        if (manca && moved > 0.2) {
+            ctx.rotate(Math.sin(j._walkDist * 1.2) * 0.04);
+        }
+
+        // --- 3. RABO ---
         ctx.save();
-        ctx.translate(-currentR * 0.9, 0); 
-        const tailSwing = Math.sin(Date.now() * 0.003) * 0.15;
-        ctx.rotate(Math.PI / 2 + tailSwing + 0.15); 
-        ctx.strokeStyle = "#91711a"; 
+        ctx.translate(-currentR * 0.9, 0);
+        const tailSwing = Math.sin(Date.now() * (agachada ? 0.008 : seria ? 0.006 : 0.003)) * (agachada ? 0.22 : 0.14);
+        ctx.rotate(Math.PI / 2 + tailSwing + 0.15);
+        ctx.strokeStyle = "#91711a";
         ctx.lineWidth = 6;
         ctx.lineCap = "round";
         ctx.beginPath();
@@ -1287,47 +1524,51 @@ jaguars.forEach(j => {
         ctx.stroke();
         ctx.restore();
 
-        // === 3. ORELHAS (CORRIGIDAS: NAS BORDAS E MAIS PARA FORA) ===
-        // Desenha as orelhas ANTES do corpo para "colar"
+        // --- 4. ORELHAS ---
         [1, -1].forEach(side => {
             ctx.save();
-            ctx.scale(1, side); // Sistema de espelho
+            ctx.scale(1, side);
+            const py = currentR * 0.95;
+            const px = currentR * 0.35;
+            ctx.translate(-px, py);
+            ctx.rotate(seria || pulando ? -1.05 : agachada ? -0.9 : -0.5);
 
-            // === MELHORIA: AFASTA O PONTO DE ORIGEM ===
-            // py e px ajustados para ficarem BEM na borda e um pouco para trás
-            const py = currentR * 0.95; // Mais longe do centro (quase no raio total)
-            const px = currentR * 0.35; // Mais para a frente, longe dos olhos e rabo
-            ctx.translate(-px, py); 
-            
-            // Ângulo de inclinação para fora (espelhado)
-            ctx.rotate(-0.5); 
-
-            // Desenha a orelha (Triângulo pequeno)
-            ctx.fillStyle = "#d3a625"; // Dourado
-            ctx.strokeStyle = "#91711a"; // Borda escura
+            ctx.fillStyle = "#d3a625";
+            ctx.strokeStyle = "#91711a";
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(-8, 5);  // Base Traseira (fora do corpo)
-            ctx.lineTo(0, -16); // Ponta (Pequena e visível)
-            ctx.lineTo(8, 5);   // Base Dianteira (fora do corpo)
+            ctx.moveTo(-8, 5);
+            ctx.lineTo(0, -16);
+            ctx.lineTo(8, 5);
             ctx.closePath();
             ctx.fill(); ctx.stroke();
 
-            // Interior (Detalhe Marrom)
-            ctx.fillStyle = "#5d4037"; // Marrom escuro
+            ctx.fillStyle = "#5d4037";
             ctx.beginPath(); ctx.moveTo(-5, 4); ctx.lineTo(0, -9); ctx.lineTo(5, 4); ctx.fill();
             ctx.restore();
         });
-        // 4. MÃOS (Posição do Player - Estilo Moomoo.io)
+
+        // --- 5. PATAS (Caminhada cadenciada suave + recuo de tocaia + impulsão do bote) ---
         const drawMaoAtaque = (side) => {
-            const px = currentR * 0.85; 
-            const py = side * (currentR * 0.6); 
-            
-            ctx.fillStyle = "#111"; // GARRAS
-            for(let i = -1; i <= 1; i++) {
+            // Passada cadenciada: só alterna conforme o deslocamento real
+            let ext = Math.sin(j._walkDist + (side > 0 ? 0 : Math.PI)) * (moved > 0.2 ? 4.2 : 0);
+            // Recuo suave para trás na espreita/tocaia antes do bote
+            ext -= j._crouchPull * 8.5;
+            // Extensão suave na impulsão do pulo
+            if (pulando) ext += Math.sin(Math.min(1, j.lp || 0) * Math.PI) * 11;
+            // Golpe alternado da pata
+            if (j.atk > 0 && side === (j.paw || 1)) ext += j.atk * 14;
+            if (modo === "pin") ext += 5;
+            if (manca && side > 0) ext -= 4;
+
+            const px = currentR * 0.82 + ext;
+            const py = side * (currentR * 0.62);
+
+            ctx.fillStyle = "#111"; // Garras
+            for (let i = -1; i <= 1; i++) {
                 ctx.beginPath();
                 ctx.moveTo(px + 8, py + (i * 4));
-                ctx.lineTo(px + 26, py + (i * 2.5));
+                ctx.lineTo(px + 23, py + (i * 2.5));
                 ctx.lineTo(px + 8, py + (i * 4) + 1);
                 ctx.fill();
             }
@@ -1342,9 +1583,9 @@ jaguars.forEach(j => {
         drawMaoAtaque(1);
         drawMaoAtaque(-1);
 
-        // 5. CORPO PRINCIPAL (A "Bolona")
-        let grad = ctx.createRadialGradient(-currentR*0.2, -currentR*0.2, currentR*0.1, 0, 0, currentR);
-        grad.addColorStop(0, "#f1c40f"); 
+        // --- 6. CORPO PRINCIPAL ---
+        let grad = ctx.createRadialGradient(-currentR * 0.2, -currentR * 0.2, currentR * 0.1, 0, 0, currentR);
+        grad.addColorStop(0, "#f1c40f");
         grad.addColorStop(1, "#d3a625");
         ctx.fillStyle = grad;
         ctx.strokeStyle = "#91711a";
@@ -1354,32 +1595,27 @@ jaguars.forEach(j => {
         ctx.fill();
         ctx.stroke();
 
-        // 6. ROSTO E OLHOS DE FÚRIA (V-Shape)
-        ctx.fillStyle = "#4e342e"; // Nariz
+        // --- 7. ROSTO E OLHOS ---
+        ctx.fillStyle = "#4e342e";
         ctx.beginPath();
         ctx.arc(currentR - 5, 0, 4, 0, Math.PI * 2);
         ctx.fill();
 
         const drawFuryEye = (ey) => {
             ctx.save();
-            ctx.translate(currentR * 0.4, ey); 
-            
-            // ÂNGULO DE BRAVEZA CORRIGIDO: Inclinando para o centro (V-shape)
+            ctx.translate(currentR * 0.4, ey);
             ctx.rotate(ey > 0 ? -0.5 : 0.5);
 
-            // Fundo Branco (franzido)
-            ctx.fillStyle = "#fff";
+            ctx.fillStyle = seria ? "#ffe0b2" : "#fff";
             ctx.beginPath();
-            ctx.ellipse(0, 0, 12, 6, 0, 0, Math.PI * 2);
+            ctx.ellipse(0, 0, 12, agachada ? 4.2 : 6, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            // Pupila pequena e focada
-            ctx.fillStyle = "#000";
+            ctx.fillStyle = seria ? "#d50000" : "#000";
             ctx.beginPath();
             ctx.arc(4, 0, 4.5, 0, Math.PI * 2);
             ctx.fill();
 
-            // Reflexo de luz pequeno
             ctx.fillStyle = "#fff";
             ctx.beginPath();
             ctx.arc(5, -1.5, 1.5, 0, Math.PI * 2);
@@ -1390,7 +1626,7 @@ jaguars.forEach(j => {
         drawFuryEye(12);
 
         ctx.restore();
-      }
+    }
 });
 // --- DENTRO DA SUA FUNÇÃO DE DESENHO (DRAW) ---
 arrows.forEach(a => {

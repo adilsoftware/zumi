@@ -8,15 +8,16 @@ import { isInRiver, isInSand, rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { updateWeather, weatherState } from '../world/weather.js';
 import { gerenciarSonsDiurnos, gerenciarSonsNoturnos, iniciarDroneDiurno, iniciarDroneNoturno, pararDroneDiurno, pararDroneNoturno, pararMusicaProcedural } from '../audio/music.js';
-import { arrows, birds, bushes, canvas, dayGains, dayOscs, droneGains, droneOscs, fishes, isMobile, jaguars, particles, state, zombieSpits } from './state.js';
+import { arrows, birds, bushes, canvas, dayGains, dayOscs, droneGains, droneOscs, fishes, isMobile, jaguars, particles, rabbitHoles, state,
+zombieSpits } from './state.js';
 import { luaMult } from '../entities/enemies.js';
 import { createParticles } from '../entities/particles.js';
 import { ESTRUTURAS_ATRAVESSAVEIS, ESTRUTURAS_BASE, adicionarAoInventario, atualizarMinigamePesca, camX, camY, contarFlechas, destruirEstrutura, feedbackFerramentaFraca, flechaBateuEmObstaculo, iniciarMinigamePesca, pescaGame, player, resetPesca, shootArrowCharged } from '../entities/player.js';
-import { atualizarVagalumes, cleanDeadFishes, handleFishRespawn, spawnBird } from '../entities/wildlife.js';
+import { atualizarVagalumes } from '../entities/wildlife.js';
 import { hintSystem } from '../ui/hud.js';
 import { atualizarControleMenusEAcoes, joystick, keys, lerGamepad, mouse, touchAim, touchMove } from '../ui/input.js';
 import { atualizarCursorGamepad, bauMaisProximo, devolverItemArrastado, fecharInventario, prepararTelaDeMorte, removerSacola, renascerNaCama } from '../ui/menus.js';
-import { otherPlayers, causarDanoPvP, avisarMorteServidor, enviarArbustoColhido, enviarDanoEntidade, enviarDanoEstrutura, enviarRecursoDanificado, enviarRecursoDestruido, interpolarEntidadesRede, podeAtravessarPortao } from '../net/multiplayer.js';
+import { otherPlayers, causarDanoPvP, avisarMorteServidor, enviarArbustoColhido, enviarDanoEntidade, enviarEvento, enviarDanoEstrutura, enviarRecursoDanificado, enviarRecursoDestruido, interpolarEntidadesRede, podeAtravessarPortao } from '../net/multiplayer.js';
 import { localSimHitEntity, tickLocalSim } from './localSim.js';
 
 export function update() {
@@ -242,12 +243,7 @@ export function update() {
         if (state.explosions[ei].life <= 0) state.explosions.splice(ei, 1);
     }
 
-    state.resources.forEach(res => {
-        if (res.alive && res.type === "plantacao" && !res.ready) {
-            if (passouUmSegundo) res.growTimer++;
-            if (res.growTimer >= res.growTime) res.ready = true;
-        }
-    });
+    // 🌱 O crescimento das plantações é do mundo (shared/sim/worldSim.js): o cliente só recebe "plantation-ready".
 
     const inWater = isInRiver(player.x, player.y);
     const isMoving = keys.w || keys.s || keys.a || keys.d || (isMobile && touchMove.active);
@@ -437,6 +433,10 @@ export function update() {
         if (moveLeft) vx -= 1;
         if (moveRight) vx += 1;
 
+        const preso = Boolean(player.pinnedUntil) && Date.now() < player.pinnedUntil + 1500;
+        if (!preso) player.pinnedUntil = 0;
+        if (preso) { vx = 0; vy = 0; }
+
         if (vx !== 0 || vy !== 0) {
             const dist = Math.hypot(vx, vy);
             vx /= dist; vy /= dist;
@@ -444,7 +444,7 @@ export function update() {
             player.y += vy * moveSpeed * state.dt;
         }
 
-        if (isMobile && touchMove.active) {
+        if (isMobile && touchMove.active && !preso) {
             const len = Math.hypot(touchMove.dx, touchMove.dy) || 1;
             const nx = touchMove.dx / len;
             const ny = touchMove.dy / len;
@@ -555,7 +555,19 @@ export function update() {
             player.y += Math.sin(angle) * overlap;
         }
     });
-
+    rabbitHoles.forEach(h => {
+        if (!h.occupied) return; // Toca vazia é atravessável; ocupada bloqueia passagem
+        const dx = player.x - h.x;
+        const dy = player.y - h.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = player.r + (h.r || 18);
+        if (dist < minDist && dist > 0) {
+            const angle = Math.atan2(dy, dx);
+            const overlap = minDist - dist;
+            player.x += Math.cos(angle) * overlap;
+            player.y += Math.sin(angle) * overlap;
+        }
+    });
     birds.forEach(b => {
         if (!b.active || !b.resting) return;
         const dist = Math.hypot(player.x - b.x, player.y - b.y);
@@ -568,114 +580,7 @@ export function update() {
         }
     });
 
-    fishes.forEach(f => {
-        if (!f.alive) return;
-        const dx = f.x - player.x, dy = f.y - player.y;
-        const dist = Math.hypot(dx, dy);
-
-        if (dist <= 1000) {
-            if (f.assustado) {
-                f.isBoosting = true; f.lastBoost = agora;
-                f.angle = Math.atan2(f.y - player.y, f.x - player.x);
-                f.assustado = false; f.recusouIsca = true;
-                setTimeout(() => { f.isBoosting = false; f.recusouIsca = false; }, 1500);
-            }
-
-            if (!f.presoNoAnzol) {
-                if (dist < 220) {
-                    if (dist < 120 && agora - (f.lastBoost || 0) > 2000) {
-                        f.isBoosting = true; f.lastBoost = agora;
-                        f.angle = Math.atan2(dy, dx);
-                        setTimeout(() => { f.isBoosting = false; }, 600);
-                    }
-                    const anguloFuga = Math.atan2(dy, dx);
-                    let diff = anguloFuga - f.angle;
-                    while (diff < -Math.PI) diff += Math.PI * 2;
-                    while (diff > Math.PI) diff -= Math.PI * 2;
-                    f.angle += diff * 0.1;
-                }
-
-                if (state.isFishing && !state.fishBite && !f.recusouIsca) {
-                    const dAnzol = Math.hypot(f.x - player.anzolDestX, f.y - player.anzolDestY);
-                    if (dAnzol < 200) {
-                        if (Math.random() < 0.005) {
-                            f.recusouIsca = true; f.angle += Math.PI;
-                            setTimeout(() => { f.recusouIsca = false; }, 8000);
-                            return;
-                        }
-                        const angIsca = Math.atan2(player.anzolDestY - f.y, player.anzolDestX - f.x);
-                        let diff = angIsca - f.angle;
-                        while (diff < -Math.PI) diff += Math.PI * 2;
-                        while (diff > Math.PI) diff -= Math.PI * 2;
-                        f.angle += diff * 0.1;
-                        if (dAnzol < 15) { state.fishBite = true; f.presoNoAnzol = true; state.fishTimer = 180; }
-                    }
-                }
-
-                const moveSpeed = f.isBoosting ? 9.5 : (dist < 220 ? 3.5 : 1.2);
-                f.x += Math.cos(f.angle) * moveSpeed;
-                f.y += Math.sin(f.angle) * moveSpeed;
-            } else {
-                if (player.anzolDestX !== null && !isNaN(player.anzolDestX)) {
-                    f.x = player.anzolDestX; f.y = player.anzolDestY; f.angle += 0.25;
-                } else {
-                    f.presoNoAnzol = false;
-                }
-            }
-
-            if (dist < player.r + f.r) {
-                const angP = Math.atan2(dy, dx);
-                const overlapP = (player.r + f.r) - dist;
-                player.x -= Math.cos(angP) * (overlapP * 0.2);
-                player.y -= Math.sin(angP) * (overlapP * 0.2);
-                f.x += Math.cos(angP) * (overlapP * 0.8);
-                f.y += Math.sin(angP) * (overlapP * 0.8);
-            }
-
-            fishes.forEach(other => {
-                if (other === f || !other.alive) return;
-                if (Math.abs(f.x - other.x) < 30 && Math.abs(f.y - other.y) < 30) {
-                    const dxF = other.x - f.x, dyF = other.y - f.y;
-                    const distF = Math.hypot(dxF, dyF);
-                    if (distF < f.r + other.r) {
-                        const angF = Math.atan2(dyF, dxF);
-                        const overlapF = (f.r + other.r) - distF;
-                        f.x -= Math.cos(angF) * (overlapF / 2); f.y -= Math.sin(angF) * (overlapF / 2);
-                        other.x += Math.cos(angF) * (overlapF / 2); other.y += Math.sin(angF) * (overlapF / 2);
-                    }
-                }
-            });
-
-            const obstaculosPerto = SpatialGrid.getNearby(f.x, f.y);
-            for (let i = 0; i < obstaculosPerto.length; i++) {
-                const res = obstaculosPerto[i];
-                if (!res.alive || res.type === "stick" || res.type === "feather") continue;
-                const colRadius = (res.type === "palm") ? 20 : (res.r || 20);
-                const minDist = f.r + colRadius;
-                const rDx = f.x - res.x, rDy = f.y - res.y;
-                if (Math.abs(rDx) < minDist && Math.abs(rDy) < minDist) {
-                    const rDist = Math.hypot(rDx, rDy);
-                    if (rDist < minDist && rDist > 0) {
-                        const angleCol = Math.atan2(rDy, rDx);
-                        const overlap = minDist - rDist;
-                        f.x += Math.cos(angleCol) * overlap; f.y += Math.sin(angleCol) * overlap;
-                        f.angle = angleCol + (Math.random() - 0.5);
-                    }
-                }
-            }
-        } else {
-            f.x += Math.cos(f.angle) * 1.2;
-            f.y += Math.sin(f.angle) * 1.2;
-        }
-
-        const r = rivers[0];
-        if (r) {
-            if (f.x < r.x + f.r) { f.x = r.x + f.r; f.angle = 0; }
-            if (f.x > r.x + r.w - f.r) { f.x = r.x + r.w - f.r; f.angle = Math.PI; }
-            if (f.y < r.y + f.r) { f.y = r.y + f.r; f.angle = Math.PI / 2; }
-            if (f.y > r.y + r.h - f.r) { f.y = r.y + r.h - f.r; f.angle = -Math.PI / 2; }
-        }
-    });
+    // 🐟 Peixes e 🐦 pássaros agora vivem no mundo (worldSim): o cliente só desenha o que chega.
 
     jaguars.forEach(j => {
         if (!j.alive) return;
@@ -733,7 +638,25 @@ export function update() {
         player.angle = Math.atan2(mouse.y - screenPlayerY, mouse.x - screenPlayerX);
     }
 
-    const tentandoAtacar = (!isMobile && mouse.down) || (isMobile && state.touchAttack) || (state.gpState && state.gpState.atacar && !state.inventoryOpen && !state.craftingOpen);
+    const presoPelaOnca = Boolean(player.pinnedUntil) && Date.now() < player.pinnedUntil + 1500;
+    const tentandoAtacarBruto = (!isMobile && mouse.down) || (isMobile && state.touchAttack) || (state.gpState && state.gpState.atacar && !state.inventoryOpen && !state.craftingOpen);
+
+    // 🐆 Presa pela onça: cada "aperto" novo (ataque ou movimento) é um tranco que encurta a prisão
+    if (presoPelaOnca) {
+        const apertando = Boolean(tentandoAtacarBruto || isMoving);
+        if (apertando && !state._apertouPreso && agora - (state._ultimoDebater || 0) > 90) {
+            state._ultimoDebater = agora;
+            enviarEvento("struggle", {});
+            createParticles(player.x, player.y, "#ffffff", 3, 1.2);
+            state.screenShake = Math.max(state.screenShake, 3);
+        }
+        state._apertouPreso = apertando;
+        player.attacking = false;
+        player.bowCharge = 0;
+    } else {
+        state._apertouPreso = false;
+    }
+    const tentandoAtacar = tentandoAtacarBruto && !presoPelaOnca;
 
     const totalFlechas = contarFlechas();
     if (player.weapon === 8 && !player.dead) {
@@ -917,21 +840,9 @@ export function update() {
             birds.forEach(b => {
                 if (!b.active || !b.resting) return;
                 if (Math.hypot(hx - b.x, hy - b.y) < b.r + 15) {
-                    b.hp -= w.damage;
                     tocarSom(SONS.acerto);
                     createParticles(hx, hy, "#ff0000", 8, 1.0, player.angle, true);
-                    if (b.hp <= 0) {
-                        b.active = false;
-                        adicionarAoInventario("meat", 1);
-                        const multiplicador = (player.weapon === 13) ? 1.5 : 1.0;
-                        const qtdPenas = Math.round((Math.random() < 0.5 ? 8 : 10) * multiplicador);
-                        player.feather = Math.min(LIMITES.penas, player.feather + qtdPenas);
-                        adicionarAoInventario("feather", qtdPenas);
-                    } else {
-                        b.resting = false;
-                        b.stamina = 5;
-                        b.angle = Math.atan2(b.y - player.y, b.x - player.x);
-                    }
+                    aplicarDanoEnt("bird", b.id, w.damage);
                 }
             });
 
@@ -943,7 +854,13 @@ export function update() {
                     aplicarDanoEnt("animal", ani.id, w.damage);
                 }
             });
-
+            rabbitHoles.forEach(h => {
+                if (Math.hypot(hx - h.x, hy - h.y) < (h.r || 18) + 16) {
+                    tocarSom(SONS.plantar);
+                    createParticles(hx, hy, "#6d4c41", 6, 0.9, player.angle);
+                    aplicarDanoEnt("hole", h.id, w.damage);
+                }
+            });
             Object.keys(otherPlayers).forEach(id => {
                 const op = otherPlayers[id];
                 if (op.clanId && player.clanId && op.clanId === player.clanId) return;
@@ -956,14 +873,12 @@ export function update() {
             });
 
             if (w.style === "hoe") {
+                // 🌱 plantar e colher são decididos pelo mundo (worldSim): o servidor valida e todos veem a mesma plantação
                 const plantacaoAlvo = state.resources.find(res => res.alive && res.type === "plantacao" && res.ready &&
                     Math.hypot(hx - res.x, hy - res.y) < res.r + 15);
 
                 if (plantacaoAlvo) {
-                    adicionarAoInventario(plantacaoAlvo.fruitId, 3);
-                    plantacaoAlvo.alive = false;
-                    createParticles(plantacaoAlvo.x, plantacaoAlvo.y, "#8bc34a", 8, 1.0, player.angle);
-                    tocarSom(SONS.fruta);
+                    enviarEvento("harvest-plantation", { id: plantacaoAlvo.id });
                 } else {
                     let slotSemente = -1;
                     const sementesAceitas = ["apple", "grape", "pepper"];
@@ -977,15 +892,12 @@ export function update() {
 
                     if (slotSemente !== -1 && !temObstaculo && !naAgua) {
                         const item = player.slots[slotSemente];
-                        state.resources.push({
-                            x: hx, y: hy, r: 16, hp: 1, maxHp: 1, alive: true,
-                            type: "plantacao", fruitId: item.id,
-                            growTimer: 0, growTime: 90, ready: false
-                        });
-                        createParticles(hx, hy, "#8d6e63", 6, 0.8, player.angle);
+                        const fruitId = item.id;
                         item.count--;
                         if (item.count <= 0) player.slots[slotSemente] = null;
+                        createParticles(hx, hy, "#8d6e63", 6, 0.8, player.angle);
                         tocarSom(SONS.plantar);
+                        enviarEvento("plant-seed", { x: hx, y: hy, fruitId });
                     } else if (!temObstaculo && !naAgua && slotSemente === -1) {
                         tocarSom(SONS.erro);
                         hintSystem.show("PRECISA DE UMA FRUTA NA MOCHILA PRA PLANTAR!", "alert");
@@ -1048,16 +960,7 @@ export function update() {
                     if (a.isRemote) return;
 
                     const dano = (a.damage || 25) * (tipo === "zombie" ? luaMult("dano") : 1);
-                    if (tipo === "bird") {
-                        obj.hp -= dano;
-                        if (obj.hp <= 0) {
-                            obj.active = false;
-                            adicionarAoInventario("meat", 1);
-                            const qtd = Math.random() < 0.5 ? 8 : 10;
-                            player.feather = Math.min(LIMITES.penas, player.feather + qtd);
-                            adicionarAoInventario("feather", qtd);
-                        }
-                    } else if (state.isMultiplayer) {
+                    if (state.isMultiplayer) {
                         enviarDanoEntidade(tipo, obj.id, dano);
                     } else {
                         localSimHitEntity(tipo, obj.id, dano);
@@ -1163,61 +1066,20 @@ export function update() {
         if (!s.active) zombieSpits.splice(i, 1);
     }
 
-    if (passouUmSegundo) {
-        if (birds.filter(b => b.active).length < 100) {
-            for (let i = 0; i < 5; i++) spawnBird();
-        }
-    }
-
-    for (let i = 0; i < birds.length; i++) {
-        const b = birds[i];
-        if (!b.active) continue;
-        const distPlayer = Math.hypot(player.x - b.x, player.y - b.y);
-        const dt = 0.016 * state.dt;
-
-        if (distPlayer < 1000) {
-            if (b.resting) {
-                b.speed = 0;
-                b.restTimer += dt;
-                if (b.restTimer >= 2) { b.resting = false; b.restTimer = 0; b.stamina = 8 + Math.random() * 4; }
-            } else {
-                if (distPlayer < 250) {
-                    b.angle = Math.atan2(b.y - player.y, b.x - player.x);
-                    b.speed = b.maxSpeed * 3;
-                    b.stamina -= dt;
-                    if (Math.random() > 0.8) particles.push({ x: b.x, y: b.y, life: 15, color: "#d2b48c" });
-                } else {
-                    b.speed = b.maxSpeed * 0.5;
-                    b.timer -= dt;
-                    if (b.timer <= 0) { b.angle = Math.random() * Math.PI * 2; b.timer = 3 + Math.random() * 5; }
-                    if (b.stamina < 8) b.stamina += dt * 0.1;
-                }
-                b.x += Math.cos(b.angle) * b.speed * state.dt;
-                b.y += Math.sin(b.angle) * b.speed * state.dt;
-                b.stamina -= 0.005 * state.dt;
-                if (b.stamina <= 0) b.resting = true;
+    // 🐇 Poeira na fuga acelerada e terra voando enquanto o coelho cava a toca
+    state.animals.forEach(a => {
+        if (!a.alive || a.isInHole) return;
+        if (Math.abs(a.x - player.x) > 900 || Math.abs(a.y - player.y) > 700) return;
+        if (a.digging) {
+            if (Math.random() < 0.35) {
+                const px = a.x + Math.cos(a.angle) * 10;
+                const py = a.y + Math.sin(a.angle) * 10;
+                createParticles(px, py, Math.random() < 0.5 ? "#6d4c41" : "#8d6e63", 2, 0.85, a.angle + Math.PI);
             }
-        } else {
-            b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5 * state.dt);
-            b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5 * state.dt);
+        } else if (a.run && Math.random() < 0.65) {
+            createParticles(a.x - Math.cos(a.angle) * 14, a.y - Math.sin(a.angle) * 14, "#d7c7a1", 2, 0.65, a.angle + Math.PI);
         }
-
-        let batendoNaBordaB = false;
-        if (b.x <= 50) { b.x = 50; batendoNaBordaB = true; }
-        if (b.x >= MAP - 50) { b.x = MAP - 50; batendoNaBordaB = true; }
-        if (b.y <= 50) { b.y = 50; batendoNaBordaB = true; }
-        if (b.y >= MAP - 50) { b.y = MAP - 50; batendoNaBordaB = true; }
-        if (batendoNaBordaB) {
-            b.angle = Math.atan2(MAP / 2 - b.y, MAP / 2 - b.x) + (Math.random() - 0.5) * 0.5;
-            b.timer = 3 + Math.random() * 5;
-        }
-
-        if (b.hp <= 0 && b.active) {
-            b.active = false;
-            createParticles(b.x, b.y, "#ff4d4d", 10, 1.0, null, true);
-            createParticles(b.x, b.y, "#ffffff", 5);
-        }
-    }
+    });
 
     if (player.attacking && weapons[player.weapon].style === "fishing_rod") {
         const ax = player.anzolDestX, ay = player.anzolDestY;
@@ -1249,8 +1111,6 @@ export function update() {
     player.oldX = player.x;
     player.oldY = player.y;
 
-    handleFishRespawn();
-    cleanDeadFishes();
     hintSystem.update();
     gerenciarSonsNoturnos();
     gerenciarSonsDiurnos(passouUmSegundo);

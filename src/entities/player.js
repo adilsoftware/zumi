@@ -13,7 +13,7 @@ import { createParticles } from './particles.js';
 import { hintSystem } from '../ui/hud.js';
 import { mouse } from '../ui/input.js';
 import { criarSacolaDeItens } from '../ui/menus.js';
-import { enviarDanoEstrutura, enviarEstrutura, enviarEstruturaDestruida, enviarTiroFlecha, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
+import { enviarDanoEstrutura, enviarEvento, enviarEstrutura, enviarEstruturaDestruida, enviarTiroFlecha, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
 
 export const player = {
   x: MAP / 2, 
@@ -115,14 +115,9 @@ export function pescaPuxar() {
 function finalizarPesca(sucesso, mensagem) {
     pescaGame.ativa = false;
     if (sucesso) {
-        fishes.forEach(f => {
-            if (f.presoNoAnzol && f.alive) {
-                f.alive = false;
-                f.presoNoAnzol = false;
-            }
-        });
         const guardou = adicionarAoInventario("fish", 1);
         if (guardou) {
+            enviarEvento("fish-caught", {}); // o mundo decide qual peixe saiu da água
             createParticles(player.x, player.y, "#ffffff", 14, 1.2, null, false, true);
             tocarSom(SONS.agua_anzol);
             tocarSom(SONS.pesca_sucesso);
@@ -169,7 +164,6 @@ export function atualizarMinigamePesca(dt) {
 
     // Dentro da zona verde o progresso sobe; fora dela, desce
     const dentro = Math.abs(g.tensao - g.alvo) <= g.largura / 2;
-    if (dentro) g.prog += dt / 100;
     if (dentro) {
         g.prog += dt / 100;
         tocarSomMolinete(g.tensao, false);
@@ -500,30 +494,20 @@ export function gastarDoInventario(itemId, quantidade) {
     }
 }
 export function cancelarPescaria() {
+    const estavaPescando = state.isFishing || pescaGame.ativa;
     pescaGame.ativa = false;
     state.isFishing = false;
     state.fishBite = false;
     player.attacking = false;
     player.attackProgress = 0;
-    // Solta todos os peixes que estavam presos
-    fishes.forEach(f => {
-        if (f.presoNoAnzol) {
-            f.presoNoAnzol = false;
-            f.assustado = true; // Eles fogem ao cancelar
-        }
-    });
+    // Solta o peixe preso: o mundo faz ele fugir
+    if (estavaPescando) enviarEvento("fish-released", {});
 }
 // --- FUNÇÃO AUXILIAR DE PESCA CORRIGIDA (DESTRAVA O ATAQUE IMEDIATAMENTE) ---
 export function resetPesca(assustarPeixes) {
+    const estavaPescando = state.isFishing || pescaGame.ativa;
     pescaGame.ativa = false;
-    fishes.forEach(f => {
-        if (f.presoNoAnzol) {
-            f.presoNoAnzol = false;
-            f.assustado = true;
-            if (isNaN(f.x) || f.x === null) f.x = player.x;
-            if (isNaN(f.y) || f.y === null) f.y = (rivers[0] ? rivers[0].y + 100 : player.y);
-        }
-    });
+    if (estavaPescando) enviarEvento("fish-released", {}); // sem efeito se o peixe já foi pescado
 
     state.isFishing = false;
     state.fishBite = false;

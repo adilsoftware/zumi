@@ -70,18 +70,32 @@ function sanitizarChatServidor(raw) {
     return temPalavraProibida(limpo) ? "***" : limpo;
 }
 
-const rooms = {};
+const PUBLIC_SERVERS = new Set(["brasil", "argentina", "eua", "europa", "japao"]);
+const MAX_PRIVATE_ROOMS = 100;
+const rooms = Object.create(null);
+
+function sanitizeRoomId(raw) {
+    const id = String(raw || "brasil").trim().toLowerCase();
+    if (PUBLIC_SERVERS.has(id)) return id;
+    if (/^priv_[a-z0-9_-]{3,10}$/.test(id)) return id;
+    return "brasil";
+}
 
 function getRoom(serverId = "brasil") {
-    const id = String(serverId || "brasil").toLowerCase();
-    if (!rooms[id]) {
+    const id = sanitizeRoomId(serverId);
+    if (!Object.hasOwn(rooms, id)) {
+        if (id.startsWith("priv_")) {
+            const privateCount = Object.keys(rooms).filter(k => k.startsWith("priv_")).length;
+            if (privateCount >= MAX_PRIVATE_ROOMS) return null;
+        }
         const seed = Math.floor(100000 + Math.random() * 899999);
         const sim = createWorldSim({
             seed,
             onEmit: (ev, payload) => {
-                if (ev === "take-damage") {
+                // eventos com targetId (dano, prisão da onça, peixe mordendo...) vão só para o jogador alvo
+                if (payload && payload.targetId !== undefined) {
                     const sock = io.sockets.sockets.get(payload.targetId);
-                    if (sock) sock.emit("take-damage", payload);
+                    if (sock) sock.emit(ev, payload);
                     return;
                 }
                 io.to(id).emit(ev, payload);
@@ -100,6 +114,19 @@ function getRoom(serverId = "brasil") {
     rooms[id].emptySince = null;
     return rooms[id];
 }
+
+app.get("/api/servers", (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    const info = {};
+    ["brasil", "argentina", "eua", "europa", "japao"].forEach(id => {
+        const r = Object.hasOwn(rooms, id) ? rooms[id] : null;
+        info[id] = {
+            players: r ? Object.keys(r.players).length : 0,
+            max: MAX_PLAYERS_PER_ROOM
+        };
+    });
+    res.json(info);
+});
 
 app.get("/api/servers", (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -167,6 +194,10 @@ io.on("connection", (socket) => {
 
     socket.on("join-server", (data = {}) => {
         const room = getRoom(data.serverId || "brasil");
+        if (!room) {
+            socket.emit("server-full", "Limite de salas privadas atingido no momento. Tente novamente em instantes!");
+            return;
+        }
         if (!room.players[socket.id] && Object.keys(room.players).length >= MAX_PLAYERS_PER_ROOM) {
             socket.emit("server-full", `Este servidor atingiu o limite de ${MAX_PLAYERS_PER_ROOM} jogadores! Escolha outra região.`);
             return;
@@ -193,7 +224,9 @@ io.on("connection", (socket) => {
             daysSurvived: 1, kills: 0,
             clanId: null, clanTag: "",
             name: nomeSeguro,
-            bushSession: 0
+            bushSession: 0,
+            stamina: 100, maxStamina: 100, exhausted: false,
+            hook: null, fishOn: null, pinnedBy: null
         };
 
         const sim = room.sim;
@@ -210,11 +243,8 @@ io.on("connection", (socket) => {
             destroyedResources: Object.keys(sim.destroyedResources).map(Number),
             pickedBushes: Object.keys(sim.pickedBushes).map(Number),
             clans: serializarClas(room),
-            entities: {
-                zombies: sim.zombies,
-                jaguars: sim.jaguars,
-                animals: sim.animals
-            }
+            entities: sim.getEntitiesSnapshot(),
+            ...sim.getWorldExtras()
         });
 
         console.log(`🟢 ${nomeSeguro} (${socket.id}) entrou em [${room.id}]`);
@@ -237,6 +267,11 @@ io.on("connection", (socket) => {
         p.hidden = data.hidden || false;
         p.inCabin = data.inCabin || false;
         if (p.hidden && !p.inCabin && !estavaNoMato) p.bushSession = (p.bushSession || 0) + 1;
+        if (Number.isFinite(data.stamina)) p.stamina = data.stamina;
+        if (Number.isFinite(data.maxStamina)) p.maxStamina = data.maxStamina;
+        p.exhausted = Boolean(data.exhausted);
+        p.hook = (data.hook && Number.isFinite(data.hook.x) && Number.isFinite(data.hook.y))
+            ? { x: data.hook.x, y: data.hook.y } : null;
         if (data.daysSurvived !== undefined) p.daysSurvived = data.daysSurvived;
         if (data.kills !== undefined) p.kills = data.kills;
         if (data.name !== undefined) p.name = sanitizarNomeServidor(data.name);
@@ -460,10 +495,21 @@ io.on("connection", (socket) => {
         room.sim.hitEntity(kind, id, damage, socket.id, Date.now());
     });
 
+    // 🎮 Eventos do jogador que a simulação compartilhada entende (plantar, colher, cama, debater, pesca)
+    for (const ev of ["plant-seed", "harvest-plantation", "respawn-bed", "struggle", "fish-caught", "fish-released"]) {
+        socket.on(ev, (data) => {
+            const room = rooms[socket.data.roomId];
+            if (!room || !room.players[socket.id]) return;
+            room.sim.clientEvent(socket.id, ev, data, Date.now());
+        });
+    }
+
     socket.on("disconnect", () => {
         console.log("JOGADOR SAIU:", socket.id);
         const room = rooms[socket.data.roomId];
         if (room) {
+            room.sim.fishReleased(socket.id);
+            delete room.sim.lastStruggleAt[socket.id];
             if (limparPedidosDoJogador(room, socket.id)) emitirClas(room);
             removerDoClaAtual(room, socket.id);
             delete room.players[socket.id];
@@ -508,6 +554,14 @@ setInterval(() => {
         room.sim.tickStep(dt, agora);
         if (Object.keys(room.players).length > 0) {
             io.to(room.id).emit("entities-update", room.sim.getEntitiesSnapshot());
+            // pássaros e peixes: só para quem está perto, a 10 Hz (rede leve)
+            room.wildTick = (room.wildTick || 0) + 1;
+            if (room.wildTick % 2 === 0) {
+                for (const [pid, p] of Object.entries(room.players)) {
+                    const sock = io.sockets.sockets.get(pid);
+                    if (sock) sock.emit("wildlife-update", room.sim.getWildlifeFor(p));
+                }
+            }
         }
     });
 }, 50);

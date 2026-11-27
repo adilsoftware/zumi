@@ -11,7 +11,7 @@ import { createParticles } from '../entities/particles.js';
 import { CORES_MARCADOR, adicionarAoInventario, camaAtiva, corPicker, fecharAtaques, gastarDoInventario, 
 player, resetPesca, sincronizarRecursosDaMochila } from '../entities/player.js';
 import { hintSystem, wrapText } from './hud.js';
-import { enviarBauAtualizado, enviarCorEstrutura } from '../net/multiplayer.js';
+import { enviarBauAtualizado, enviarCorEstrutura, enviarEvento } from '../net/multiplayer.js';
 import { canvas, ctx, isLowPerf, isMobile, jaguars, state } from '../core/state.js';
 import { gpCursorPos, mouse } from './input.js';
 
@@ -283,21 +283,8 @@ export function renascerNaCama() {
     corPicker.ativo = false;
     resetPesca(false);
 
-    // Proteção de nascimento: zumbis e onças por perto são afastados
-    state.zombies.forEach(z => {
-        if (z.active && Math.hypot(z.x - cama.x, z.y - cama.y) < 350) { z.active = false; z.noExplode = true; }
-    });
-    jaguars.forEach(j => {
-        if (j.alive) {
-            const dj = Math.hypot(j.x - cama.x, j.y - cama.y);
-            if (dj < 350) {
-                const ang = Math.atan2(j.y - cama.y, j.x - cama.x);
-                j.x = Math.max(60, Math.min(MAP - 60, cama.x + Math.cos(ang) * 600));
-                j.y = Math.max(60, Math.min(MAP - 60, cama.y + Math.sin(ang) * 600));
-                j.estado = "vadiando";
-            }
-        }
-    });
+    // 🛏️ Proteção de nascimento: quem afasta zumbis e onças é o mundo (worldSim) — igual no single e no multi
+    enviarEvento("respawn-bed", { bedId: cama.id });
 
     state.bedRespawnDisponivel = false;
     document.getElementById("gameOver").style.display = "none";

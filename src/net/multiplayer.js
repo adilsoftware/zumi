@@ -1,14 +1,12 @@
 import { io } from "https://cdn.socket.io/4.8.4/socket.io.esm.min.js";
-import { ESTRUTURAS_BASE, adicionarAoInventario, colocarEstruturaBase, destruirEstrutura, drawPlayer, marcadoresBase, player } from '../entities/player.js';
-import { LIMITES } from '../data/recipes.js';
-import { LUAS } from '../data/moons.js';
-import { arrows, canvas, isMobile, jaguars, state, zombieSpits } from '../core/state.js';
+import { ESTRUTURAS_BASE, colocarEstruturaBase, drawPlayer, marcadoresBase, player } from '../entities/player.js';
+import { EVENTOS_DO_SIM, aplicarEstadoMundo, aplicarExtrasMundo, ingerirFauna, interpolarFauna, tratarEventoSim } from './simEvents.js';
+import { arrows, canvas, isMobile, jaguars, state } from '../core/state.js';
 import { createParticles } from '../entities/particles.js';
-import { SONS, tocarSom, tocarSomExplosao, tocarSomLua, tocarSomTrovao } from '../audio/sounds.js';
+import { SONS, tocarSom } from '../audio/sounds.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { hintSystem } from '../ui/hud.js';
 import { limparTextoChat } from './nameFilter.js';
-import { criarZonaFogoRaio, weatherState } from '../world/weather.js';
 
 export const SERVERS = {
     brasil:    { name: "🇧🇷 Brasil", room: "brasil", url: null },
@@ -22,6 +20,8 @@ let socket = null;
 let onWorldInitCallback = null;
 let pendingJoin = null;
 let onServerFullCallback = null;
+
+export { aplicarEstadoMundo, aplicarExtrasMundo };
 
 export const otherPlayers = {};
 let localBridge = null;
@@ -207,47 +207,6 @@ export function fecharPainelCla() {
     if (p) p.style.display = "none";
 }
 
-export function aplicarEstadoMundo(data) {
-    if (!data) return;
-    const eraDia = state.isDay;
-    const climaAnterior = weatherState.current;
-
-    if (data.worldTime !== undefined) state.worldTime = data.worldTime;
-    if (data.isDay !== undefined) state.isDay = data.isDay;
-    if (data.dayCount !== undefined) state.dayCount = data.dayCount;
-    if (data.isBloodMoon !== undefined) state.isBloodMoon = data.isBloodMoon;
-
-    if (data.currentMoonId !== undefined) {
-        state.currentMoon = data.currentMoonId ? (LUAS.find(l => l.id === data.currentMoonId) || null) : null;
-    }
-
-    if (eraDia && !state.isDay) {
-    state.avisouAnoitecer = false;
-    if (state.isBloodMoon) {
-        state.showBloodMoonText = 180;
-        tocarSomLua(null, true);
-    } else if (state.currentMoon) {
-        state.moonBannerTimer = 300;
-        tocarSomLua(state.currentMoon.id, false);
-    }
-}
-    if (data.weather && data.weather !== climaAnterior) {
-        weatherState.current = data.weather;
-        weatherState.isRaining = (data.weather === "rain" || data.weather === "storm");
-        state.isRaining = weatherState.isRaining;
-        state.currentWeather = data.weather;
-
-        if (state.isGameStarted && !player.dead) {
-            if (data.weather === "cloudy") hintSystem.show("O céu está ficando nublado...", "tip");
-            else if (data.weather === "rain") hintSystem.show("Começou a chover!", "tip");
-            else if (data.weather === "storm") {
-                hintSystem.show("TEMPESTADE SE APROXIMANDO! Cuidado com os raios!", "alert");
-                weatherState.rainTextTimer = 240;
-            }
-        }
-    }
-}
-
 export function sincronizarEntidadesRede(ent) {
     if (!ent) return;
 
@@ -271,7 +230,18 @@ export function sincronizarEntidadesRede(ent) {
                     isDashing: s.isDashing ?? item.isDashing,
                     burning: Boolean(s.burning),
                     mutation: s.mutation ?? item.mutation ?? null,
-                    dashState: s.dashState ?? item.dashState ?? "idle"
+                    dashState: s.dashState ?? item.dashState ?? "idle",
+                    isMad: s.isMad ?? item.isMad,
+                    fleeing: s.fleeing ?? item.fleeing,
+                    mode: s.mode ?? item.mode,
+                    atk: s.atk ?? item.atk,
+                    paw: s.paw ?? item.paw,
+                    lp: s.lp ?? item.lp,
+                    isInHole: s.h !== undefined ? Boolean(s.h) : item.isInHole,
+                    crippled: s.cr !== undefined ? Boolean(s.cr) : item.crippled,
+                    run: s.run !== undefined ? Boolean(s.run) : item.run,
+                    cp: s.cp !== undefined ? s.cp : (item.cp ?? null),
+                    digging: s.dig !== undefined ? Boolean(s.dig) : item.digging
                 });
             }
             novaLista.push(item);
@@ -291,12 +261,13 @@ export function sincronizarEntidadesRede(ent) {
         }
         return { ...s, active: true, atkCooldown: 0 };
     });
-    if (Array.isArray(ent.jaguars)) atualizarLista(jaguars, ent.jaguars, (s) => ({ ...s, alive: true }));
-    if (Array.isArray(ent.animals)) atualizarLista(state.animals, ent.animals, (s) => ({ ...s, alive: true, color: "#8d6e63" }));
+if (Array.isArray(ent.jaguars)) atualizarLista(jaguars, ent.jaguars, (s) => ({ ...s, alive: true, cp: s.cp ?? null }));
+if (Array.isArray(ent.animals)) atualizarLista(state.animals, ent.animals, (s) => ({ ...s, alive: true, color: "#8d6e63", isInHole: Boolean(s.h), crippled: Boolean(s.cr), run: Boolean(s.run), digging: Boolean(s.dig) }));
 }
 
 export function interpolarEntidadesRede(dt) {
     if (!state.isMultiplayer) return;
+    interpolarFauna(dt);
     const f = Math.min(0.85, 0.22 * dt);
     const lerpLista = (lista) => {
         for (let i = 0; i < lista.length; i++) {
@@ -333,6 +304,15 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
 
     socket = io(getServerUrl(serverId), { transports: ["websocket", "polling"] });
 
+    // 🌍 Tudo o que a simulação do mundo avisa passa pelo MESMO tratador usado no singleplayer
+    EVENTOS_DO_SIM.forEach((ev) => {
+        socket.on(ev, (data) => {
+            tratarEventoSim(ev, data, { meuId: socket.id, ehRede: true });
+            if (ev === "take-damage") enviarPosicao();
+        });
+    });
+    socket.on("wildlife-update", (w) => ingerirFauna(w));
+
     socket.on("connect", () => {
         console.log("🟢 CONECTADO AO MULTIPLAYER! ID:", socket.id);
         if (pendingJoin) socket.emit("join-server", pendingJoin);
@@ -357,7 +337,6 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         cb(msg);
     }
     });
-    socket.on("world-state", (data) => aplicarEstadoMundo(data));
 
    socket.on("clans-update", (clans) => {
         state.clans = clans || [];
@@ -397,86 +376,13 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         if (errEl) { errEl.textContent = msg; errEl.style.display = "block"; }
     });
 
-    socket.on("weather-lightning", ({ x, y }) => {
-        if (!state.isGameStarted || player.dead) return;
-        weatherState.lightningFlash = 1.0;
-        state.screenShake = Math.max(state.screenShake, 16);
-        try { tocarSomTrovao(state.musicEnabled); } catch (e) {}
-
-        const segmentos = [];
-        let currX = x + (Math.random() - 0.5) * 180;
-        let currY = y - 800;
-        for (let s = 0; s < 12; s++) {
-            const nextX = (s === 11) ? x : (currX + (x - currX) * 0.35 + (Math.random() - 0.5) * 45);
-            const nextY = currY + 800 / 12;
-            segmentos.push({ x1: currX, y1: currY, x2: nextX, y2: nextY });
-            currX = nextX; currY = nextY;
-        }
-        weatherState.activeLightnings.push({ x, y, segmentos, life: 9 });
-        createParticles(x, y, "#ffffff", 14, 2.0);
-        createParticles(x, y, "#ff9800", 10, 1.6);
-
-        if (Math.hypot(player.x - x, player.y - y) < player.r + 32) {
-            player.hp -= 20;
-            player.burnTimer = 180;
-            state.screenShake = Math.max(state.screenShake, 24);
-            hintSystem.show("VOCÊ FOI ATINGIDO POR UM RAIO! ENTRE NA ÁGUA!", "alert");
-        }
-        criarZonaFogoRaio(x, y);
-    });
 
     socket.on("entities-update", (ent) => {
         if (state.isMultiplayer) sincronizarEntidadesRede(ent);
     });
 
-    socket.on("entity-killed", ({ kind, id, killerId, x, y }) => {
-        if (kind === "zombie") {
-            const idx = state.zombies.findIndex(z => z.id === id);
-            if (idx !== -1) state.zombies.splice(idx, 1);
-            createParticles(x, y, "#6aff6a", 8, 1.0, null, true);
-        } else if (kind === "jaguar") {
-            const idx = jaguars.findIndex(j => j.id === id);
-            if (idx !== -1) jaguars.splice(idx, 1);
-            createParticles(x, y, "#d3a625", 10, 1.0, null, true);
-            if (killerId === socket.id) adicionarAoInventario("meat", 2);
-        } else if (kind === "animal") {
-            const idx = state.animals.findIndex(a => a.id === id);
-            if (idx !== -1) state.animals.splice(idx, 1);
-            createParticles(x, y, "#fce4ec", 8, 1.0, null, true);
-            if (killerId === socket.id) adicionarAoInventario("meat", 1);
-        }
-        if (killerId === socket.id && kind === "zombie") {
-            player.kills = (player.kills || 0) + 1;
-        }
-    });
 
-        socket.on("zombie-spit", (spit) => {
-        if (Math.hypot(spit.x - player.x, spit.y - player.y) < 900) {
-            tocarSom(SONS.cuspe_disparo);
-        }
-        zombieSpits.push({
-            x: spit.x, y: spit.y, vx: spit.vx, vy: spit.vy,
-            dist: 0, maxDist: 450, active: true,
-            damage: spit.damage || 12,
-            isFire: Boolean(spit.isFire),
-            isRadioactive: Boolean(spit.isRadioactive)
-        });
-    });
 
-        socket.on("zombie-exploded", ({ id, x, y, r, toxic }) => {
-        const idx = state.zombies.findIndex(z => z.id === id);
-        if (idx !== -1) state.zombies.splice(idx, 1);
-        state.explosions.push({ x, y, life: 26, max: 26, r: r || 140 });
-        createParticles(x, y, "#ff9800", 18, 2.2);
-        createParticles(x, y, "#ffeb3b", 12, 1.8);
-        createParticles(x, y, "#424242", 10, 1.4);
-        state.screenShake = Math.max(state.screenShake, 18);
-        try { tocarSomExplosao(Boolean(toxic)); } catch (e) {}
-        if (toxic) {
-            state.toxicClouds.push({ x, y, r: r || 140, life: 300, max: 300 });
-            createParticles(x, y, "#76ff03", 18, 2.0);
-        }
-    });
 
     socket.on("arrow-shot", (a) => {
         arrows.push({
@@ -526,21 +432,6 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         });
     });
 
-    socket.on("take-damage", (data) => {
-        if (player.dead) return;
-        player.hp -= data.damage;
-        if (data.knockAngle !== undefined) {
-            player.knockVX = Math.cos(data.knockAngle) * 9;
-            player.knockVY = Math.sin(data.knockAngle) * 9;
-            state.screenShake = Math.max(state.screenShake, 9);
-        } else {
-            state.screenShake = Math.max(state.screenShake, 5);
-        }
-        createParticles(player.x, player.y, "#ff4d4d", 8, 1.2, null, true);
-        tocarSom(SONS.dano_jogador);
-        state._playedHitSfxThisFrame = true;
-        enviarPosicao();
-    });
 
     socket.on("player-eliminated", (id) => {
         if (otherPlayers[id]) {
@@ -584,15 +475,7 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         }
     });
 
-    socket.on("structure-damaged", ({ id, hp }) => {
-        const r = state.resources.find(item => item.id === id && item.alive);
-        if (r) r.hp = hp;
-    });
 
-    socket.on("structure-destroyed", ({ id }) => {
-        const r = state.resources.find(item => item.id === id && item.alive);
-        if (r) destruirEstrutura(r, true);
-    });
 
     socket.on("resource-damaged", ({ mapIdx, hp }) => {
         const res = state.mapResourcesByIdx[mapIdx];
@@ -608,15 +491,6 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         }
     });
 
-    socket.on("resource-respawned", ({ mapIdx }) => {
-        const res = state.mapResourcesByIdx[mapIdx];
-        if (res && !res.alive) {
-            res.alive = true;
-            res.respawnTimer = 0;
-            res.hp = res.maxHp || 100;
-            if (res.ref) res.ref.active = true;
-        }
-    });
 
     socket.on("bush-picked", ({ bushIdx }) => {
         const b = state.bushesByIdx[bushIdx];
@@ -626,13 +500,6 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         }
     });
 
-    socket.on("bush-respawned", ({ bushIdx }) => {
-        const b = state.bushesByIdx[bushIdx];
-        if (b && b.isBerryBush) {
-            b.hasFruit = true;
-            b.respawnTimer = 0;
-        }
-    });
 }
 
 export function aplicarEstruturaRede(obj) {
@@ -697,6 +564,13 @@ export function enviarRecursoDanificado(mapIdx, hp) {
 export function enviarTiroFlecha(arrow) {
     if (!socket || !socket.connected) return;
     socket.emit("shoot-arrow", arrow);
+}
+
+// Eventos do jogador que o MUNDO decide (plantar, colher, cama, debater, pesca): mesmo contrato nos dois modos
+export function enviarEvento(ev, data = {}) {
+    if (!state.isMultiplayer) { localBridge?.clientEvent(ev, data); return; }
+    if (!socket || !socket.connected) return;
+    socket.emit(ev, data);
 }
 
 export function enviarDanoEntidade(kind, id, damage) {
@@ -768,6 +642,12 @@ export function causarDanoPvP(targetId, damage) {
     socket.emit("pvp-hit", { targetId, damage });
 }
 
+// posição do anzol (só enquanto a vara está lançada na água): o servidor decide qual peixe morde
+export function dadosDoAnzol() {
+    if (!state.isFishing || !player.attacking || player.anzolDestX == null || isNaN(player.anzolDestX)) return null;
+    return { x: player.anzolDestX, y: player.anzolDestY };
+}
+
 export function enviarPosicao() {
     if (!socket || !socket.connected || !state.isGameStarted) return;
     socket.emit("player-movement", {
@@ -783,6 +663,10 @@ export function enviarPosicao() {
         dead: player.dead,
         hidden: player.hidden,
         inCabin: player.inCabin,
+        stamina: player.stamina,
+        maxStamina: player.maxStamina,
+        exhausted: player.exhausted,
+        hook: dadosDoAnzol(),
         daysSurvived: player.daysSurvived || 1,
         kills: player.kills || 0,
         name: player.name || "Zumi.io"

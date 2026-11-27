@@ -15,7 +15,7 @@ import { corPicker, marcadoresBase, player } from './entities/player.js';
 import { semearFlores, spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
 import { entrarFullscreen, hintSystem } from './ui/hud.js';
 import { validarENormalizarNome } from './net/nameFilter.js';
-import { aplicarEstruturaRede, aplicarEstadoMundo, avisarMorteServidor, conectarMultiplayer, criarCla, desconectarMultiplayer, enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla, sincronizarEntidadesRede } from './net/multiplayer.js';
+import { aplicarEstruturaRede, aplicarEstadoMundo, aplicarExtrasMundo, avisarMorteServidor, conectarMultiplayer, criarCla, desconectarMultiplayer, enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla, sincronizarEntidadesRede } from './net/multiplayer.js';
 import { iniciarLocalSim } from './core/localSim.js';
 
 function loop(timestamp) {
@@ -144,8 +144,11 @@ function iniciarPartida(worldData = null) {
     state.zombies = [];
     state.animals = [];
     jaguars.length = 0;
+    birds.length = 0;
+    fishes.length = 0;
 
     aplicarEstadoMundo(worldData);
+    aplicarExtrasMundo(worldData); // tocas e plantações vêm do servidor
 
     if (Array.isArray(worldData.destroyedResources)) {
       worldData.destroyedResources.forEach(idx => {
@@ -167,10 +170,14 @@ function iniciarPartida(worldData = null) {
     }
     if (worldData.entities) {
       sincronizarEntidadesRede(worldData.entities);
-    } else {
-       iniciarLocalSim(state.worldSeed);
-     }
-
+    }
+  } else {
+    state.zombies = [];
+    state.animals = [];
+    jaguars.length = 0;
+    birds.length = 0;
+    fishes.length = 0;
+    iniciarLocalSim(state.worldSeed);
   }
 
   player.knockVX = 0;
@@ -533,7 +540,6 @@ export function inicializarMundo(seed = null) {
   flowers.forEach(f => addDecorGrid(f, "f"));
 }
 
-inicializarMundo(null);
 inicializarMundo(Math.floor(100000 + Math.random() * 899999));
 state.running = true;
 requestAnimationFrame(loop);
