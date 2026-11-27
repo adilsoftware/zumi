@@ -98,6 +98,7 @@ export const bushes = [];
 export const rocks = [];
 export const particles = [];
 export const rabbitHoles = [];
+export const birdNests = [];
 export const jaguars = [];
 export const birds = [];
 export const fishes = [];

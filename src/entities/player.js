@@ -427,12 +427,13 @@ function usarItem(index) {
 
     // TABELA OFICIAL ZUMI.IO
     const comidas = { 
-        "apple":   { f: 6,  h: 2.5,           cd: 120 }, 
-        "grape":   { f: 8,  h: 3,           cd: 120 }, 
-        "pepper":  { f: 4,  h: 2, s: 300,   cd: 120 }, // +25% velocidade por 5s
-        "coconut": { f: 20, h: 5,           cd: 180 }, // 3 segundos de pausa
-        "fish":    { f: 40, h: 10,          cd: 240 }, // 4 segundos de pausa
-        "meat":    { f: 50, h: 10,          cd: 270 }  // 50 de comida (1/2 da barra) e 4.5s de pausa
+        "apple":      { f: 6,  h: 2.5,         cd: 120 }, 
+        "grape":      { f: 8,  h: 3,           cd: 120 }, 
+        "pepper":     { f: 4,  h: 2, s: 300,   cd: 120 }, // +25% velocidade por 5s
+        "coconut":    { f: 20, h: 5,           cd: 180 }, // 3 segundos de pausa
+        "small_meat": { f: 20, h: 5,           cd: 180 }, // carne de pássaro/filhote
+        "fish":       { f: 40, h: 10,          cd: 240 }, // 4 segundos de pausa
+        "meat":       { f: 50, h: 10,          cd: 270 }  // 50 de comida (1/2 da barra) e 4.5s de pausa
     };
 
     if (comidas[item.id]) {
@@ -458,7 +459,7 @@ function usarItem(index) {
 }
 export function tentarComerFruta() {
     const item = player.slots[state.activeSlot];
-    const consumiveis = ["apple", "grape", "pepper", "meat", "fish", "coconut"];
+    const consumiveis = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "coconut"];
     if (item && consumiveis.includes(item.id)) {
         player.eatingItem = item.id;
         player.isLastFruit = (item.count <= 1);
@@ -569,7 +570,7 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
 
       if (key) {
           const offSoco = player.attackProgress * 15;
-          const visiveis = ["apple", "grape", "pepper", "sticks", "stone", "gold", "wood", "meat", "fish", "coconut", "arrow"];
+          const visiveis = ["apple", "grape", "pepper", "sticks", "stone", "gold", "wood", "meat", "small_meat", "fish", "coconut", "arrow"];
 
           if (visiveis.includes(key)) {
               ctxRef.save();

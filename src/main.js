@@ -9,7 +9,7 @@ import { SpatialGrid } from './world/spatialGrid.js';
 import { resetWeather } from './world/weather.js';
 import { iniciarMusicaProcedural } from './audio/music.js';
 import { draw } from './core/render.js';
-import { arrows, birds, bushes, fireflies, fishes, flowers, groundDetails, isMobile, jaguars, particles, rabbitHoles, state, zombieSpits } from './core/state.js';
+import { arrows, birdNests, birds, bushes, fireflies, fishes, flowers, groundDetails, isMobile, jaguars, particles, rabbitHoles, state, zombieSpits } from './core/state.js';
 import { update } from './core/update.js';
 import { corPicker, marcadoresBase, player } from './entities/player.js';
 import { semearFlores, spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
@@ -422,6 +422,7 @@ export function inicializarMundo(seed = null) {
   zombieSpits.length = 0;
   fireflies.length = 0;
   rabbitHoles.length = 0;
+  birdNests.length = 0;
   marcadoresBase.length = 0;
   SpatialGrid.clearStatic();
 

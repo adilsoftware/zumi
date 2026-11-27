@@ -512,7 +512,7 @@ if (k === "f") {
 window.addEventListener("contextmenu", e => {
     e.preventDefault();
     const itemAtivo = player.slots[state.activeSlot];
-    const consumiveis = ["apple", "grape", "pepper", "meat", "fish", "coconut"];
+    const consumiveis = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "coconut"];
     if (!state.inventoryOpen && !state.craftingOpen && itemAtivo && consumiveis.includes(itemAtivo.id)) {
         tentarComerFruta();
     }
@@ -835,7 +835,7 @@ export function atualizarControleMenusEAcoes(gp, dt) {
             state.currentStructureAngle = (state.currentStructureAngle === 0) ? Math.PI / 2 : 0;
             tocarSom(SONS.selecionar);
         } else {
-            const consumiveis = ["apple", "grape", "pepper", "meat", "fish", "coconut"];
+            const consumiveis = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "coconut"];
             const itemAtual = player.slots[state.activeSlot];
             if (itemAtual && consumiveis.includes(itemAtual.id)) {
                 tentarComerFruta();

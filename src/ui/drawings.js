@@ -242,6 +242,14 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
         ctx.beginPath(); ctx.arc(-10, -6, 3.5, 0, Math.PI*2); ctx.fill();
         ctx.beginPath(); ctx.arc(-13, -3, 3.5, 0, Math.PI*2); ctx.fill();
     }
+    else if (key === "small_meat") {
+        ctx.fillStyle = "#e57373";
+        ctx.beginPath(); ctx.ellipse(0, 0, 10, 6.5, Math.PI / 6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#b71c1c"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = "#ecf0f1";
+        ctx.beginPath(); ctx.arc(-7, -4, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(-9.5, -2, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
     else if (key === "fish") {
         ctx.fillStyle = "#3498db";
         ctx.beginPath(); ctx.ellipse(0, 0, 13, 7, 0, 0, Math.PI * 2); ctx.fill();

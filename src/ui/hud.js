@@ -330,11 +330,11 @@ export function drawMobileHUD() {
     ctx.fillText("🛡️", clanBtnX + clanBtnW / 2, clanBtnY + clanBtnH / 2 + 10);
 
     const itemAtivoM = player.slots[state.activeSlot];
-    const consumiveisM = ["apple", "grape", "pepper", "meat", "fish", "coconut"];
+    const consumiveisM = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "coconut"];
 
     if (itemAtivoM && consumiveisM.includes(itemAtivoM.id) && !state.inventoryOpen && !state.craftingOpen) {
         const eatBtnSize = 95, eatBtnX = canvas.width - 150, eatBtnY = canvas.height - 310;
-        const iconesAlimentos = { apple: "🍏", grape: "🍇", pepper: "🌶️", meat: "🍖", fish: "🐟", coconut: "🥥" };
+        const iconesAlimentos = { apple: "🍏", grape: "🍇", pepper: "🌶️", meat: "🍖", small_meat: "🍗", fish: "🐟", coconut: "🥥" };
         const iconeAtual = iconesAlimentos[itemAtivoM.id] || "🍏";
 
         ctx.save();

@@ -8,8 +8,7 @@ import { isInRiver, isInSand, rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { updateWeather, weatherState } from '../world/weather.js';
 import { gerenciarSonsDiurnos, gerenciarSonsNoturnos, iniciarDroneDiurno, iniciarDroneNoturno, pararDroneDiurno, pararDroneNoturno, pararMusicaProcedural } from '../audio/music.js';
-import { arrows, birds, bushes, canvas, dayGains, dayOscs, droneGains, droneOscs, fishes, isMobile, jaguars, particles, rabbitHoles, state,
-zombieSpits } from './state.js';
+import { arrows, birdNests, birds, bushes, canvas, dayGains, dayOscs, droneGains, droneOscs, fishes, isMobile, jaguars, particles, rabbitHoles, state, zombieSpits } from './state.js';
 import { luaMult } from '../entities/enemies.js';
 import { createParticles } from '../entities/particles.js';
 import { ESTRUTURAS_ATRAVESSAVEIS, ESTRUTURAS_BASE, adicionarAoInventario, atualizarMinigamePesca, camX, camY, contarFlechas, destruirEstrutura, feedbackFerramentaFraca, flechaBateuEmObstaculo, iniciarMinigamePesca, pescaGame, player, resetPesca, shootArrowCharged } from '../entities/player.js';
@@ -115,6 +114,33 @@ export function update() {
         atualizarSomPassos(false, false, false, false, 1);
         state.musicaAtiva = "none";
         state.transicionandoMusica = false;
+
+        if (state.isGameStarted) {
+            if (!state.isMultiplayer) tickLocalSim(state.dt, agora, passouUmSegundo);
+            updateWeather(state.dt, passouUmSegundo, state.dayCount, player, hintSystem, state.isGameStarted, createParticles,
+                (val) => { state.screenShake = Math.max(state.screenShake, val); }, true);
+            for (let ti = state.toxicClouds.length - 1; ti >= 0; ti--) {
+                const tc = state.toxicClouds[ti]; tc.life -= state.dt;
+                if (tc.life <= 0) state.toxicClouds.splice(ti, 1);
+            }
+            for (let ei = state.explosions.length - 1; ei >= 0; ei--) {
+                state.explosions[ei].life -= state.dt;
+                if (state.explosions[ei].life <= 0) state.explosions.splice(ei, 1);
+            }
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i]; p.x += p.vx; p.y += p.vy; p.life -= state.dt;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+            for (let i = arrows.length - 1; i >= 0; i--) {
+                const a = arrows[i]; a.x += a.vx; a.y += a.vy; a.dist += Math.hypot(a.vx, a.vy);
+                if (a.dist > a.maxDist) arrows.splice(i, 1);
+            }
+            for (let i = zombieSpits.length - 1; i >= 0; i--) {
+                const s = zombieSpits[i]; s.x += s.vx * state.dt; s.y += s.vy * state.dt; s.dist += Math.hypot(s.vx, s.vy) * state.dt;
+                if (s.dist > s.maxDist) zombieSpits.splice(i, 1);
+            }
+            if (state.screenShake > 0) state.screenShake = Math.max(0, state.screenShake - 0.4 * state.dt);
+        }
         return;
     }
 
@@ -219,8 +245,18 @@ export function update() {
 
     if (passouUmSegundo) {
         state.zombies.forEach(z => {
-            if (z.active && z.mutation === "radioactive") {
+            if (!z.active) return;
+            if (z.mutation === "radioactive") {
                 createParticles(z.x, z.y, "#76ff03", 4, 0.65);
+            } else if (z.mutation === "purple_titan") {
+                const formas = ["diamond", "star", "ring"];
+                const cores = ["#ad1457", "#c2185b", "#ce93d8", "#ba68c8"];
+                for (let k = 0; k < 3; k++) {
+                    const ang = Math.random() * Math.PI * 2;
+                    const px = z.x + Math.cos(ang) * (z.r * 0.7);
+                    const py = z.y + Math.sin(ang) * (z.r * 0.7);
+                    createParticles(px, py, cores[Math.floor(Math.random() * cores.length)], 1, 0.35, ang, false, false, formas[k]);
+                }
             }
         });
     }
@@ -312,6 +348,7 @@ export function update() {
                 tocarSom("SINTETIZADOR_FOME");
                 state.ultimoRonco = agora;
             }
+            player.lastDamageCause = "🍖 Você morreu de fome!";
         }
 
         if (player.burnTimer > 0) {
@@ -322,6 +359,7 @@ export function update() {
                 const velocidadeApagar = state.isRaining ? 2.5 : 1.0;
                 player.burnTimer -= velocidadeApagar * state.dt;
                 player.hp -= 0.12 * state.dt;
+                player.lastDamageCause = "🔥 Você morreu queimado!";
                 if (state.isRaining && Math.random() < 0.25) createParticles(player.x, player.y, "#e0e0e0", 2, 0.5);
                 else if (Math.random() < 0.3) createParticles(player.x, player.y, "#ff5722", 2, 0.5);
             }
@@ -335,6 +373,7 @@ export function update() {
             if (player.radTickTimer <= 0) {
                 player.hp -= 2.5;
                 player.radTickTimer = 90;
+                player.lastDamageCause = "☢️ Você morreu envenenado por radiação!";
                 createParticles(player.x, player.y, "#76ff03", 6, 0.85);
                 tocarSom(SONS.radiacao_tick);
                 state._playedHitSfxThisFrame = true;
@@ -346,6 +385,7 @@ export function update() {
             if (passouUmSegundo && !hintSystem.activeAlert) {
                 hintSystem.show("PERIGO: Você está congelando! Aproxime-se de uma fogueira ou equipe uma tocha!", "alert");
             }
+            player.lastDamageCause = "🥶 Você morreu congelado!";
         }
 
         if (player.food > player.maxFood * 0.75 && player.hp < player.maxHp) {
@@ -381,7 +421,9 @@ export function update() {
                 localStorage.setItem("zumi_record_dias", state.dayCount);
                 recorde = state.dayCount;
             }
-
+            const causeEl = document.getElementById("deathCause");
+            if (causeEl) causeEl.textContent = player.lastDamageCause || "💀 Você não resistiu aos perigos da floresta!";
+            
             document.getElementById("deathMsg").innerHTML = `Você sobreviveu por ${state.dayCount} dias!<br>Seu Recorde: ${recorde} dias.`;
             prepararTelaDeMorte();
             document.getElementById("gameOver").style.display = "flex";
@@ -856,9 +898,17 @@ export function update() {
             });
             rabbitHoles.forEach(h => {
                 if (Math.hypot(hx - h.x, hy - h.y) < (h.r || 18) + 16) {
+                    h._hitUntil = agora + 5000;
                     tocarSom(SONS.plantar);
                     createParticles(hx, hy, "#6d4c41", 6, 0.9, player.angle);
                     aplicarDanoEnt("hole", h.id, w.damage);
+                }
+            });
+            birdNests.forEach(n => {
+                if (Math.hypot(hx - n.x, hy - n.y) < (n.r || 16) + 14) {
+                    tocarSom(SONS.madeira);
+                    createParticles(hx, hy, "#8d6e63", 5, 0.8, player.angle);
+                    aplicarDanoEnt("nest", n.id, w.damage);
                 }
             });
             Object.keys(otherPlayers).forEach(id => {
@@ -1007,6 +1057,7 @@ export function update() {
         const d = Math.hypot(player.x - s.x, player.y - s.y);
         if (d < player.r + 6 && s.active) {
             player.hp -= s.damage;
+            player.lastDamageCause = s.isRadioactive ? "☢️ Morto por ácido radioativo!" : (s.isFire ? "🔥 Queimado por ácido em chamas!" : "🧪 Morto por um Zumbi Cuspidor!");
             s.active = false;
             createParticles(player.x, player.y, s.isFire ? "#ff5722" : (s.isRadioactive ? "#76ff03" : "#2ecc71"), 8, 0.9);
             tocarSom(SONS.cuspe_acerto);
@@ -1066,7 +1117,7 @@ export function update() {
         if (!s.active) zombieSpits.splice(i, 1);
     }
 
-    // 🐇 Poeira na fuga acelerada e terra voando enquanto o coelho cava a toca
+    // 🐇 Poeira na fuga acelerada (a cada ~17 frames) e terra voando enquanto o coelho cava a toca
     state.animals.forEach(a => {
         if (!a.alive || a.isInHole) return;
         if (Math.abs(a.x - player.x) > 900 || Math.abs(a.y - player.y) > 700) return;
@@ -1076,8 +1127,14 @@ export function update() {
                 const py = a.y + Math.sin(a.angle) * 10;
                 createParticles(px, py, Math.random() < 0.5 ? "#6d4c41" : "#8d6e63", 2, 0.85, a.angle + Math.PI);
             }
-        } else if (a.run && Math.random() < 0.65) {
-            createParticles(a.x - Math.cos(a.angle) * 14, a.y - Math.sin(a.angle) * 14, "#d7c7a1", 2, 0.65, a.angle + Math.PI);
+        } else if (a.run) {
+            a._dustTimer = (a._dustTimer || 0) + state.dt;
+            if (a._dustTimer >= 17) {
+                a._dustTimer = 0;
+                createParticles(a.x - Math.cos(a.angle) * 14, a.y - Math.sin(a.angle) * 14, "#d7c7a1", 3, 0.55, a.angle + Math.PI);
+            }
+        } else {
+            a._dustTimer = 17; // solta logo no início da próxima fuga, depois a cada 17 frames
         }
     });
 

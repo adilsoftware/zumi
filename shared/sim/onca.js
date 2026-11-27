@@ -1,7 +1,7 @@
 // 🐆 IA COMPARTILHADA DA ONÇA
 
 export const ONCA = {
-  NEUTRA: false,              // false = ataca se o jogador se aproximar fora dos arbustos (ou se provocada)
+  NEUTRA: true,               // false = ataca se o jogador se aproximar fora dos arbustos (ou se provocada)
   VER_COELHO: 380,            // distância em que ela percebe um coelho
   ALCANCE_PULO_COELHO: 200,   // rasteja até esta distância e então pula
   ALCANCE_PULO_ALVO: 235,     // distância máxima para pular em jogador/zumbi
@@ -27,10 +27,13 @@ export function estadoInicialOnca() {
   return {
     mode: "wander",          // wander | crouch | pounce | recover | serious | pin | finish | feed | flee
     modeUntil: 0, modeSince: 0, armed: false, armedAt: 0,
-    prey: null, preyId: null, leapKind: null,
+    prey: null, preyId: null, leapKind: null, chasePrey: null, chasePid: null,
     huntReadyAt: 0, huntCheckAt: 0, nextPounceAt: 0,
     seriousUntil: 0, seriousSince: 0, provoker: null, charging: false,
     chasingPlayerId: null,
+    sex: Math.random() < 0.5 ? "M" : "F",
+    isBaby: false, growAt: 0, motherId: null, fatherId: null,
+    loveUntil: 0, mateCooldownAt: 0, courtWith: null, courtSec: 0,
     circleSide: Math.random() < 0.5 ? 1 : -1,
     pinPid: null, pinUntil: 0, pinBiteT: 0,
     leapT: 0, leapDur: 0, leapFromX: 0, leapFromY: 0, leapToX: 0, leapToY: 0, hitDone: false,
@@ -54,7 +57,8 @@ export function provocarOnca(j, quem, now) {
   } else if (!(j.provoker && j.provoker.kind === "player" && quem.kind === "zombie")) {
     j.provoker = quem;
   }
-  if (j.mode === "wander" || j.mode === "finish" || j.mode === "feed" || (j.mode === "crouch" && j.leapKind === "rabbit")) {
+  if (j.mode === "wander" || j.mode === "chase" || j.mode === "alert" || j.mode === "finish" || j.mode === "feed" || (j.mode === "crouch" && j.leapKind === "rabbit")) {
+    j.chasePid = null;
     mudarModo(j, "serious", now);
   }
 }
@@ -66,7 +70,7 @@ export function aliviarPin(j, ms) {
 
 export function atualizarOnca(j, env) {
   tick(j, env);
-  j.estado = (j.mode === "serious" || j.mode === "crouch" || j.mode === "pounce" || j.mode === "pin") ? "cacando" : "vadiando";
+  j.estado = (j.mode === "serious" || j.mode === "chase" || j.mode === "crouch" || j.mode === "pounce" || j.mode === "pin") ? "cacando" : "vadiando";
   if (j.mode !== "pounce") j.lp = 0;
 
   if (!j.alive || j.fleeing) {
@@ -77,6 +81,8 @@ export function atualizarOnca(j, env) {
     j.chasingPlayerId = j.preyId;
   } else if (j.mode === "serious" && j.provoker && j.provoker.kind === "player") {
     j.chasingPlayerId = j.provoker.id;
+  } else if (j.mode === "chase") {
+    j.chasingPlayerId = j.chasePid;
   } else {
     j.chasingPlayerId = null;
   }
@@ -144,7 +150,21 @@ function obterAlvo(j, env) {
 }
 
 function voltar(j, env) {
-  mudarModo(j, j.seriousUntil > env.now ? "serious" : "wander", env.now);
+  if (j.seriousUntil > env.now) {
+    j.chasePrey = null;
+    mudarModo(j, "serious", env.now);
+    return;
+  }
+  const presa = j.chasePrey;
+  j.chasePrey = null;
+  if (presa && presa.alive && !presa.isInHole && !env.emRio(presa.x, presa.y) &&
+      hip(presa.x - j.x, presa.y - j.y) <= ONCA.VER_COELHO) {
+    j.prey = presa;
+    j.leapKind = "rabbit";
+    mudarModo(j, presa.crippled ? "finish" : "crouch", env.now, presa.crippled ? 9000 : 0);
+    return;
+  }
+  mudarModo(j, "wander", env.now);
 }
 
 function encerrarSerio(j, now) {
@@ -197,22 +217,41 @@ function tick(j, env) {
   }
 
   if (j.seriousUntil && now > j.seriousUntil) encerrarSerio(j, now);
-
-  // Reatividade clássica ao jogador:
-  // - Fora do arbusto: detecta em < 420px; se chegar muito perto (< 250px), ativa perseguição feroz imediata (dash + vel máx)
-  // - Escondido no arbusto: só percebe na distância mínima de contato físico
-  if (!ONCA.NEUTRA && !j.seriousUntil && alvoP && !alvoP.inCabin) {
+  // 🐆 Comportamento do FILHOTE DE ONÇA:
+  // Acompanha os pais; se vê jogador, entra em posição de alerta sem atacar (só ataca se apanhar!)
+  if (j.isBaby && !j.seriousUntil) {
+    const contatoMato = alvoP && !alvoP.inCabin && alvoP.hidden && distP <= j.r + (alvoP.r || 20) + 12;
+    const abertoPerto = alvoP && !alvoP.inCabin && !alvoP.hidden && distP < 240;
+    if (contatoMato || abertoPerto) {
+      j.mode = "alert";
+      j.angle = atan(alvoP.y - j.y, alvoP.x - j.x);
+      return;
+    }
+    j.mode = "wander";
+    const pais = env.jaguars || [];
+    const pai = pais.find(p => p.alive && p.id === j.motherId) || pais.find(p => p.alive && p.id === j.fatherId);
+    if (pai) {
+      const dp = hip(pai.x - j.x, pai.y - j.y);
+      j.angle = atan(pai.y - j.y, pai.x - j.x);
+      if (dp > 62) andar(j, j.angle, Math.min(j.speed, dp > 150 ? j.speed * 1.15 : 3.2), env);
+    } else {
+      vagar(j, env, 0.85);
+    }
+    return;
+  }
+  // Avanço territorial (SEM olhos vermelhos e SEM salto/bote): só corre atrás e morde se chegar perto demais
+  if (!j.seriousUntil && alvoP && !alvoP.inCabin) {
     const contatoMato = alvoP.hidden && distP <= j.r + (alvoP.r || 20) + 12;
-    const aberto = !alvoP.hidden && distP < 420;
-    if (contatoMato || aberto) {
-      provocarOnca(j, { kind: "player", id: alvoP.id }, now);
-      if (contatoMato || distP < 250) {
-        j.charging = true;
-        j.lastDash = Math.min(j.lastDash || 0, now - 1800);
-      }
+    const abertoPerto = !alvoP.hidden && distP < 360;
+    if ((contatoMato || abertoPerto) && j.mode !== "chase" && j.mode !== "pounce" && j.mode !== "pin" && j.mode !== "recover") {
+      j.chasePid = alvoP.id;
+      j.prey = null;
+      j.leapKind = null;
+      mudarModo(j, "chase", now);
     }
   }
 
+  if (j.mode === "chase") return tickPerseguir(j, env);
   if (j.mode === "crouch") return tickAgachar(j, env);
   if (j.mode === "finish") return tickFinalizar(j, env);
   if (j.mode === "serious") return tickSerio(j, env);
@@ -297,7 +336,26 @@ function tickSerio(j, env) {
     andar(j, a, 2.2, env);
   }
 }
-
+function tickPerseguir(j, env) {
+  const { now, dt } = env;
+  const alvo = env.players.find(p => p.id === j.chasePid && !p.dead);
+  if (!alvo || alvo.inCabin) {
+    j.chasePid = null;
+    mudarModo(j, "wander", now);
+    return;
+  }
+  const d = hip(alvo.x - j.x, alvo.y - j.y);
+  const distContato = j.r + (alvo.r || 20) + 12;
+  if ((alvo.hidden && d > distContato) || d > 480) {
+    j.chasePid = null;
+    mudarModo(j, "wander", now);
+    return;
+  }
+  const ang = atan(alvo.y - j.y, alvo.x - j.x);
+  j.angle = ang;
+  rastrear(j, alvo, dt, now);
+  investir(j, alvo, d, ang, env);
+}
 function tickAgachar(j, env) {
   const { now, dt } = env;
   const kind = j.leapKind;
@@ -409,6 +467,23 @@ function impacto(j, alvo, kind, env) {
   j.atk = 1;
   j.paw *= -1;
   if (kind === "rabbit") {
+    // 5% de chance do coelho escapar do bote sem morrer nem ficar aleijado, continuando a fuga
+    if (Math.random() < 0.05) {
+      const danoRaspao = alvo.hp > 25 ? 15 : 0;
+      if (danoRaspao > 0) acoes.danoCoelho(alvo, danoRaspao);
+      const angFuga = atan(alvo.y - j.y, alvo.x - j.x);
+      alvo.angle = angFuga;
+      alvo.x += cos(angFuga) * 26;
+      alvo.y += sin(angFuga) * 26;
+      alvo.stamina = Math.max(alvo.stamina || 0, 85);
+      alvo.isExhausted = false;
+      alvo.run = true;
+      j.chasePrey = alvo;
+      j.huntReadyAt = now + 450;
+      mudarModo(j, "recover", now, 450);
+      return;
+    }
+
     acoes.danoCoelho(alvo, ONCA.DANO_PULO_COELHO);
     if (alvo.alive) {
       alvo.crippled = true; // quase não se mexe

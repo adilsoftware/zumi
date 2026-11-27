@@ -4,7 +4,7 @@ import { ctx, particles, state } from '../core/state.js';
 import { camX, camY } from './player.js';
 
 // --- FUNÇÃO DE PARTÍCULAS ATUALIZADA (SANGUE E ÁGUA) ---
-export function createParticles(x, y, color, count = 6, speedMult = 1, forceAngle = null, isOrganic = false, isWater = false) {
+export function createParticles(x, y, color, count = 6, speedMult = 1, forceAngle = null, isOrganic = false, isWater = false, shape = null) {
   for (let i = 0; i < count; i++) {
     let angle;
     if (forceAngle !== null) {
@@ -21,16 +21,17 @@ export function createParticles(x, y, color, count = 6, speedMult = 1, forceAngl
             y: y,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed - (isOrganic ? (Math.random() * 1.5) : (isWater ? 0 : Math.random() * 2)), 
-            gravity: (isOrganic) ? 0.12 : (isWater ? 0 : 0.18), // Sangue cai de forma mais leve que madeira/pedra
-            r: (isWater) ? (Math.random() * 4 + 2) : ((isOrganic) ? (Math.random() * 3.5 + 1.5) : (Math.random() * 3 + 1.5)),
-            w: (isOrganic || isWater) ? null : Math.random() * 7 + 3,  // Shards retangulares apenas para minérios/madeira
-            h: (isOrganic || isWater) ? null : Math.random() * 3 + 1.5, 
+            gravity: (isOrganic || shape) ? 0.04 : (isWater ? 0 : 0.18),
+            r: (isWater) ? (Math.random() * 4 + 2) : ((isOrganic) ? (Math.random() * 3.5 + 1.5) : (Math.random() * 3 + 2.2)),
+            w: (isOrganic || isWater || shape) ? null : Math.random() * 7 + 3,
+            h: (isOrganic || isWater || shape) ? null : Math.random() * 3 + 1.5, 
             angle: Math.random() * Math.PI * 2,
             spin: (isOrganic || isWater) ? null : (Math.random() - 0.5) * 0.25, 
-            life: (isWater) ? (30 + Math.random() * 10) : ((isOrganic) ? (15 + Math.random() * 10) : (20 + Math.random() * 15)),
+            life: (isWater) ? (30 + Math.random() * 10) : ((isOrganic) ? (15 + Math.random() * 10) : (22 + Math.random() * 15)),
             color: color,
             isOrganic: isOrganic,
-            isWater: isWater
+            isWater: isWater,
+            shape: shape
         });
     }
   }

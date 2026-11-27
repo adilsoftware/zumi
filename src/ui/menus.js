@@ -609,6 +609,7 @@ export function drawFullscreenInventory() {
             pepper: "Pimenta ardente (+4 Comida / +15 Aquecimento). Concede +25% de velocidade por 5s!",
             coconut: "Coco da praia (+20 Comida / +5 Vida). Excelente refeição tropical.",
             meat: "Carne de Caça (+50 Comida / +10 Vida). Sustenta metade da sua fome.",
+            small_meat: "Carne Pequena (+20 Comida / +5 Vida). Obtida de pássaros e filhotes.",
             fish: "Peixe do Rio (+40 Comida / +10 Vida). Pescado fresco e nutritivo.",
             iron: "Ferro mineral das montanhas. Usado em ferramentas resistentes e no Relógio.",
             axe_iron: "Machado de Ferro. Corta árvores mais rápido que o de pedra.",

@@ -7,10 +7,10 @@
 //   meuId   → id do jogador no sim ("local" no singleplayer, socket.id no multiplayer)
 //   ehRede  → true quando as listas de entidades são cópias vindas da rede (precisam remover quem morreu);
 //             false quando as listas são os próprios objetos do sim (o sim já cuida delas)
-
+import { otherPlayers } from './multiplayer.js';
 import { LUAS } from '../data/moons.js';
 import { LIMITES } from '../data/recipes.js';
-import { birds, fishes, jaguars, rabbitHoles, state, zombieSpits } from '../core/state.js';
+import { birdNests, birds, fishes, jaguars, rabbitHoles, state, zombieSpits } from '../core/state.js';
 import { createParticles } from '../entities/particles.js';
 import { adicionarAoInventario, destruirEstrutura, player } from '../entities/player.js';
 import { SONS, tocarSom, tocarSomExplosao, tocarSomLua, tocarSomOnca, tocarSomTrovao } from '../audio/sounds.js';
@@ -23,6 +23,7 @@ export const EVENTOS_DO_SIM = [
     "take-damage", "structure-damaged", "structure-destroyed", "resource-respawned", "bush-respawned",
     "plantation-added", "plantation-ready", "plantation-removed", "plant-rejected",
     "hole-added", "hole-updated", "hole-destroyed",
+    "nest-added", "nest-updated", "nest-destroyed",
     "player-pinned", "player-released", "fish-bite", "jaguar-event"
 ];
 
@@ -70,11 +71,12 @@ export function aplicarEstadoMundo(data) {
 
 export function aplicarExtrasMundo(d) {
     rabbitHoles.length = 0;
-    if (d && Array.isArray(d.tocas)) {
-        d.tocas.forEach(t => rabbitHoles.push({
-            id: t.id, x: t.x, y: t.y, r: t.r || 18,
-            hp: t.hp ?? 800, maxHp: t.maxHp ?? 800,
-            occupied: Boolean(t.occupied)
+    birdNests.length = 0;
+    if (d && Array.isArray(d.nests)) {
+        d.nests.forEach(n => birdNests.push({
+            id: n.id, x: n.x, y: n.y, r: n.r || 16,
+            eggs: n.eggs ?? 0, hatched: Boolean(n.hatched),
+            hp: n.hp ?? 40, maxHp: n.maxHp ?? 40
         }));
     }
     state.resources = state.resources.filter(r => r.type !== "plantacao");
@@ -102,6 +104,7 @@ export function ingerirFauna(w) {
             b.tx = s.x; b.ty = s.y;
             if (b.x === undefined) { b.x = s.x; b.y = s.y; }
             b.angle = s.a; b.resting = Boolean(s.rs); b.speed = s.sp; b.maxSpeed = s.ms; b.hp = s.hp; b.active = true;
+            b.isBaby = Boolean(s.bb); b.love = Boolean(s.lv);           
             nova.push(b);
         }
         birds.length = 0;
@@ -117,6 +120,7 @@ export function ingerirFauna(w) {
             if (f.x === undefined) { f.x = s.x; f.y = s.y; }
             f.angle = s.a; f.isBoosting = Boolean(s.b); f.presoNoAnzol = Boolean(s.p);
             f.color = s.c; f.pele = s.pl; f.forma = s.fm || 0; f.alive = true;
+            f.isBaby = Boolean(s.bb); f.love = Boolean(s.lv);
             nova.push(f);
         }
         fishes.length = 0;
@@ -164,6 +168,7 @@ export function tratarEventoSim(ev, d, ctx = {}) {
 
             if (Math.hypot(player.x - x, player.y - y) < player.r + 32) {
                 player.hp -= 20;
+                player.lastDamageCause = "⚡ Atingido por um raio!";
                 player.burnTimer = 180;
                 state.screenShake = Math.max(state.screenShake, 24);
                 hintSystem.show("VOCÊ FOI ATINGIDO POR UM RAIO! ENTRE NA ÁGUA!", "alert");
@@ -236,19 +241,20 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             } else if (d.kind === "jaguar") {
                 if (ehRede) { const i = jaguars.findIndex(j => j.id === d.id); if (i !== -1) jaguars.splice(i, 1); }
                 createParticles(d.x, d.y, "#d3a625", 10, 1.0, null, true);
-                if (minha) adicionarAoInventario("meat", 2);
+                if (minha) adicionarAoInventario(d.isBaby ? "small_meat" : "meat", d.isBaby ? 1 : 2);
             } else if (d.kind === "animal") {
                 if (ehRede) { const i = state.animals.findIndex(a => a.id === d.id); if (i !== -1) state.animals.splice(i, 1); }
                 createParticles(d.x, d.y, "#fce4ec", 8, 1.0, null, true);
-                if (minha) adicionarAoInventario("meat", 1);
+                if (minha) adicionarAoInventario(d.isBaby ? "small_meat" : "meat", 1);
             } else if (d.kind === "bird") {
                 if (ehRede) { const i = birds.findIndex(b => b.id === d.id); if (i !== -1) birds.splice(i, 1); }
                 createParticles(d.x, d.y, "#ff4d4d", 10, 1.0, null, true);
                 createParticles(d.x, d.y, "#ffffff", 5);
                 if (minha) {
-                    adicionarAoInventario("meat", 1);
+                    adicionarAoInventario("small_meat", 1);
                     const mult = (player.weapon === 13) ? 1.5 : 1.0;
-                    const qtd = Math.round((Math.random() < 0.5 ? 8 : 10) * mult);
+                    const basePenas = d.isBaby ? (Math.random() < 0.5 ? 3 : 4) : (Math.random() < 0.5 ? 8 : 10);
+                    const qtd = Math.round(basePenas * mult);
                     player.feather = Math.min(LIMITES.penas, player.feather + qtd);
                     adicionarAoInventario("feather", qtd);
                 }
@@ -257,16 +263,70 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             }
             break;
         }
+        case "nest-added":
+            if (d.id && !birdNests.some(n => n.id === d.id)) {
+                birdNests.push({
+                    id: d.id, x: d.x, y: d.y, r: d.r || 16,
+                    eggs: d.eggs ?? 1, hatched: Boolean(d.hatched),
+                    hp: d.hp ?? 40, maxHp: d.maxHp ?? 40
+                });
+                createParticles(d.x, d.y, "#8d6e63", 6, 0.7);
+            }
+            break;
 
+        case "nest-updated": {
+            const n = birdNests.find(q => q.id === d.id);
+            if (n) {
+                if (d.eggs !== undefined) n.eggs = d.eggs;
+                if (d.hatched !== undefined) n.hatched = Boolean(d.hatched);
+                if (d.hp !== undefined) n.hp = d.hp;
+                if (d.maxHp !== undefined) n.maxHp = d.maxHp;
+            }
+            break;
+        }
+
+        case "nest-destroyed": {
+            const i = birdNests.findIndex(q => q.id === d.id);
+            if (i !== -1) birdNests.splice(i, 1);
+            createParticles(d.x, d.y, "#8d6e63", 8, 1.0);
+            break;
+        }
         case "take-damage":
             if (player.dead) return;
             player.hp -= d.damage;
+            if (d.attackerId && otherPlayers[d.attackerId]) {
+                player.lastDamageCause = `⚔️ Eliminado por ${otherPlayers[d.attackerId].name || "outro jogador"}!`;
+            } else if (d.fromJaguar) {
+                player.lastDamageCause = "🐆 Atacado por uma Onça!";
+            } else if (d.fromBomber) {
+                player.lastDamageCause = "💣 Explodido por um Zumbi Explosivo!";
+            } else if (d.fromToxic) {
+                player.lastDamageCause = "☣️ Sufocado por uma nuvem tóxica!";
+            } else if (d.fromPurpleBrute) {
+                player.lastDamageCause = "🟣 Esmagado por um Brutamontes Mutante!";
+            } else if (d.isRadioactive) {
+                player.lastDamageCause = "☢️ Morto por um Zumbi Radioativo!";
+            } else if (d.fromZombie) {
+                const nomesZ = { blood: "Zumbi da Lua de Sangue", brute: "Brutamontes", runner: "Zumbi Corredor", spitter: "Zumbi Cuspidor" };
+                player.lastDamageCause = `🧟 Morto por um ${nomesZ[d.zombieType] || "Zumbi"}!`;
+            }
             if (d.knockAngle !== undefined) {
-                player.knockVX = Math.cos(d.knockAngle) * 9;
-                player.knockVY = Math.sin(d.knockAngle) * 9;
-                state.screenShake = Math.max(state.screenShake, 9);
+                const force = d.knockForce || 9;
+                player.knockVX = Math.cos(d.knockAngle) * force;
+                player.knockVY = Math.sin(d.knockAngle) * force;
+                state.screenShake = Math.max(state.screenShake, d.fromPurpleBrute ? 12 : 9);
             } else {
                 state.screenShake = Math.max(state.screenShake, 5);
+            }
+            if (d.isRadioactive) {
+                player.radTimer = 360;
+                player.radTickTimer = 90;
+                createParticles(player.x, player.y, "#76ff03", 8, 0.9);
+                hintSystem.show("VOCÊ FOI ENVENENADO POR RADIAÇÃO!", "alert");
+            }
+            if (d.fromPurpleBrute) {
+                createParticles(player.x, player.y, "#ad1457", 7, 1.3, null, false, false, "diamond");
+                createParticles(player.x, player.y, "#ce93d8", 6, 1.1, null, false, false, "star");
             }
             createParticles(player.x, player.y, "#ff4d4d", 8, 1.2, null, true);
             tocarSom(SONS.dano_jogador);

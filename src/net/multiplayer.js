@@ -230,6 +230,7 @@ export function sincronizarEntidadesRede(ent) {
                     isDashing: s.isDashing ?? item.isDashing,
                     burning: Boolean(s.burning),
                     mutation: s.mutation ?? item.mutation ?? null,
+                    isLeader: s.ld !== undefined ? Boolean(s.ld) : Boolean(item.isLeader),
                     dashState: s.dashState ?? item.dashState ?? "idle",
                     isMad: s.isMad ?? item.isMad,
                     fleeing: s.fleeing ?? item.fleeing,
@@ -241,7 +242,9 @@ export function sincronizarEntidadesRede(ent) {
                     crippled: s.cr !== undefined ? Boolean(s.cr) : item.crippled,
                     run: s.run !== undefined ? Boolean(s.run) : item.run,
                     cp: s.cp !== undefined ? s.cp : (item.cp ?? null),
-                    digging: s.dig !== undefined ? Boolean(s.dig) : item.digging
+                    digging: s.dig !== undefined ? Boolean(s.dig) : item.digging,
+                    isBaby: s.bb !== undefined ? Boolean(s.bb) : item.isBaby,
+                    love: s.lv !== undefined ? Boolean(s.lv) : item.love
                 });
             }
             novaLista.push(item);
@@ -259,10 +262,10 @@ export function sincronizarEntidadesRede(ent) {
             state.avisouBrute = true;
             hintSystem.show("AVISO: Brutamontes! Lento, mas aguenta muito dano e bate forte.", "alert");
         }
-        return { ...s, active: true, atkCooldown: 0 };
+        return { ...s, active: true, atkCooldown: 0, isLeader: Boolean(s.ld) };
     });
-if (Array.isArray(ent.jaguars)) atualizarLista(jaguars, ent.jaguars, (s) => ({ ...s, alive: true, cp: s.cp ?? null }));
-if (Array.isArray(ent.animals)) atualizarLista(state.animals, ent.animals, (s) => ({ ...s, alive: true, color: "#8d6e63", isInHole: Boolean(s.h), crippled: Boolean(s.cr), run: Boolean(s.run), digging: Boolean(s.dig) }));
+if (Array.isArray(ent.jaguars)) atualizarLista(jaguars, ent.jaguars, (s) => ({ ...s, alive: true, cp: s.cp ?? null, isBaby: Boolean(s.bb), love: Boolean(s.lv) }));
+if (Array.isArray(ent.animals)) atualizarLista(state.animals, ent.animals, (s) => ({ ...s, alive: true, color: "#8d6e63", isInHole: Boolean(s.h), crippled: Boolean(s.cr), run: Boolean(s.run), digging: Boolean(s.dig), isBaby: Boolean(s.bb), love: Boolean(s.lv) }));
 }
 
 export function interpolarEntidadesRede(dt) {

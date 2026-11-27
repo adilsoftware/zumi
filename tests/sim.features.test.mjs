@@ -115,6 +115,67 @@ function mundo(seed) {
   const snap = sim.getEntitiesSnapshot().animals.find(a => a.id === co.id);
   ok(snap && snap.cr === 1 && "h" in snap && "run" in snap, "snapshot do coelho sem h/cr/run");
 }
+// 7. onça territorial vs modo bravo + filhote + fúria da mãe
+{
+  const { sim } = mundo(424242);
+  sim.players.p1 = novoPlayer(5000, 5000);
+  const mae = sim.jaguars.find(j => !j.isBaby);
+  mae.isBaby = false; mae.sex = "F"; mae.x = 5200; mae.y = 5000; mae.mode = "wander"; mae.seriousUntil = 0;
+  sim.tickStep(1, Date.now());
+  ok(mae.mode === "chase" && !mae.seriousUntil, "onça devia avançar (chase) sem entrar em modo bravo ao chegar perto");
 
+  // afasta p1 e testa filhote + mãe entrando em modo bravo se bater no filhote
+  sim.players.p1.x = 8000; sim.players.p1.y = 8000;
+  mae.mode = "wander"; mae.chasePid = null; mae.seriousUntil = 0; mae.x = 8700; mae.y = 8000;
+  const filhote = sim.jaguars.find(j => j !== mae);
+  filhote.isBaby = true; filhote.motherId = mae.id; filhote.hp = 240; filhote.maxHp = 240;
+  filhote.x = 8150; filhote.y = 8000; filhote.mode = "wander"; filhote.seriousUntil = 0;
+  sim.tickStep(1, Date.now());
+  ok(filhote.mode === "alert", "filhote de onça devia ficar em posição de alerta perto do jogador");
+  sim.hitEntity("jaguar", filhote.id, 30, "p1", Date.now());
+  ok(mae.mode === "serious" && mae.seriousUntil > Date.now(), "mãe não entrou em modo bravo ao baterem no filhote");
+}
+
+// 8. sexo M/F, namoro/reprodução, herança dos peixes e proteção de emergência
+{
+  const { sim } = mundo(424242);
+  sim.players.p1 = novoPlayer(1000, 1000);
+  sim.animals.forEach(a => { a.alive = false; });
+  sim.animals.length = 0;
+  // Proteção de emergência com 2 jogadores na sala = 2 casais (4 coelhos: 2M + 2F)
+  sim.players.p2 = novoPlayer(1200, 1200);
+  sim.tickSecond(Date.now());
+  ok(sim.animals.length === 4, `proteção de emergência criou ${sim.animals.length} coelhos (esperado 4 para 2 jogadores)`);
+  ok(sim.animals.filter(a => a.sex === "M").length === 2 && sim.animals.filter(a => a.sex === "F").length === 2, "casal de emergência sem 1M+1F");
+
+  // Peixes grandes cruzam e geram filhote grande
+  const fM = sim.fish.find(f => !f.isBaby);
+  const fF = sim.fish.find(f => !f.isBaby && f !== fM);
+  fM.sex = "M"; fM.forma = 3; fM.x = 13000; fM.y = 13000; fM.loveUntil = Date.now() - 1; fM.courtWith = fF.id;
+  fF.sex = "F"; fF.forma = 3; fF.x = 13020; fF.y = 13000; fF.loveUntil = Date.now() - 1; fF.courtWith = fM.id;
+  const antesPeixes = sim.fish.length;
+  sim.tickSecond(Date.now() + 1000);
+  const filhotePeixe = sim.fish.slice(antesPeixes).find(f => f.isBaby);
+  ok(!!filhotePeixe && filhotePeixe.forma === 3, "cruzamento de peixes grandes não gerou filhote de peixe grande");
+}
+
+// 9. ninhos de pássaros e eclosão + zumbis (líder, comum radioativo e brutamontes roxo)
+{
+  const { sim, eventos } = mundo(424242);
+  const t0 = Date.now();
+  sim.players.p1 = novoPlayer(6000, 6000);
+  sim.nests.push({ id: "n_test", x: 6100, y: 6000, r: 16, eggs: 2, hatched: false, hatchAt: t0 + 500, expireAt: 0, hp: 40, maxHp: 40, motherId: "m", fatherId: "p" });
+  const antesBirds = sim.birds.length;
+  sim.tickSecond(t0 + 1000);
+  ok(sim.nests[0].hatched === true && sim.birds.length === antesBirds + 2, "ninho não chocou os 2 filhotes de pássaro");
+  ok(sim.birds.slice(antesBirds).every(b => b.isBaby && b.nestId === "n_test"), "filhotes de pássaro sem flag isBaby/nestId");
+
+  sim.zombies.push({
+    id: "zr", x: 6010, y: 6000, r: 22, hp: 150, maxHp: 150, speed: 2.3, active: true,
+    type: "normal", mutation: "radioactive", isLeader: false, angle: 0, attackProgress: 0, atkCooldown: 0
+  });
+  sim.tickStep(1, t0 + 1100);
+  ok(eventos.some(([e, d]) => e === "take-damage" && d.isRadioactive === true), "zumbi comum radioativo não aplicou radiação no golpe");
+}
 console.log(falhas === 0 ? "\n✅ FEATURES DO MUNDO COMPARTILHADO OK" : `\n❌ ${falhas} falha(s)`);
 process.exit(falhas ? 1 : 0);

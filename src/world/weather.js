@@ -146,6 +146,7 @@ export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem,
                 addScreenShake(24);
                 createParticles(player.x, player.y, "#ff5722", 15, 1.5);
                 hintSystem.show("VOCÊ FOI ATINGIDO POR UM RAIO! ENTRE NA ÁGUA!", "alert");
+                player.lastDamageCause = "⚡ Atingido por um raio!";
             }
         }
     }
@@ -179,6 +180,7 @@ export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem,
               player.hp -= 12;
               fz.hitCooldown = 45;
               hintSystem.show("VOCÊ PISOU NO FOGO DO RAIO! ENTRE NA ÁGUA!", "alert");
+              player.lastDamageCause = "🔥 Queimado pelo fogo de um raio!";
           }
       }
 

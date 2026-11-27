@@ -109,11 +109,16 @@
   </div>
 
   <!-- TELA DE GAME OVER -->
-  <div id="gameOver">
-    <h1 id="gameOverTitle" style="color:#ff4d4d; font-size:72px;">GAME OVER</h1>
-    <p id="deathMsg" style="font-size: 28px; font-weight: bold; color: #fff; margin-bottom: 20px; max-width: 600px;"></p>
-    <button id="bedRespawnBtn" onclick="renascerNaCama()" style="display:none; margin-bottom:14px; background:#8e44ad; color:white; border:none; border-radius:30px; padding:15px 40px; font-size:24px; font-weight:bold; cursor:pointer;">🛏️ Voltar para a Cama</button>
-    <button id="restartBtn" onclick="location.reload()">Tentar Novamente</button>
+  <div id="gameOver" style="display:none; position:fixed; inset:0; z-index:9998; background:radial-gradient(circle, rgba(110, 10, 10, 0.34) 0%, rgba(45, 0, 0, 0.78) 100%); backdrop-filter:blur(2px); flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center;">
+    <div style="background:rgba(18, 12, 14, 0.78); border:2px solid rgba(255, 77, 77, 0.65); border-radius:22px; padding:28px 34px; max-width:520px; width:100%; box-shadow:0 12px 40px rgba(0,0,0,0.65);">
+      <h1 id="gameOverTitle" style="color:#ff4d4d; font-size:56px; margin:0 0 8px 0; text-shadow:0 0 18px rgba(255,50,50,0.6);">VOCÊ MORREU!</h1>
+      <div id="deathCause" style="display:inline-block; background:rgba(255,77,77,0.18); border:1px solid rgba(255,77,77,0.5); color:#ffb3b3; padding:7px 16px; border-radius:20px; font-size:17px; font-weight:bold; margin-bottom:14px;">💀 Causa desconhecida</div>
+      <p id="deathMsg" style="font-size:21px; font-weight:bold; color:#fff; margin:0 0 22px 0; line-height:1.45;"></p>
+      <div style="display:flex; flex-direction:column; gap:10px; align-items:center;">
+        <button id="bedRespawnBtn" onclick="renascerNaCama()" style="display:none; background:#8e44ad; color:white; border:none; border-radius:30px; padding:14px 36px; font-size:21px; font-weight:bold; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.4);">🛏️ Voltar para a Cama</button>
+        <button id="restartBtn" onclick="location.reload()" style="background:#e74c3c; color:white; border:none; border-radius:30px; padding:14px 38px; font-size:21px; font-weight:bold; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.4);">Tentar Novamente</button>
+      </div>
+    </div>
   </div>
 
   <!-- PAINEL DE CONFIGURAÇÕES -->
