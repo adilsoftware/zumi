@@ -1,6 +1,6 @@
 // 🌍 CONSTANTES COMPARTILHADAS (servidor + cliente)
 // Fonte única: qualquer número que o servidor e o cliente precisam concordar mora aqui.
-export const MAP = 26000;
+export const MAP = 30000;
 export const SAND_WIDTH = 450;
 export const SAFE_SPAWN_DIST = 1875;
 export const ZOMBIE_SPREAD_DIST = 150;

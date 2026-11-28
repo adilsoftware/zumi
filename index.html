@@ -3,9 +3,210 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
   <title>Zumi.io</title>
   <link rel="stylesheet" href="/src/style.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧟</text></svg>">
+
+  <style>
+    /* ============================================================
+       ZUMI.IO — visual do index.html (carrega depois do style.css)
+       ============================================================ */
+    :root{
+      --z-green:#2ecc71; --z-green-d:#1fa85a; --z-gold:#f1c40f; --z-orange:#e67e22;
+      --z-purple:#9b59b6; --z-blue:#3498db; --z-red:#e74c3c;
+      --z-bg:#0b1220; --z-card:rgba(14,22,36,.78); --z-line:rgba(255,255,255,.12);
+    }
+
+    /* ---------- fundo animado do menu ---------- */
+    #overlay{ overflow:hidden; }
+    #overlay::before{
+      content:""; position:absolute; inset:-20%; z-index:0; pointer-events:none;
+      background:
+        radial-gradient(60% 50% at 20% 25%, rgba(46,204,113,.16), transparent 70%),
+        radial-gradient(50% 45% at 85% 80%, rgba(155,89,182,.16), transparent 70%),
+        radial-gradient(40% 40% at 70% 15%, rgba(241,196,15,.08), transparent 70%);
+      animation: zDrift 22s ease-in-out infinite alternate;
+    }
+    #overlay::after{
+      content:""; position:absolute; inset:0; z-index:0; pointer-events:none;
+      background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.55) 100%);
+    }
+    @keyframes zDrift{ from{transform:translate3d(-2%,-1%,0) scale(1)} to{transform:translate3d(2%,2%,0) scale(1.06)} }
+
+    #container-central{ animation: zRise .6s cubic-bezier(.2,.8,.2,1) both; }
+    @keyframes zRise{ from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none} }
+
+    /* vagalumes */
+    .z-fly{ position:absolute; z-index:1; width:5px; height:5px; border-radius:50%; pointer-events:none;
+      background:#c8ff9e; box-shadow:0 0 10px 3px rgba(200,255,158,.65); opacity:0;
+      animation: zFly var(--d,12s) ease-in-out var(--dl,0s) infinite; }
+    @keyframes zFly{
+      0%{opacity:0; transform:translate(0,0)} 15%{opacity:.9}
+      50%{opacity:.35; transform:translate(var(--dx,40px),-60px)}
+      85%{opacity:.9} 100%{opacity:0; transform:translate(calc(var(--dx,40px)*-.6),-130px)} }
+
+    /* ---------- logotipo ---------- */
+    #main-panel h1{
+      font-family:'Arial Black','Segoe UI',Arial,sans-serif; font-size:56px; line-height:1; letter-spacing:1px; margin:0 0 2px;
+      background:linear-gradient(180deg,#b6ffcf 0%,#2ecc71 55%,#16a05a 100%);
+      -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; color:transparent;
+      filter: drop-shadow(0 3px 0 rgba(0,0,0,.45)) drop-shadow(0 0 18px rgba(46,204,113,.45));
+      animation: zLogo 4s ease-in-out infinite;
+    }
+    @keyframes zLogo{ 0%,100%{filter:drop-shadow(0 3px 0 rgba(0,0,0,.45)) drop-shadow(0 0 14px rgba(46,204,113,.35))}
+                      50%{filter:drop-shadow(0 3px 0 rgba(0,0,0,.45)) drop-shadow(0 0 26px rgba(46,204,113,.7))} }
+    .z-tagline{ font-size:12px; font-weight:700; letter-spacing:3px; text-transform:uppercase; color:#9fb3c8; margin:0 0 4px; text-align:center; }
+    .z-tagline b{ color:var(--z-gold); }
+
+    /* ---------- cartão principal ---------- */
+    #main-panel{
+      background:var(--z-card); border:1px solid var(--z-line); border-radius:26px; padding:22px 22px 18px;
+      backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+      box-shadow:0 18px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.07);
+      width:min(100%, 360px); box-sizing:border-box;
+    }
+    .z-col{ width:100%; display:flex; flex-direction:column; gap:8px; }
+
+    .z-field{ position:relative; }
+    .z-field svg{ position:absolute; left:14px; top:50%; transform:translateY(-50%); width:18px; height:18px; opacity:.65; pointer-events:none; }
+    #playerNameInput, #serverSelect{
+      width:100%; box-sizing:border-box; padding:12px 14px 12px 42px; font-size:16px; font-weight:700; text-align:left;
+      border-radius:14px; border:2px solid rgba(255,255,255,.14); background:rgba(10,17,29,.85); color:#fff; outline:none;
+      transition:border-color .2s, box-shadow .2s, background .2s;
+    }
+    #playerNameInput{ border-color:rgba(46,204,113,.55); }
+    #serverSelect{ appearance:none; -webkit-appearance:none; cursor:pointer; font-size:14px;
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239fb3c8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat:no-repeat; background-position:right 12px center; background-size:16px; padding-right:36px; }
+    #playerNameInput:focus, #serverSelect:focus{ border-color:var(--z-green); box-shadow:0 0 0 4px rgba(46,204,113,.18); }
+    #playerNameInput::placeholder{ color:#6f8296; }
+    #nameErrorMsg{ animation: zShake .35s; }
+    @keyframes zShake{ 20%,60%{transform:translateX(-5px)} 40%,80%{transform:translateX(5px)} }
+
+    .z-btns{ display:flex; flex-direction:column; gap:9px; width:100%; margin-top:4px; }
+    #startBtn, #manualBtn{
+      width:100%; border:none; border-radius:16px; color:#fff; font-weight:900; cursor:pointer; position:relative; overflow:hidden;
+      transition:transform .12s, box-shadow .2s, filter .2s; font-family:inherit;
+    }
+    #startBtn{ font-size:24px; padding:15px 20px; letter-spacing:.5px; text-shadow:0 2px 0 rgba(0,0,0,.25);
+      background:linear-gradient(180deg,#3ddc84,#1fa85a); box-shadow:0 5px 0 #14753d, 0 10px 24px rgba(46,204,113,.35); }
+    #startBtn::after{ content:""; position:absolute; top:0; left:-60%; width:40%; height:100%;
+      background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent); transform:skewX(-20deg); animation:zShine 3.4s ease-in-out infinite; }
+    @keyframes zShine{ 0%,55%{left:-60%} 100%{left:130%} }
+    #manualBtn{ font-size:16px !important; padding:11px 20px !important; background:linear-gradient(180deg,#4aa8e8,#2b82c0) !important; box-shadow:0 4px 0 #1d5d8c; }
+    #startBtn:hover, #manualBtn:hover{ filter:brightness(1.08); transform:translateY(-2px); }
+    #startBtn:active{ transform:translateY(3px); box-shadow:0 2px 0 #14753d; }
+    #manualBtn:active{ transform:translateY(3px); box-shadow:0 1px 0 #1d5d8c; }
+
+    /* ---------- sala privada ---------- */
+    #privateRoomBox{
+      width:100% !important; max-width:none !important; margin-top:6px !important; padding:12px !important; border-radius:18px !important;
+      background:linear-gradient(160deg, rgba(155,89,182,.18), rgba(0,0,0,.35)) !important;
+      border:1px solid rgba(155,89,182,.45) !important;
+    }
+    .z-room-title{ display:flex; align-items:center; justify-content:center; gap:7px; font-size:12px; font-weight:800; letter-spacing:1.5px; color:#d7b8e6; }
+    .z-room-title svg{ width:15px; height:15px; }
+    .z-room-hint{ font-size:11px; color:#9fb3c8; text-align:center; margin-top:-3px; }
+    #privateCodeInput{ letter-spacing:3px; border-radius:12px !important; border:1px solid rgba(255,255,255,.22) !important; transition:border-color .2s, box-shadow .2s; }
+    #privateCodeInput:focus{ border-color:var(--z-purple) !important; box-shadow:0 0 0 3px rgba(155,89,182,.25); }
+    #joinPrivateBtn, #createPrivateBtn, #copyCodeBtn{ transition:transform .12s, filter .2s; font-family:inherit; }
+    #joinPrivateBtn{ border-radius:12px !important; box-shadow:0 3px 0 #6c3483; }
+    #createPrivateBtn{ border-radius:12px !important; background:linear-gradient(180deg,#f39c3d,#d4690f) !important; box-shadow:0 3px 0 #9a4c08; }
+    #copyCodeBtn{ border:1px solid rgba(255,255,255,.25); background:rgba(255,255,255,.08); color:#fff; border-radius:12px; width:38px; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; }
+    #copyCodeBtn svg{ width:16px; height:16px; }
+    #copyCodeBtn.ok{ background:rgba(46,204,113,.35); border-color:var(--z-green); }
+    #joinPrivateBtn:hover, #createPrivateBtn:hover, #copyCodeBtn:hover{ filter:brightness(1.12); transform:translateY(-1px); }
+    #joinPrivateBtn:active, #createPrivateBtn:active{ transform:translateY(2px); box-shadow:none; }
+
+    /* ---------- painel de novidades ---------- */
+    #news-panel{
+      background:var(--z-card) !important; border:1px solid var(--z-line) !important; border-radius:22px !important;
+      backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); box-shadow:0 18px 50px rgba(0,0,0,.5);
+      max-height:min(560px, 86vh); overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(46,204,113,.5) transparent;
+    }
+    #news-panel .news-title{ display:flex; align-items:center; gap:8px; letter-spacing:2px; color:var(--z-green); }
+    #news-panel .news-title::before{ content:""; width:8px; height:8px; border-radius:50%; background:#ff4d4d; box-shadow:0 0 0 0 rgba(255,77,77,.7); animation:zPing 1.6s infinite; }
+    @keyframes zPing{ 70%{box-shadow:0 0 0 9px rgba(255,77,77,0)} 100%{box-shadow:0 0 0 0 rgba(255,77,77,0)} }
+    #news-panel .news-item{ transition:transform .18s, background .18s; border-radius:14px; }
+    #news-panel .news-item:hover{ transform:translateX(4px); background:rgba(255,255,255,.05); }
+    .news-new{ display:inline-block; margin-left:6px; padding:1px 7px; font-size:10px; font-weight:900; letter-spacing:1px; border-radius:8px; background:var(--z-gold); color:#3a2c00; vertical-align:middle; }
+
+    /* ---------- dicas de teclas ---------- */
+    .z-keys{ display:flex; flex-wrap:wrap; justify-content:center; gap:6px 10px; margin-top:8px; font-size:11px; color:#8aa0b6; }
+    .z-keys span{ display:inline-flex; align-items:center; gap:4px; }
+    .z-keys kbd{ font:700 10px 'Segoe UI',Arial,sans-serif; color:#dfe9f3; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.2);
+      border-bottom-width:2px; border-radius:5px; padding:1px 6px; }
+    .z-credit{ text-align:center; font-size:10px; color:#5f748a; margin-top:6px; letter-spacing:.5px; }
+
+    /* ---------- painéis (manual, config, clã) ---------- */
+    #manualPanel, #configPanel, #clanPanel{ backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+    #manualPanel[style*="flex"], #configPanel[style*="flex"], #clanPanel[style*="flex"]{ animation:zFade .22s ease-out; }
+    @keyframes zFade{ from{opacity:0} to{opacity:1} }
+    #manualPanel h2{ font-family:'Arial Black','Segoe UI',sans-serif; letter-spacing:2px; text-shadow:0 0 18px rgba(46,204,113,.45); }
+    #closeManualBtn{ background:linear-gradient(180deg,#3ddc84,#1fa85a) !important; box-shadow:0 4px 0 #14753d; font-family:inherit; transition:transform .12s, filter .2s; }
+    #closeManualBtn:hover{ filter:brightness(1.1); transform:translateY(-2px); }
+
+    /* configurações */
+    #configPanel h2{ font-family:'Arial Black','Segoe UI',sans-serif; letter-spacing:3px; display:flex; align-items:center; gap:12px; }
+    #configPanel h2 svg{ width:34px; height:34px; color:var(--z-green); filter:drop-shadow(0 0 8px rgba(46,204,113,.6)); animation:zSpin 14s linear infinite; }
+    @keyframes zSpin{ to{transform:rotate(360deg)} }
+    .z-set{ background:rgba(0,0,0,.25); border:1px solid var(--z-line); border-radius:16px; padding:14px; display:flex; flex-direction:column; gap:12px; }
+    .z-set-head{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .z-set-name{ display:flex; align-items:center; gap:10px; font-size:16px; font-weight:800; color:#dfe9f3; }
+    .z-set-name svg{ width:22px; height:22px; color:var(--z-green); flex:none; }
+    .z-vol{ display:flex; align-items:center; gap:10px; font-size:12px; color:#8aa0b6; }
+    .z-vol svg{ width:16px; height:16px; opacity:.7; flex:none; }
+    /* interruptor moderno (continua sendo o mesmo <input type=checkbox>) */
+    #configPanel input[type=checkbox]{
+      -webkit-appearance:none; appearance:none; width:50px !important; height:28px !important; border-radius:20px; background:#34414f;
+      position:relative; cursor:pointer; transition:background .2s; flex:none; border:1px solid rgba(255,255,255,.15); outline:none;
+    }
+    #configPanel input[type=checkbox]::after{ content:""; position:absolute; top:2px; left:2px; width:22px; height:22px; border-radius:50%;
+      background:#fff; box-shadow:0 2px 5px rgba(0,0,0,.4); transition:transform .2s; }
+    #configPanel input[type=checkbox]:checked{ background:var(--z-green); }
+    #configPanel input[type=checkbox]:checked::after{ transform:translateX(22px); }
+    #configPanel input[type=range]{ -webkit-appearance:none; appearance:none; height:8px; border-radius:6px; background:rgba(255,255,255,.14); outline:none; }
+    #configPanel input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:20px; height:20px; border-radius:50%; background:#fff; border:3px solid var(--z-green); box-shadow:0 2px 6px rgba(0,0,0,.5); cursor:pointer; }
+    #configPanel input[type=range]::-moz-range-thumb{ width:16px; height:16px; border-radius:50%; background:#fff; border:3px solid var(--z-green); cursor:pointer; }
+    #layoutSelect{ border-radius:12px !important; }
+    #closeConfigBtn{ background:linear-gradient(180deg,#3ddc84,#1fa85a) !important; box-shadow:0 4px 0 #14753d !important; font-family:inherit; }
+    #closeConfigBtn:hover{ filter:brightness(1.1); transform:translateY(-2px); }
+
+    /* clãs */
+    #clanPanel > div{ box-shadow:0 20px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(46,204,113,.15); background:linear-gradient(180deg, rgba(22,34,52,.98), rgba(14,22,36,.98)) !important; }
+    .z-clan-title{ display:flex; align-items:center; gap:10px; margin:0; color:var(--z-green); font-size:22px; letter-spacing:2px; font-family:'Arial Black','Segoe UI',sans-serif; }
+    .z-clan-title svg{ width:26px; height:26px; flex:none; filter:drop-shadow(0 0 6px rgba(46,204,113,.5)); }
+    #closeClanBtn{ transition:filter .2s, transform .12s; font-family:inherit; }
+    #closeClanBtn:hover, #leaveClanBtn:hover, #createClanBtn:hover{ filter:brightness(1.12); }
+    #clanTagInput:focus, #clanNameInput:focus{ outline:none; border-color:var(--z-green) !important; box-shadow:0 0 0 3px rgba(46,204,113,.2); }
+    #createClanBtn{ background:linear-gradient(180deg,#3ddc84,#1fa85a) !important; box-shadow:0 3px 0 #14753d; font-family:inherit; }
+
+    /* game over */
+    #gameOver > div{ animation:zPop .45s cubic-bezier(.2,1.3,.4,1) both; }
+    @keyframes zPop{ from{opacity:0; transform:scale(.88) translateY(10px)} to{opacity:1; transform:none} }
+    #gameOverTitle{ font-family:'Arial Black','Segoe UI',sans-serif; letter-spacing:2px; }
+    #restartBtn, #bedRespawnBtn{ transition:transform .12s, filter .2s; font-family:inherit; }
+    #restartBtn:hover, #bedRespawnBtn:hover{ filter:brightness(1.12); transform:translateY(-2px); }
+
+    /* toast / chat */
+    #clanRequestToast{ box-shadow:0 10px 30px rgba(0,0,0,.5); backdrop-filter:blur(6px); }
+    #chatContainer{ box-shadow:0 8px 26px rgba(0,0,0,.5); backdrop-filter:blur(6px); }
+
+    /* ---------- responsivo ---------- */
+    @media (max-width: 860px){
+      #news-panel{ display:none !important; }
+    }
+    @media (max-height: 640px){
+      #main-panel{ padding:12px 14px; gap:6px !important; }
+      #main-panel h1{ font-size:40px; }
+      .z-tagline, .z-keys, .z-credit, .z-room-hint{ display:none; }
+      #startBtn{ font-size:20px; padding:11px 16px; }
+    }
+    @media (prefers-reduced-motion: reduce){
+      *, *::before, *::after{ animation-duration:.001s !important; animation-iteration-count:1 !important; }
+    }
+  </style>
 </head>
 <body>
 
@@ -13,10 +214,27 @@
 
   <!-- MENU INICIAL -->
   <div id="overlay">
+    <div id="z-flies" aria-hidden="true"></div>
+
     <div id="container-central">
-      
+
       <div id="news-panel">
         <div class="news-title">O QUE HÁ DE NOVO:</div>
+
+        <div class="news-item">
+          <div class="icon-box">🎧</div>
+          <div><strong>Áudio 3D</strong><span class="news-new">NOVO</span><br>Ouça de onde vêm os zumbis, a fogueira e o rio: som com direção e distância. Use fones!</div>
+        </div>
+
+        <div class="news-item">
+          <div class="icon-box">🎵</div>
+          <div><strong>Nova Trilha Sonora</strong><span class="news-new">NOVO</span><br>Músicas de dia, de noite e uma trilha exclusiva para a Lua de Sangue.</div>
+        </div>
+
+        <div class="news-item">
+          <div class="icon-box">🌲</div>
+          <div><strong>Visual Renovado</strong><span class="news-new">NOVO</span><br>Árvores ao vento, sombras de nuvens, tocha com brilho quente e brasas.</div>
+        </div>
 
         <div class="news-item">
           <div class="icon-box">🌕</div>
@@ -27,7 +245,7 @@
           <div class="icon-box">💣</div>
           <div><strong>Novos Zumbis</strong><br>Explosivo, Brutamontes e Corredor.</div>
         </div>
-        
+
         <div class="news-item">
           <div class="icon-box">🐆</div>
           <div><strong>Predadores</strong><br>Cuidado com as Onças na mata!</div>
@@ -50,39 +268,46 @@
       </div>
 
       <div id="main-panel" style="display:flex; flex-direction:column; align-items:center; gap:9px;">
-        <h1 style="margin-bottom: 4px;">Zumi.io</h1>
+        <h1>Zumi.io</h1>
+        <div class="z-tagline">Sobreviva à <b>noite</b></div>
 
-        <div style="width:100%; max-width:300px; display:flex; flex-direction:column; gap:7px;">
-          <input
-            id="playerNameInput"
-            type="text"
-            maxlength="16"
-            placeholder="Seu nome (Zumi.io)"
-            autocomplete="off"
-            style="width:100%; box-sizing:border-box; padding:10px 14px; font-size:16px; font-weight:bold; text-align:center; border-radius:25px; border:2px solid rgba(46,204,113,0.65); background:rgba(15,25,40,0.85); color:#fff; outline:none;"
-          >
+        <div class="z-col">
+          <div class="z-field">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+            <input
+              id="playerNameInput"
+              type="text"
+              maxlength="16"
+              placeholder="Seu nome (Zumi.io)"
+              autocomplete="off"
+            >
+          </div>
           <div id="nameErrorMsg" style="display:none; color:#ff6b6b; font-size:13px; font-weight:bold; text-align:center;"></div>
 
-          <select
-            id="serverSelect"
-            style="width:100%; box-sizing:border-box; padding:9px 14px; font-size:14px; font-weight:bold; text-align:center; border-radius:25px; border:2px solid rgba(255,255,255,0.2); background:#1c2833; color:#fff; cursor:pointer; outline:none;"
-          >
-            <option value="brasil">🇧🇷 Brasil (América do Sul)</option>
-            <option value="argentina">🇦🇷 Argentina (América do Sul)</option>
-            <option value="eua">🇺🇸 Estados Unidos (América do Norte)</option>
-            <option value="europa">🇪🇺 Europa (Alemanha)</option>
-            <option value="japao">🇯🇵 Japão (Ásia)</option>
-          </select>
+          <div class="z-field">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>
+            <select id="serverSelect">
+              <option value="brasil">🇧🇷 Brasil (América do Sul)</option>
+              <option value="argentina">🇦🇷 Argentina (América do Sul)</option>
+              <option value="eua">🇺🇸 Estados Unidos (América do Norte)</option>
+              <option value="europa">🇪🇺 Europa (Alemanha)</option>
+              <option value="japao">🇯🇵 Japão (Ásia)</option>
+            </select>
+          </div>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 9px; margin-top: 2px; align-items: center;">
+        <div class="z-btns">
           <button id="startBtn">Começar Jogo</button>
-          <button id="manualBtn" style="background: #3498db; font-size: 19px; padding: 9px 28px;">Como Jogar</button>
+          <button id="manualBtn">Como Jogar</button>
         </div>
 
         <!-- SALA PRIVADA COM CÓDIGO -->
-        <div id="privateRoomBox" style="width:100%; max-width:300px; margin-top:6px; padding:10px; border-radius:16px; background:rgba(0,0,0,0.35); border:1px solid rgba(255,255,255,0.14); display:flex; flex-direction:column; gap:7px; box-sizing:border-box;">
-          <div style="font-size:12px; font-weight:bold; color:#bdc3c7; text-align:center;">🔒 SALA PRIVADA COM AMIGOS</div>
+        <div id="privateRoomBox" style="display:flex; flex-direction:column; gap:7px; box-sizing:border-box;">
+          <div class="z-room-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            SALA PRIVADA COM AMIGOS
+          </div>
+          <div class="z-room-hint">Crie uma sala e mande o código para seus amigos</div>
           <div style="display:flex; gap:6px;">
             <input
               id="privateCodeInput"
@@ -90,14 +315,28 @@
               maxlength="10"
               placeholder="Código (ex: ZUMI5)"
               autocomplete="off"
-              style="flex:1; min-width:0; padding:7px 10px; font-size:14px; font-weight:bold; text-transform:uppercase; text-align:center; border-radius:18px; border:1px solid rgba(255,255,255,0.25); background:rgba(15,25,40,0.9); color:#fff; outline:none;"
+              autocapitalize="characters"
+              spellcheck="false"
+              style="flex:1; min-width:0; padding:8px 10px; font-size:14px; font-weight:bold; text-transform:uppercase; text-align:center; background:rgba(15,25,40,0.9); color:#fff; outline:none;"
             >
-            <button id="joinPrivateBtn" style="padding:7px 13px; font-size:13px; font-weight:bold; border-radius:18px; border:none; background:#9b59b6; color:#fff; cursor:pointer;">Entrar</button>
+            <button id="copyCodeBtn" type="button" title="Copiar código" aria-label="Copiar código">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+            </button>
+            <button id="joinPrivateBtn" style="padding:7px 14px; font-size:13px; font-weight:bold; border:none; background:#9b59b6; color:#fff; cursor:pointer;">Entrar</button>
           </div>
-          <button id="createPrivateBtn" style="width:100%; padding:8px 12px; font-size:14px; font-weight:bold; border-radius:18px; border:none; background:#e67e22; color:#fff; cursor:pointer;">✨ Criar Sala e Gerar Código</button>
+          <button id="createPrivateBtn" style="width:100%; padding:9px 12px; font-size:14px; font-weight:bold; border:none; background:#e67e22; color:#fff; cursor:pointer;">✨ Criar Sala e Gerar Código</button>
         </div>
+
+        <div class="z-keys" id="zKeys">
+          <span><kbd>WASD</kbd> mover</span>
+          <span><kbd>Shift</kbd> correr</span>
+          <span><kbd>C</kbd> criar</span>
+          <span><kbd>E</kbd> mochila</span>
+          <span><kbd>K</kbd> clãs</span>
+        </div>
+        <div class="z-credit">Jogue com fones para o áudio 3D</div>
       </div>
-      
+
     </div>
 
     <div id="manualPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:20; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center; overflow-y: auto;">
@@ -123,47 +362,64 @@
 
   <!-- PAINEL DE CONFIGURAÇÕES -->
   <div id="configPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:9999; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center;">
-      <h2 style="color:#2ecc71; font-size: 40px; margin-bottom:20px; font-weight: bold; text-shadow: 0 0 15px rgba(46,204,113,0.5);">CONFIGURAÇÃO</h2>
-      <div style="width: 100%; max-width: 450px; text-align: left; background: rgba(255,255,255,0.05); padding: 26px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); display:flex; flex-direction:column; gap:18px;">
-          <div>
-              <label style="font-size: 17px; font-weight: bold; display: block; margin-bottom: 8px; color: #bdc3c7;">Layout do Teclado:</label>
-              <select id="layoutSelect" style="width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: #1c2833; color: white; cursor: pointer; outline: none;">
+      <h2 style="color:#2ecc71; font-size: 36px; margin:0 0 20px; font-weight: bold; text-shadow: 0 0 15px rgba(46,204,113,0.5);">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        CONFIGURAÇÃO
+      </h2>
+      <div style="width: 100%; max-width: 450px; text-align: left; background: rgba(255,255,255,0.05); padding: 22px; border-radius: 22px; border: 1px solid rgba(255,255,255,0.1); display:flex; flex-direction:column; gap:14px; box-sizing:border-box;">
+          <div class="z-set">
+              <label for="layoutSelect" class="z-set-name">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+                Layout do Teclado
+              </label>
+              <select id="layoutSelect" style="width: 100%; padding: 12px; font-size: 16px; border: 1px solid rgba(255,255,255,0.2); background: #1c2833; color: white; cursor: pointer; outline: none;">
                   <option value="QWERTY">Padrão WASD (QWERTY)</option>
                   <option value="AZERTY">ZQSD (AZERTY - Europeu)</option>
               </select>
           </div>
-          
-          <div style="background: rgba(0,0,0,0.22); padding: 14px; border-radius: 12px; display:flex; flex-direction:column; gap:10px;">
-              <div style="display: flex; align-items: center; justify-content: space-between;">
-                  <label style="font-size: 17px; font-weight: bold; color: #bdc3c7;">🎵 Música de Fundo:</label>
-                  <input type="checkbox" id="musicToggle" checked style="width: 24px; height: 24px; cursor: pointer; accent-color: #2ecc71;">
+
+          <div class="z-set">
+              <div class="z-set-head">
+                  <label for="musicToggle" class="z-set-name">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+                    Música de Fundo
+                  </label>
+                  <input type="checkbox" id="musicToggle" checked>
               </div>
-              <div style="display:flex; align-items:center; gap:10px;">
-                  <span style="font-size:13px; color:#95a5a6; min-width:56px;">Volume:</span>
-                  <input type="range" id="musicVolume" min="0" max="100" value="80" style="flex:1; accent-color:#2ecc71; cursor:pointer;">
+              <div class="z-vol">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/></svg>
+                  <input type="range" id="musicVolume" min="0" max="100" value="80" style="flex:1; cursor:pointer;">
+                  <span id="musicVolLabel" style="min-width:36px; text-align:right; font-weight:800; color:#dfe9f3;">80%</span>
               </div>
           </div>
 
-          <div style="background: rgba(0,0,0,0.22); padding: 14px; border-radius: 12px; display:flex; flex-direction:column; gap:10px;">
-              <div style="display: flex; align-items: center; justify-content: space-between;">
-                  <label style="font-size: 17px; font-weight: bold; color: #bdc3c7;">🔊 Efeitos Sonoros (SFX):</label>
-                  <input type="checkbox" id="sfxToggle" checked style="width: 24px; height: 24px; cursor: pointer; accent-color: #2ecc71;">
+          <div class="z-set">
+              <div class="z-set-head">
+                  <label for="sfxToggle" class="z-set-name">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+                    Efeitos Sonoros (SFX)
+                  </label>
+                  <input type="checkbox" id="sfxToggle" checked>
               </div>
-              <div style="display:flex; align-items:center; gap:10px;">
-                  <span style="font-size:13px; color:#95a5a6; min-width:56px;">Volume:</span>
-                  <input type="range" id="sfxVolume" min="0" max="100" value="85" style="flex:1; accent-color:#2ecc71; cursor:pointer;">
+              <div class="z-vol">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/></svg>
+                  <input type="range" id="sfxVolume" min="0" max="100" value="85" style="flex:1; cursor:pointer;">
+                  <span id="sfxVolLabel" style="min-width:36px; text-align:right; font-weight:800; color:#dfe9f3;">85%</span>
               </div>
           </div>
       </div>
-      
-      <button id="closeConfigBtn" style="margin-top:32px; background:#2ecc71; padding: 15px 50px; border-radius: 40px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 22px; transition: 0.3s; box-shadow: 0 5px 15px rgba(0,0,0,0.3);">SALVAR E VOLTAR</button>
+
+      <button id="closeConfigBtn" style="margin-top:28px; background:#2ecc71; padding: 15px 50px; border-radius: 40px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 22px; transition: 0.3s; box-shadow: 0 5px 15px rgba(0,0,0,0.3);">SALVAR E VOLTAR</button>
   </div>
 
   <!-- PAINEL DE CLÃS -->
   <div id="clanPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:9999; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center;">
     <div style="width:100%; max-width:440px; background:rgba(18,28,44,0.97); border:2px solid #2ecc71; border-radius:20px; padding:22px; display:flex; flex-direction:column; gap:14px; box-sizing:border-box;">
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h2 style="margin:0; color:#2ecc71; font-size:26px;">🛡️ CLÃS / EQUIPES</h2>
+        <h2 class="z-clan-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+          CLÃS / EQUIPES
+        </h2>
         <button id="closeClanBtn" style="background:#e74c3c; border:none; color:#fff; border-radius:10px; padding:6px 14px; font-weight:bold; cursor:pointer;">Fechar</button>
       </div>
 
@@ -207,6 +463,69 @@
     <input id="chatInput" type="text" maxlength="80" placeholder="Digite sua mensagem..." autocomplete="off" style="flex:1; background:transparent; border:none; outline:none; color:#fff; font-size:16px;">
     <button id="chatSendBtn" style="background:#2ecc71; color:#fff; border:none; border-radius:18px; padding:6px 14px; font-weight:bold; cursor:pointer;">Enviar</button>
   </div>
+
+  <!-- Pequenos extras de UI (não mexem na lógica do jogo) -->
+  <script>
+  (function () {
+    var $ = function (id) { return document.getElementById(id); };
+    var safe = function (fn) { try { return fn(); } catch (e) {} };
+
+    // vagalumes do menu
+    safe(function () {
+      var box = $("z-flies"), n = window.innerWidth < 700 ? 8 : 16;
+      for (var i = 0; i < n; i++) {
+        var f = document.createElement("i");
+        f.className = "z-fly";
+        f.style.left = (Math.random() * 100) + "%";
+        f.style.top = (35 + Math.random() * 60) + "%";
+        f.style.setProperty("--d", (9 + Math.random() * 9).toFixed(1) + "s");
+        f.style.setProperty("--dl", (-Math.random() * 12).toFixed(1) + "s");
+        f.style.setProperty("--dx", (Math.random() * 120 - 60).toFixed(0) + "px");
+        box.appendChild(f);
+      }
+    });
+
+    // lembra nome e servidor
+    safe(function () {
+      var nome = $("playerNameInput"), srv = $("serverSelect");
+      var n = localStorage.getItem("zumi_player_name");
+      if (n && !nome.value) nome.value = n;
+      var s = localStorage.getItem("zumi_server");
+      if (s && srv.querySelector('option[value="' + s + '"]')) srv.value = s;
+      nome.addEventListener("input", function () { safe(function () { localStorage.setItem("zumi_player_name", nome.value.trim()); }); });
+      srv.addEventListener("change", function () { safe(function () { localStorage.setItem("zumi_server", srv.value); }); });
+    });
+
+    // código da sala: só letras/números em maiúsculo + botão copiar
+    safe(function () {
+      var code = $("privateCodeInput"), btn = $("copyCodeBtn");
+      code.addEventListener("input", function () {
+        var p = code.selectionStart;
+        code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+        safe(function () { code.setSelectionRange(p, p); });
+      });
+      btn.addEventListener("click", function () {
+        var v = code.value.trim();
+        if (!v) { code.focus(); return; }
+        var feito = function () { btn.classList.add("ok"); setTimeout(function () { btn.classList.remove("ok"); }, 1100); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(feito, function () { code.select(); document.execCommand("copy"); feito(); });
+        else { code.select(); document.execCommand("copy"); feito(); }
+      });
+    });
+
+    // porcentagem ao lado dos volumes
+    safe(function () {
+      [["musicVolume", "musicVolLabel"], ["sfxVolume", "sfxVolLabel"]].forEach(function (p) {
+        var r = $(p[0]), l = $(p[1]);
+        var up = function () { l.textContent = r.value + "%"; r.style.background = "linear-gradient(90deg,#2ecc71 " + r.value + "%,rgba(255,255,255,.14) " + r.value + "%)"; };
+        r.addEventListener("input", up); up();
+        // o jogo ajusta o valor por código ao abrir o painel: sincroniza quando o painel aparece
+        var painel = $("configPanel");
+        new MutationObserver(up).observe(painel, { attributes: true, attributeFilter: ["style"] });
+      });
+    });
+  })();
+  </script>
 
   <!-- CARREGA O JAVASCRIPT DO VITE: -->
   <script type="module" src="/src/main.js"></script>

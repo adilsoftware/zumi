@@ -6,9 +6,8 @@ import { HOTBAR_SIZE, MAP } from '../core/constants.js';
 import { LIMITES, getLimiteItem } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
 import { drawItemPreview } from '../ui/drawings.js';
-import { rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
-import { arrows, canvas, fishes, isMobile, state } from '../core/state.js';
+import { arrows, canvas, isMobile, state } from '../core/state.js';
 import { createParticles } from './particles.js';
 import { hintSystem } from '../ui/hud.js';
 import { mouse } from '../ui/input.js';
@@ -505,7 +504,7 @@ export function cancelarPescaria() {
     if (estavaPescando) enviarEvento("fish-released", {});
 }
 // --- FUNÇÃO AUXILIAR DE PESCA CORRIGIDA (DESTRAVA O ATAQUE IMEDIATAMENTE) ---
-export function resetPesca(assustarPeixes) {
+export function resetPesca() {
     const estavaPescando = state.isFishing || pescaGame.ativa;
     pescaGame.ativa = false;
     if (estavaPescando) enviarEvento("fish-released", {}); // sem efeito se o peixe já foi pescado
@@ -514,7 +513,7 @@ export function resetPesca(assustarPeixes) {
     state.fishBite = false;
     player.attacking = false;
     player.attackProgress = 0;
-    player.atkTimer = 0; // 🔥 ZERA NA MESMA HORA: Destrava qualquer arma na sua mão!
+    player.atkTimer = 0;
     player.anzolDestX = null;
     player.anzolDestY = null;
 }

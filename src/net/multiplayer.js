@@ -243,6 +243,7 @@ export function sincronizarEntidadesRede(ent) {
                     run: s.run !== undefined ? Boolean(s.run) : item.run,
                     cp: s.cp !== undefined ? s.cp : (item.cp ?? null),
                     digging: s.dig !== undefined ? Boolean(s.dig) : item.digging,
+                    genes: s.gn ?? item.genes ?? null,
                     isBaby: s.bb !== undefined ? Boolean(s.bb) : item.isBaby,
                     love: s.lv !== undefined ? Boolean(s.lv) : item.love
                 });
@@ -264,8 +265,29 @@ export function sincronizarEntidadesRede(ent) {
         }
         return { ...s, active: true, atkCooldown: 0, isLeader: Boolean(s.ld) };
     });
-if (Array.isArray(ent.jaguars)) atualizarLista(jaguars, ent.jaguars, (s) => ({ ...s, alive: true, cp: s.cp ?? null, isBaby: Boolean(s.bb), love: Boolean(s.lv) }));
-if (Array.isArray(ent.animals)) atualizarLista(state.animals, ent.animals, (s) => ({ ...s, alive: true, color: "#8d6e63", isInHole: Boolean(s.h), crippled: Boolean(s.cr), run: Boolean(s.run), digging: Boolean(s.dig), isBaby: Boolean(s.bb), love: Boolean(s.lv) }));
+if (Array.isArray(ent.jaguars)) {
+  atualizarLista(jaguars, ent.jaguars, (s) => ({
+    ...s,
+    alive: true,
+    cp: s.cp ?? null,
+    isBaby: Boolean(s.bb),
+    love: Boolean(s.lv)
+  }));
+}
+if (Array.isArray(ent.animals)) {
+  atualizarLista(state.animals, ent.animals, (s) => ({
+    ...s,
+    alive: true,
+    color: "#8d6e63",
+    isInHole: Boolean(s.h),
+    crippled: Boolean(s.cr),
+    run: Boolean(s.run),
+    digging: Boolean(s.dig),
+    isBaby: Boolean(s.bb),
+    love: Boolean(s.lv),
+    genes: s.gn ?? null
+  }));
+}
 }
 
 export function interpolarEntidadesRede(dt) {

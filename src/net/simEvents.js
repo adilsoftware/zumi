@@ -71,6 +71,13 @@ export function aplicarEstadoMundo(data) {
 
 export function aplicarExtrasMundo(d) {
     rabbitHoles.length = 0;
+    if (d && Array.isArray(d.tocas)) {
+        d.tocas.forEach(t => rabbitHoles.push({
+            id: t.id, x: t.x, y: t.y, r: t.r || 18,
+            hp: t.hp ?? 800, maxHp: t.maxHp ?? 800,
+            occupied: Boolean(t.occupied)
+        }));
+    }
     birdNests.length = 0;
     if (d && Array.isArray(d.nests)) {
         d.nests.forEach(n => birdNests.push({
@@ -104,7 +111,8 @@ export function ingerirFauna(w) {
             b.tx = s.x; b.ty = s.y;
             if (b.x === undefined) { b.x = s.x; b.y = s.y; }
             b.angle = s.a; b.resting = Boolean(s.rs); b.speed = s.sp; b.maxSpeed = s.ms; b.hp = s.hp; b.active = true;
-            b.isBaby = Boolean(s.bb); b.love = Boolean(s.lv);           
+            b.isBaby = Boolean(s.bb); b.love = Boolean(s.lv);
+            b.genes = s.gn ?? b.genes ?? null;
             nova.push(b);
         }
         birds.length = 0;
@@ -121,6 +129,8 @@ export function ingerirFauna(w) {
             f.angle = s.a; f.isBoosting = Boolean(s.b); f.presoNoAnzol = Boolean(s.p);
             f.color = s.c; f.pele = s.pl; f.forma = s.fm || 0; f.alive = true;
             f.isBaby = Boolean(s.bb); f.love = Boolean(s.lv);
+            f.genes = s.gn ?? f.genes ?? null;
+            f.aggro = Boolean(s.ag || (f.genes && f.genes.ag));
             nova.push(f);
         }
         fishes.length = 0;
@@ -205,7 +215,7 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             break;
         }
         case "zombie-spit":
-            if (Math.hypot(d.x - player.x, d.y - player.y) < 900) tocarSom(SONS.cuspe_disparo);
+            tocarSom(SONS.cuspe_disparo, { x: d.x, y: d.y });
             zombieSpits.push({
                 x: d.x, y: d.y, vx: d.vx, vy: d.vy,
                 dist: 0, maxDist: 450, active: true,
@@ -225,7 +235,7 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             createParticles(d.x, d.y, "#ffeb3b", 12, 1.8);
             createParticles(d.x, d.y, "#424242", 10, 1.4);
             state.screenShake = Math.max(state.screenShake, 18);
-            try { tocarSomExplosao(Boolean(d.toxic)); } catch (e) {}
+            try { tocarSomExplosao(Boolean(d.toxic), d.x, d.y); } catch (e) {}
             if (d.toxic) {
                 state.toxicClouds.push({ x: d.x, y: d.y, r: d.r || 140, life: 300, max: 300 });
                 createParticles(d.x, d.y, "#76ff03", 18, 2.0);
@@ -306,10 +316,14 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 player.lastDamageCause = "🟣 Esmagado por um Brutamontes Mutante!";
             } else if (d.isRadioactive) {
                 player.lastDamageCause = "☢️ Morto por um Zumbi Radioativo!";
+            } else if (d.fromFish) {
+             player.lastDamageCause = "🐟 Mordido por um peixe predador!";
+             createParticles(player.x, player.y, "#4fc3f7", 8, 1.0, null, false, true);
             } else if (d.fromZombie) {
                 const nomesZ = { blood: "Zumbi da Lua de Sangue", brute: "Brutamontes", runner: "Zumbi Corredor", spitter: "Zumbi Cuspidor" };
                 player.lastDamageCause = `🧟 Morto por um ${nomesZ[d.zombieType] || "Zumbi"}!`;
             }
+            
             if (d.knockAngle !== undefined) {
                 const force = d.knockForce || 9;
                 player.knockVX = Math.cos(d.knockAngle) * force;
@@ -407,13 +421,17 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             break;
 
         case "fish-bite":
-            if (state.isFishing && !state.fishBite) { state.fishBite = true; state.fishTimer = 180; }
-            break;
+         if (state.isFishing && !state.fishBite) {
+             state.fishBite = true;
+             state.fishTimer = Math.round(190 - (d.iq || 0.4) * 75);
+             state.hookedFishIQ = d.iq ?? 0.5;
+         }
+         break;
 
-        case "jaguar-event":
-            if (Math.hypot(d.x - player.x, d.y - player.y) < 900) {
-                tocarSomOnca(d.ev === "pulo" ? "dash" : d.ev === "mordida" ? "mordida" : "cacando");
-            }
-            break;
+        case "jaguar-event": {
+         const evSom = d.ev === "pulo" ? "dash" : d.ev === "mordida" ? "mordida" : d.ev === "rugido" ? "rugido" : "cacando";
+         tocarSomOnca(evSom, d.x, d.y);
+         break;
+     }
     }
 }

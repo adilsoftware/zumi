@@ -6,24 +6,213 @@ import {
 import { criarPRNG } from "../seed.js";
 import { luaMod, sortearLua } from "../moons.js";
 import { gridInsert, gridNearby } from "../grid.js";
-import { gerarMundo, isInRiver, inMountain, RIO_RETANGULO } from "../world.js";
+import { gerarMundo, isInRiver, inMountain, RIO_RETANGULO, RIO_CIRCULAR } from "../world.js";
 import { ONCA, estadoInicialOnca, atualizarOnca, provocarOnca, aliviarPin } from "./onca.js";
 
 export { ONCA };
-
-// Cores dos peixes (mesmas do desenho antigo do cliente)
-const CORES_CAMUFLADAS = ["#3b78b5", "#2c5d8f", "#4a6b5d"];
-const CORES_VIBRANTES = ["#FF8C00", "#FFD700", "#00FF00"];
 const FRUTAS_SEMENTE = ["apple", "grape", "pepper"];
-const MAX_RABBITS = 48;
-const MAX_JAGUARS = 18;
-const MAX_FISH = 120;
-const MAX_BIRDS = 240;
+const MAX_RABBITS = 64;
+const MAX_JAGUARS = 24;
+const MAX_FISH = 160;
+const MAX_BIRDS = 320;
 const TEMPO_CRESCIMENTO_PASSARO_MS = 90000; // 1 min 30s
 const TEMPO_CRESCIMENTO_COELHO_MS = 120000; // 2 min
 const TEMPO_CRESCIMENTO_ONCA_MS = 210000;   // 3,5 min
 const TEMPO_CRESCIMENTO_PEIXE_MS = 100000;  // 1 min 40s
 
+// 🧬 RAÇAS PURAS & GENÉTICA HÍBRIDA (Coelhos, Pássaros e Peixes)
+// b = cor principal, s = cor secundária/marcas, pt = padrão, f1/f2 = traços físicos, ey = olho, sz = porte
+const RACAS_COELHO = [
+    { b: "#9c7a65", s: "#dfc8b4", pt: 0, f1: 0, f2: 0, ey: "#1c1c1c", sz: 1.00 }, // Selvagem
+    { b: "#f7f9fb", s: "#dce3ea", pt: 0, f1: 1, f2: 1, ey: "#e53935", sz: 1.02 }, // Branco Neve (Albino)
+    { b: "#26282e", s: "#454a57", pt: 0, f1: 1, f2: 0, ey: "#ffb300", sz: 1.01 }, // Negro Ônix
+    { b: "#f5efe6", s: "#5c3d2e", pt: 2, f1: 0, f2: 2, ey: "#3e2723", sz: 0.98 }, // Malhado Holandês
+    { b: "#d69454", s: "#f6deb9", pt: 3, f1: 2, f2: 1, ey: "#4e342e", sz: 1.05 }, // Lop Caramelo (Orelha Caída)
+    { b: "#7c8b99", s: "#cbd5df", pt: 1, f1: 3, f2: 0, ey: "#1e88e5", sz: 0.94 }  // Chinchila Cinza-Azul
+];
+
+const RACAS_PASSARO = [
+    { b: "#ffd54f", s: "#f5a623", pt: 1, f1: 0, f2: 0, ey: "#111111", sz: 1.00 }, // Canário
+    { b: "#d93829", s: "#8e1c14", pt: 2, f1: 1, f2: 1, ey: "#111111", sz: 1.05 }, // Cardeal com Topete
+    { b: "#2979ff", s: "#bbdefb", pt: 1, f1: 1, f2: 2, ey: "#111111", sz: 1.08 }, // Arara-Azul Cauda Longa
+    { b: "#232730", s: "#4b5466", pt: 0, f1: 0, f2: 1, ey: "#ffb300", sz: 1.12 }, // Corvo / Melro
+    { b: "#1abc9c", s: "#00e5ff", pt: 3, f1: 3, f2: 2, ey: "#111111", sz: 0.90 }, // Beija-Flor Esmeralda
+    { b: "#2d3138", s: "#ffb300", pt: 1, f1: 2, f2: 0, ey: "#29b6f6", sz: 1.14 }  // Tucaninho Dourado
+];
+
+const RACAS_PEIXE = [
+    { b: "#ff6f00", s: "#ffffff", pt: 1, f1: 0, f2: 0, ey: "#000000", sz: 1.00, iq: 0.22, ag: 0 }, // Palhaço Coral (fácil)
+    { b: "#1e88e5", s: "#00e5ff", pt: 3, f1: 4, f2: 1, ey: "#000000", sz: 0.94, iq: 0.18, ag: 0 }, // Neon Azul (bem fácil)
+    { b: "#f5f5f5", s: "#e53935", pt: 2, f1: 2, f2: 3, ey: "#111111", sz: 1.08, iq: 0.30, ag: 0 }, // Carpa Koi (fácil)
+    { b: "#f1c40f", s: "#263238", pt: 1, f1: 3, f2: 1, ey: "#b71c1c", sz: 1.14, iq: 0.78, ag: 0 }, // Tucunaré (esperto)
+    { b: "#388e3c", s: "#aed581", pt: 4, f1: 1, f2: 0, ey: "#ffeb3b", sz: 1.06, iq: 0.72, ag: 0 }, // Enguia-Lúcio (esperto)
+    { b: "#8e24aa", s: "#ce93d8", pt: 0, f1: 0, f2: 2, ey: "#111111", sz: 1.02, iq: 0.52, ag: 0 }, // Beta Véu (médio)
+    { b: "#ffe082", s: "#37474f", pt: 1, f1: 2, f2: 2, ey: "#000000", sz: 0.96, iq: 0.66, ag: 0 }, // Peixe-Anjo (esperto)
+    { b: "#b71c1c", s: "#ff8a65", pt: 4, f1: 3, f2: 1, ey: "#ffeb3b", sz: 0.95, iq: 0.64, ag: 1 }, // Piranha Rubra (predador raro)
+    { b: "#37474f", s: "#76ff03", pt: 3, f1: 3, f2: 0, ey: "#ff5252", sz: 1.15, iq: 0.88, ag: 1 }  // Traíra Abissal (predador raro e muito esperto)
+];
+
+function hexParaRgb(hex) {
+    if (typeof hex !== "string" || !hex.startsWith("#")) return [140, 140, 140];
+    const h = hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
+    const n = parseInt(h.slice(1), 16);
+    return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [140, 140, 140];
+}
+
+function rgbParaHex(r, g, b) {
+    const h = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+    return `#${h(r)}${h(g)}${h(b)}`;
+}
+
+function misturarCorHex(c1, c2, t, mutar = false) {
+    const [r1, g1, b1] = hexParaRgb(c1);
+    const [r2, g2, b2] = hexParaRgb(c2);
+    let r = r1 + (r2 - r1) * t;
+    let g = g1 + (g2 - g1) * t;
+    let b = b1 + (b2 - b1) * t;
+    if (mutar) {
+        r += (Math.random() - 0.5) * 44;
+        g += (Math.random() - 0.5) * 44;
+        b += (Math.random() - 0.5) * 44;
+    }
+    return rgbParaHex(r, g, b);
+}
+
+function distCor(c1, c2) {
+    const [r1, g1, b1] = hexParaRgb(c1), [r2, g2, b2] = hexParaRgb(c2);
+    return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+}
+
+function sortearGenes(racas) {
+    let idx;
+    if (racas === RACAS_PEIXE) {
+        // Predadores (índices 7 e 8) nascem raros (~14% no total)
+        idx = Math.random() < 0.14
+            ? (7 + (Math.random() < 0.65 ? 0 : 1))
+            : Math.floor(Math.random() * 7);
+    } else {
+        idx = Math.floor(Math.random() * racas.length);
+    }
+    const base = racas[idx];
+    const iqBase = base.iq ?? 0.5;
+    return {
+        b: misturarCorHex(base.b, base.b, 0.5, Math.random() < 0.25),
+        s: misturarCorHex(base.s, base.s, 0.5, Math.random() < 0.25),
+        pt: base.pt, f1: base.f1, f2: base.f2, ey: base.ey,
+        sz: Number((base.sz + (Math.random() - 0.5) * 0.08).toFixed(2)),
+        iq: Number(Math.max(0.10, Math.min(0.95, iqBase + (Math.random() - 0.5) * 0.14)).toFixed(2)),
+        ag: base.ag ? 1 : 0
+    };
+}
+
+function herdarGenes(gM, gP, racas) {
+    if (!gM && !gP) return sortearGenes(racas);
+    if (!gM) return { ...gP };
+    if (!gP) return { ...gM };
+
+    const coresMuitoDiferentes = distCor(gM.b, gP.b) > 85;
+    let b, s, pt;
+
+    if (coresMuitoDiferentes && Math.random() < 0.52) {
+        const mPrincipal = Math.random() < 0.5;
+        b = misturarCorHex(mPrincipal ? gM.b : gP.b, mPrincipal ? gP.b : gM.b, 0.08 + Math.random() * 0.12, Math.random() < 0.10);
+        s = misturarCorHex(mPrincipal ? gP.b : gM.b, mPrincipal ? gM.s : gP.s, Math.random() * 0.35, Math.random() < 0.10);
+        const padroesHibridos = [1, 2, 3, 4];
+        pt = (gM.pt !== 0 && Math.random() < 0.35) ? gM.pt
+            : (gP.pt !== 0 && Math.random() < 0.35) ? gP.pt
+            : padroesHibridos[Math.floor(Math.random() * padroesHibridos.length)];
+    } else {
+        b = misturarCorHex(gM.b, gP.b, 0.22 + Math.random() * 0.56, Math.random() < 0.14);
+        s = misturarCorHex(gM.s, gP.s, 0.20 + Math.random() * 0.60, Math.random() < 0.14);
+        pt = Math.random() < 0.5 ? gM.pt : gP.pt;
+        if (Math.random() < 0.08) pt = Math.floor(Math.random() * 5);
+    }
+
+    const f1 = Math.random() < 0.5 ? gM.f1 : gP.f1;
+    const f2 = Math.random() < 0.5 ? gM.f2 : gP.f2;
+    const ey = Math.random() < 0.5 ? gM.ey : gP.ey;
+    const szMedia = ((gM.sz || 1) + (gP.sz || 1)) * 0.5 + (Math.random() - 0.5) * 0.08;
+    const iqMedia = ((gM.iq ?? 0.5) + (gP.iq ?? 0.5)) * 0.5 + (Math.random() - 0.5) * 0.12;
+    const ag = (gM.ag || gP.ag) ? (Math.random() < (gM.ag && gP.ag ? 0.92 : 0.45) ? 1 : 0) : 0;
+
+    return {
+        b, s, pt, f1, f2, ey,
+        sz: Number(Math.max(0.84, Math.min(1.20, szMedia)).toFixed(2)),
+        iq: Number(Math.max(0.10, Math.min(0.95, iqMedia)).toFixed(2)),
+        ag
+    };
+}
+const _sapBuf = [];
+function resolverColisoesGrupo(lista, ativoFn, raioFn, empuxo = 0.5, filtroFn = null, aoColidir = null) {
+    _sapBuf.length = 0;
+    let maxR = 0;
+    for (let i = 0; i < lista.length; i++) {
+        const e = lista[i];
+        if (!ativoFn(e)) continue;
+        const r = raioFn(e);
+        if (r > maxR) maxR = r;
+        _sapBuf.push(e);
+    }
+    const n = _sapBuf.length;
+    if (n < 2) return;
+    _sapBuf.sort((a, b) => a.x - b.x);
+    const limX = maxR * 2 + 4;
+
+    for (let i = 0; i < n; i++) {
+        const e1 = _sapBuf[i];
+        const r1 = raioFn(e1);
+        for (let k = i + 1; k < n; k++) {
+            const e2 = _sapBuf[k];
+            const dx = e2.x - e1.x;
+            if (dx > limX) break;
+            if (filtroFn && !filtroFn(e1, e2)) continue;
+            const r2 = raioFn(e2);
+            const minD = r1 + r2;
+            if (dx >= minD) continue;
+            const dy = e2.y - e1.y;
+            if (dy >= minD || dy <= -minD) continue;
+            const d = Math.hypot(dx, dy);
+            if (d < minD) {
+                const ang = d > 0 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+                const ov = (minD - d) * empuxo;
+                const cx = Math.cos(ang) * ov, cy = Math.sin(ang) * ov;
+                e1.x -= cx; e1.y -= cy;
+                e2.x += cx; e2.y += cy;
+                if (aoColidir) aoColidir(e1, e2);
+            }
+        }
+    }
+}
+
+function manterPeixeNaAgua(f, refletir = true) {
+    const RIO = RIO_RETANGULO;
+    const CIRC = RIO_CIRCULAR;
+    const r = f.r || 13;
+    const naFaixa = f.x >= RIO.x + r && f.x <= RIO.x + RIO.w - r && f.y >= RIO.y + r && f.y <= RIO.y + RIO.h - r;
+    const noCirc = Math.hypot(f.x - CIRC.x, f.y - CIRC.y) <= CIRC.r - r;
+    if (naFaixa || noCirc) return;
+
+    const rx = Math.max(RIO.x + r, Math.min(RIO.x + RIO.w - r, f.x));
+    const ry = Math.max(RIO.y + r, Math.min(RIO.y + RIO.h - r, f.y));
+    const dRect = Math.hypot(f.x - rx, f.y - ry);
+
+    const dc = Math.hypot(f.x - CIRC.x, f.y - CIRC.y) || 1;
+    const maxRc = CIRC.r - r;
+    const cx = CIRC.x + ((f.x - CIRC.x) / dc) * maxRc;
+    const cy = CIRC.y + ((f.y - CIRC.y) / dc) * maxRc;
+    const dCirc = Math.max(0, dc - maxRc);
+
+    if (dRect <= dCirc) {
+        if (refletir) {
+            if (f.x !== rx) f.angle = Math.PI - f.angle;
+            if (f.y !== ry) f.angle = -f.angle;
+        }
+        f.x = rx; f.y = ry;
+    } else {
+        f.x = cx; f.y = cy;
+        if (refletir) f.angle = Math.atan2(CIRC.y - f.y, CIRC.x - f.x) + (Math.random() - 0.5) * 0.8;
+    }
+}
 function gerarObstaculos(seed) {
     const mundo = gerarMundo(criarPRNG(seed));
     const obsGrid = new Map();
@@ -40,7 +229,7 @@ function acharSpawnLivre() {
         const y = Math.random() * MAP;
         if (!isInRiver(x, y) && !inMountain(x, y, 40)) return { x, y };
     }
-    return { x: 13000, y: 10000 };
+    return { x: 15000, y: 12000 };
 }
 
 function verificarPanicoOnca(j) {
@@ -88,6 +277,7 @@ export function createWorldSim({ seed, onEmit }) {
     };
 
    function criarCoelho(opts = {}) {
+        const genes = opts.genes || sortearGenes(RACAS_COELHO);
         const isBaby = Boolean(opts.isBaby);
         const pos = opts.x !== undefined ? { x: opts.x, y: opts.y } : acharSpawnLivre();
         const now = opts.now || Date.now();
@@ -96,7 +286,8 @@ export function createWorldSim({ seed, onEmit }) {
             x: pos.x, y: pos.y, r: isBaby ? 10 : 15,
             hp: isBaby ? 50 : 160, maxHp: isBaby ? 50 : 160, alive: true,
             stamina: 100, isExhausted: false,
-            color: "#8d6e63",
+            genes,
+            color: genes.b,
             angle: Math.random() * Math.PI * 2,
             timer: 2 + Math.random() * 4,
             evadeAngle: 0,
@@ -117,6 +308,7 @@ export function createWorldSim({ seed, onEmit }) {
     }
 
     function criarPassaro(opts = {}) {
+        const genes = opts.genes || sortearGenes(RACAS_PASSARO);
         const isBaby = Boolean(opts.isBaby);
         let x = opts.x, y = opts.y;
         if (x === undefined || y === undefined) {
@@ -137,6 +329,7 @@ export function createWorldSim({ seed, onEmit }) {
             resting: false, restTimer: 0, active: true,
             sex: opts.sex || (Math.random() < 0.5 ? "M" : "F"),
             isBaby,
+            genes,
             growAt: isBaby ? now + TEMPO_CRESCIMENTO_PASSARO_MS : 0,
             nestId: opts.nestId || null,
             motherId: opts.motherId || null,
@@ -145,19 +338,12 @@ export function createWorldSim({ seed, onEmit }) {
         });
     }
 
-    // 🐟 formas: 0 normal, 1 comprido e fino, 2 gordinho, 3 grande, 4 pequeno
-    function sortearFormaPeixe() {
-        const x = Math.random();
-        return x < 0.4 ? 0 : x < 0.57 ? 1 : x < 0.74 ? 2 : x < 0.87 ? 3 : 4;
-    }
-
     function criarPeixe(opts = {}) {
         const r = RIO_RETANGULO;
         const isBaby = Boolean(opts.isBaby);
         const now = opts.now || Date.now();
-        const cor = opts.color || (Math.random() > 0.3
-            ? CORES_CAMUFLADAS[Math.floor(Math.random() * CORES_CAMUFLADAS.length)]
-            : CORES_VIBRANTES[Math.floor(Math.random() * CORES_VIBRANTES.length)]);
+        const genes = opts.genes || sortearGenes(RACAS_PEIXE);
+        const cor = opts.color || genes.b;
         sim.fish.push({
             id: "f_" + (sim.nextEntityId++),
             x: opts.x !== undefined ? opts.x : (r.x + Math.random() * r.w),
@@ -165,7 +351,12 @@ export function createWorldSim({ seed, onEmit }) {
             r: isBaby ? 8 : 13, angle: Math.random() * Math.PI * 2,
             color: cor,
             pele: opts.pele !== undefined ? opts.pele : Math.floor(Math.random() * 3),
-            forma: opts.forma !== undefined ? opts.forma : sortearFormaPeixe(),
+            forma: opts.forma !== undefined ? opts.forma : genes.f1,
+            genes,
+            iq: genes.iq ?? 0.5,
+            aggro: genes.ag ? 1 : 0,
+            biteCooldown: 0,
+            inspectTimer: 0,
             alive: true, isBoosting: false, boostUntil: 0, lastBoost: 0,
             refuseUntil: 0, hookedBy: null,
             sex: opts.sex || (Math.random() < 0.5 ? "M" : "F"),
@@ -226,7 +417,7 @@ export function createWorldSim({ seed, onEmit }) {
     }
 
     function criarZumbi(type = "normal", forcedPos = null) {
-        if (sim.zombies.length >= 45) return;
+        if (sim.zombies.length >= 60) return;
         const vivos = Object.values(sim.players).filter(p => !p.dead);
         if (vivos.length === 0) return;
 
@@ -312,7 +503,7 @@ export function createWorldSim({ seed, onEmit }) {
 
     function criarBando(qtd) {
         const vivos = Object.values(sim.players).filter(p => !p.dead);
-        if (vivos.length === 0 || sim.zombies.length >= 45) return;
+        if (vivos.length === 0 || sim.zombies.length >= 60) return;
         const centro = acharPosSpawnZumbi(vivos);
         if (!centro) return;
         for (let k = 0; k < qtd; k++) {
@@ -529,7 +720,7 @@ export function createWorldSim({ seed, onEmit }) {
     }
 
     function criarNovaTocaEm(a) {
-        if (sim.tocas.length >= 70 || tocaMaisPerto(a.x, a.y, 300)) return null;
+        if (sim.tocas.length >= 95 || tocaMaisPerto(a.x, a.y, 300)) return null;
         const toca = {
             id: "t_" + (sim.nextEntityId++),
             x: Math.round(a.x),
@@ -606,10 +797,10 @@ export function createWorldSim({ seed, onEmit }) {
         }
     };
 
-    for (let i = 0; i < 30; i++) criarCoelho();
-    for (let i = 0; i < 200; i++) criarPassaro();
-    for (let i = 0; i < 90; i++) criarPeixe();
-    for (let i = 0; i < 10; i++) criarOnca();
+    for (let i = 0; i < 40; i++) criarCoelho();
+    for (let i = 0; i < 260; i++) criarPassaro();
+    for (let i = 0; i < 120; i++) criarPeixe();
+    for (let i = 0; i < 14; i++) criarOnca();
 
     sim.resetCycle = () => {
         sim.worldTime = 0;
@@ -853,6 +1044,7 @@ export function createWorldSim({ seed, onEmit }) {
                 const tocasPais = [...new Set([...(mae.knownHoles || []), ...(pai.knownHoles || [])])];
                 for (let k = 0; k < qtd && sim.animals.length < MAX_RABBITS; k++) {
                     criarCoelho({
+                        genes: herdarGenes(mae.genes, pai.genes, RACAS_COELHO),
                         isBaby: true, x: mae.x + (Math.random() - 0.5) * 28, y: mae.y + (Math.random() - 0.5) * 28,
                         motherId: mae.id, fatherId: pai.id, knownHoles: tocasPais, now
                     });
@@ -866,17 +1058,23 @@ export function createWorldSim({ seed, onEmit }) {
             (f) => f.alive && !f.isBaby && !f.hookedBy,
             (mae, pai) => {
                 let formaFilho;
-                if (mae.forma === 3 && pai.forma === 3) formaFilho = 3;      // Grande + Grande = Grande
-                else if (mae.forma === 4 && pai.forma === 4) formaFilho = 4; // Pequeno + Pequeno = Pequeno
+                if (mae.forma === 3 && pai.forma === 3) formaFilho = 3;
+                else if (mae.forma === 4 && pai.forma === 4) formaFilho = 4;
                 else formaFilho = Math.random() < 0.5 ? mae.forma : pai.forma;
                 const donoPele = Math.random() < 0.5 ? mae : pai;
                 const qtd = Math.random() < 0.55 ? 1 : 2;
                 for (let k = 0; k < qtd && sim.fish.length < MAX_FISH; k++) {
+                    const genesFilho = herdarGenes(mae.genes, pai.genes, RACAS_PEIXE);
+                    if ((mae.forma === 3 && pai.forma === 3) || (mae.forma === 4 && pai.forma === 4)) {
+                        genesFilho.f1 = formaFilho;
+                    } else {
+                        formaFilho = genesFilho.f1;
+                    }
                     criarPeixe({
                         isBaby: true,
                         x: Math.max(RIO_RETANGULO.x + 20, Math.min(RIO_RETANGULO.x + RIO_RETANGULO.w - 20, mae.x + (Math.random() - 0.5) * 24)),
                         y: Math.max(RIO_RETANGULO.y + 20, Math.min(RIO_RETANGULO.y + RIO_RETANGULO.h - 20, mae.y + (Math.random() - 0.5) * 24)),
-                        forma: formaFilho, pele: donoPele.pele, color: donoPele.color,
+                        forma: formaFilho, pele: donoPele.pele, color: genesFilho.b, genes: genesFilho,
                         motherId: mae.id, fatherId: pai.id, now
                     });
                 }
@@ -887,10 +1085,12 @@ export function createWorldSim({ seed, onEmit }) {
             sim.birds, MAX_BIRDS, 140, 120000, 0.75,
             (b) => b.active && !b.isBaby,
             (mae, pai) => {
-                if (sim.nests.length >= 40) return;
+                if (sim.nests.length >= 55) return;
                 const posN = acharLocalNinho(mae.x, mae.y);
                 if (!posN) return;
                 const ninho = {
+                    motherGenes: mae.genes,
+                    fatherGenes: pai.genes,
                     id: "n_" + (sim.nextEntityId++),
                     x: posN.x, y: posN.y, r: 16,
                     eggs: Math.random() < 0.60 ? 2 : 1,
@@ -915,6 +1115,7 @@ export function createWorldSim({ seed, onEmit }) {
                 n.expireAt = now + 105000; // fica de base enquanto os filhotes crescem
                 for (let k = 0; k < qtdOvos && sim.birds.length < MAX_BIRDS; k++) {
                     criarPassaro({
+                        genes: (n.motherGenes || n.fatherGenes) ? herdarGenes(n.motherGenes, n.fatherGenes, RACAS_PASSARO) : sortearGenes(RACAS_PASSARO),
                         isBaby: true,
                         x: n.x + (Math.random() - 0.5) * 14,
                         y: n.y + (Math.random() - 0.5) * 14,
@@ -1303,25 +1504,7 @@ export function createWorldSim({ seed, onEmit }) {
             }
         });
 
-        for (let i = 0; i < sim.zombies.length; i++) {
-            const z1 = sim.zombies[i];
-            if (!z1.active) continue;
-            for (let k = i + 1; k < sim.zombies.length; k++) {
-                const z2 = sim.zombies[k];
-                if (!z2.active) continue;
-                const dx = z1.x - z2.x, dy = z1.y - z2.y;
-                const minD = z1.r + z2.r;
-                if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
-                    const d = Math.hypot(dx, dy);
-                    if (d < minD) {
-                        const ang = d > 0 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
-                        const ov = (minD - d) * 0.5;
-                        z1.x += Math.cos(ang) * ov; z1.y += Math.sin(ang) * ov;
-                        z2.x -= Math.cos(ang) * ov; z2.y -= Math.sin(ang) * ov;
-                    }
-                }
-            }
-        }
+        resolverColisoesGrupo(sim.zombies, (z) => z.active, (z) => z.r, 0.5);
 
         let houveExplosao = true;
         while (houveExplosao) {
@@ -1350,6 +1533,7 @@ export function createWorldSim({ seed, onEmit }) {
                 if (j.mode === "crouch") emit("jaguar-event", { id: j.id, x: j.x, y: j.y, ev: "agachar" });
                 else if (j.mode === "pounce") emit("jaguar-event", { id: j.id, x: j.x, y: j.y, ev: "pulo" });
                 else if (j.mode === "pin") emit("jaguar-event", { id: j.id, x: j.x, y: j.y, ev: "mordida" });
+                else if (j.mode === "serious") emit("jaguar-event", { id: j.id, x: j.x, y: j.y, ev: "rugido" });
                 j._pm = j.mode;
             }
             if (j.atk > (j._pa || 0) && j.mode !== "pounce") emit("jaguar-event", { id: j.id, x: j.x, y: j.y, ev: "mordida" });
@@ -1394,21 +1578,10 @@ export function createWorldSim({ seed, onEmit }) {
                 if (j.mode === "wander" || j.mode === "flee") j.angle = Math.atan2(MAP / 2 - j.y, MAP / 2 - j.x);
             }
         });
-
+        resolverColisoesGrupo(sim.jaguars, (j) => j.alive, (j) => j.r, 0.5);
         for (let i = 0; i < sim.jaguars.length; i++) {
             const j1 = sim.jaguars[i];
             if (!j1.alive) continue;
-            for (let k = i + 1; k < sim.jaguars.length; k++) {
-                const j2 = sim.jaguars[k];
-                if (!j2.alive) continue;
-                const d = Math.hypot(j1.x - j2.x, j1.y - j2.y);
-                if (d < j1.r + j2.r && d > 0) {
-                    const ang = Math.atan2(j1.y - j2.y, j1.x - j2.x);
-                    const ov = (j1.r + j2.r - d) * 0.5;
-                    j1.x += Math.cos(ang) * ov; j1.y += Math.sin(ang) * ov;
-                    j2.x -= Math.cos(ang) * ov; j2.y -= Math.sin(ang) * ov;
-                }
-            }
             for (let ai = 0; ai < sim.animals.length; ai++) {
                 const a = sim.animals[ai];
                 if (!a.alive || a.isInHole) continue;
@@ -1491,11 +1664,15 @@ export function createWorldSim({ seed, onEmit }) {
             }
 
             // quem está ameaçando este coelho? (Jogador, Onça e Zumbis)
+            const gA = a.genes || {};
+            const velMult = gA.sz && gA.sz < 0.98 ? 1.07 : 1.0;
+            const raioMedo = (gA.f1 === 2) ? 245 : 300; // Lop (orelha caída) é um pouco mais calmo
+
             let amea = null, distAm = Infinity;
             for (let i = 0; i < vivos.length; i++) {
                 const p = vivos[i][1];
                 const d2 = Math.hypot(p.x - a.x, p.y - a.y);
-                if (d2 < 300 && d2 < distAm) { distAm = d2; amea = p; }
+                if (d2 < raioMedo && d2 < distAm) { distAm = d2; amea = p; }
             }
             for (const j of sim.jaguars) {
                 if (!j.alive) continue;
@@ -1511,8 +1688,13 @@ export function createWorldSim({ seed, onEmit }) {
                 if (d2 < limZ && d2 < distAm) { distAm = d2; amea = z; }
             }
 
-            let spd = 2.4;
+            if ((a.alertUntil || 0) > now && !amea) {
+                amea = { x: a.x - Math.cos(a.alertAngle || 0) * 120, y: a.y - Math.sin(a.alertAngle || 0) * 120 };
+                distAm = 120;
+            }
+            const estavaCorrendo = Boolean(a.run);
             const fugindo = Boolean(amea) && !a.crippled;
+            let spd = 2.4;
             let alvoToca = null;
             a.run = false;
             if (a.evadeTimer > 0) a.evadeTimer -= dt;
@@ -1520,6 +1702,8 @@ export function createWorldSim({ seed, onEmit }) {
                 a.digging = false;
                 a.digTimer = 0;
                 a.digTarget = null;
+                a.bushTarget = null;
+                a.grazeUntil = 0;
             }
 
             // 🕳️ IA de escavação: só inicia no amanhecer/anoitecer e na maioria das vezes perto de arbustos
@@ -1549,7 +1733,7 @@ export function createWorldSim({ seed, onEmit }) {
                         }
                     } else if (a.digCooldown > 0) {
                         a.digCooldown -= dt;
-                    } else if (sim.tocas.length < 70 && !tocaMaisPerto(a.x, a.y, 350) && Math.random() < 0.015 * dt) {
+                    } else if (sim.tocas.length < 95 && !tocaMaisPerto(a.x, a.y, 350) && Math.random() < 0.015 * dt) {
                         const localArbusto = acharLocalCavarPertoArbusto(a.x, a.y);
                         if (localArbusto) {
                             a.digTarget = localArbusto;
@@ -1581,11 +1765,22 @@ export function createWorldSim({ seed, onEmit }) {
                 } else if (a.evadeTimer > 0) {
                     a.angle = a.evadeAngle;
                 } else {
-                    a.angle = Math.atan2(a.y - amea.y, a.x - amea.x);
+                    const zig = distAm < 150 ? Math.sin(now * 0.0085 + (a._zig || (a._zig = Math.random() * 6))) * 0.55 : 0;
+                    a.angle = Math.atan2(a.y - amea.y, a.x - amea.x) + zig;
                 }
                 if (a.stamina > 0 && !a.isExhausted) {
-                    spd = 6.0;
+                    spd = 6.0 * velMult;
                     a.run = true;
+                    if (!estavaCorrendo) {
+                        for (let ri = 0; ri < sim.animals.length; ri++) {
+                            const o = sim.animals[ri];
+                            if (o === a || !o.alive || o.isInHole || o.crippled) continue;
+                            if (Math.abs(o.x - a.x) < 175 && Math.abs(o.y - a.y) < 175 && Math.hypot(o.x - a.x, o.y - a.y) < 175) {
+                                o.alertUntil = now + 1800;
+                                o.alertAngle = a.angle;
+                            }
+                        }
+                    }
                     a.stamina -= 1.05 * dt;
                     if (a.stamina <= 0) { a.stamina = 0; a.isExhausted = true; }
                 } else {
@@ -1621,10 +1816,32 @@ export function createWorldSim({ seed, onEmit }) {
                         if (a.timer <= 0) { a.angle = Math.random() * Math.PI * 2; a.timer = 3 + Math.random() * 4; }
                     }
                 } else {
-                    a.timer -= dt / 60;
-                    if (a.timer <= 0) {
-                        a.angle = Math.random() * Math.PI * 2;
-                        a.timer = 3 + Math.random() * 4;
+                    if ((a.grazeUntil || 0) > now) {
+                        spd = 0;
+                    } else if (!a.bushTarget && Math.random() < 0.008 * dt && sim.arbustos.length > 0) {
+                        for (let k = 0; k < 6; k++) {
+                            const arb = sim.arbustos[Math.floor(Math.random() * sim.arbustos.length)];
+                            const da = Math.hypot(arb.x - a.x, arb.y - a.y);
+                            if (da > 55 && da < 360) { a.bushTarget = arb; a.bushTargetUntil = now + 5000; break; }
+                        }
+                    }
+                    if ((a.grazeUntil || 0) <= now) {
+                        if (a.bushTarget) {
+                            const db = Math.hypot(a.bushTarget.x - a.x, a.bushTarget.y - a.y);
+                            if (now > a.bushTargetUntil || db < (a.bushTarget.r || 40) + 16) {
+                                if (db < (a.bushTarget.r || 40) + 22) a.grazeUntil = now + 2200 + Math.random() * 2000;
+                                a.bushTarget = null;
+                            } else {
+                                a.angle = Math.atan2(a.bushTarget.y - a.y, a.bushTarget.x - a.x);
+                                spd = 2.1;
+                            }
+                        } else {
+                            a.timer -= dt / 60;
+                            if (a.timer <= 0) {
+                                a.angle = Math.random() * Math.PI * 2;
+                                a.timer = 3 + Math.random() * 4;
+                            }
+                        }
                     }
                 }
             }
@@ -1635,6 +1852,7 @@ export function createWorldSim({ seed, onEmit }) {
                 aprenderToca(a, alvoToca.id);
                 a.digging = false;
                 a.digTarget = null;
+                a.bushTarget = null;
                 a.x = alvoToca.x; a.y = alvoToca.y;
                 a.holeUntil = fugindo ? now + 6000 + Math.random() * 6000 : 0;
                 a.run = false;
@@ -1677,6 +1895,34 @@ export function createWorldSim({ seed, onEmit }) {
                 }
             }
 
+            // Não atravessar tocas ocupadas (a não ser que esteja entrando na própria toca alvo)
+            for (let ti = 0; ti < sim.tocas.length; ti++) {
+                const tc = sim.tocas[ti];
+                if (!tc.occupied || (alvoToca && alvoToca.id === tc.id)) continue;
+                const d = Math.hypot(a.x - tc.x, a.y - tc.y);
+                const minD = a.r + (tc.r || 18);
+                if (d < minD && d > 0) {
+                    const ang = Math.atan2(a.y - tc.y, a.x - tc.x);
+                    a.x += Math.cos(ang) * (minD - d);
+                    a.y += Math.sin(ang) * (minD - d);
+                }
+            }
+
+            // Empurrão suave se esbarrar em zumbi
+            for (let zi = 0; zi < sim.zombies.length; zi++) {
+                const zb = sim.zombies[zi];
+                if (!zb.active) continue;
+                const dx = a.x - zb.x, dy = a.y - zb.y;
+                const minD = a.r + zb.r;
+                if (Math.abs(dx) >= minD || Math.abs(dy) >= minD) continue;
+                const d = Math.hypot(dx, dy);
+                if (d < minD && d > 0) {
+                    const ang = Math.atan2(dy, dx);
+                    const ov = (minD - d) * 0.6;
+                    a.x += Math.cos(ang) * ov; a.y += Math.sin(ang) * ov;
+                }
+            }
+
             if (a.x <= a.r || a.x >= MAP - a.r || a.y <= a.r || a.y >= MAP - a.r) {
                 a.x = Math.max(a.r, Math.min(MAP - a.r, a.x));
                 a.y = Math.max(a.r, Math.min(MAP - a.r, a.y));
@@ -1684,37 +1930,43 @@ export function createWorldSim({ seed, onEmit }) {
                 a.evadeTimer = 0;
             }
         });
+        resolverColisoesGrupo(sim.animals, (a) => a.alive && !a.isInHole, (a) => a.r, 0.5);
+       // 🐦 PÁSSAROS (bando, decolagem em cadeia, pouso fora da água, defesa de ninho e colisões)
+     const dtS = 0.016 * dt;
+     for (const b of sim.birds) {
+         if (!b.active) continue;
+         let dP = Infinity, pP = null;
+         for (let i = 0; i < vivos.length; i++) {
+             const p = vivos[i][1];
+             const d2 = Math.hypot(p.x - b.x, p.y - b.y);
+             if (d2 < dP) { dP = d2; pP = p; }
+         }
 
-       // 🐦 PÁSSAROS (adultos livres + pais cuidando do ninho + filhotes no ninho)
-        const dtS = 0.016 * dt;
-        for (const b of sim.birds) {
-            if (!b.active) continue;
-            let dP = Infinity, pP = null;
-            for (let i = 0; i < vivos.length; i++) {
-                const p = vivos[i][1];
-                const d2 = Math.hypot(p.x - b.x, p.y - b.y);
-                if (d2 < dP) { dP = d2; pP = p; }
-            }
-
-            if (b.isBaby) {
-                const ninho = sim.nests.find(n => n.id === b.nestId);
-                const pai = sim.birds.find(o => o.active && (o.id === b.motherId || o.id === b.fatherId));
-                const ancora = ninho || pai;
-                if (ancora) {
+         if (b.isBaby) {
+             const ninho = sim.nests.find(n => n.id === b.nestId);
+             const pai = sim.birds.find(o => o.active && (o.id === b.motherId || o.id === b.fatherId));
+             const ancora = ninho || pai;
+             if (ancora) {
                     const da = Math.hypot(ancora.x - b.x, ancora.y - b.y);
-                    if (da > 55) {
+                    if (b.resting) {
+                        b.speed = 0;
+                        b.restTimer += dtS;
+                        if (dP < 150 || da > 40 || b.restTimer >= 1.8 || isInRiver(b.x, b.y)) {
+                            b.resting = false; b.restTimer = 0;
+                        }
+                    } else if (da > 55) {
                         b.angle = Math.atan2(ancora.y - b.y, ancora.x - b.x);
                         b.speed = 1.6;
-                        b.resting = false;
                     } else if (dP < 150) {
                         b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
                         b.speed = 1.9;
-                        b.resting = false;
                     } else {
                         b.timer -= dtS;
                         if (b.timer <= 0) { b.angle = Math.random() * Math.PI * 2; b.timer = 1.5 + Math.random() * 2.5; }
                         b.speed = da > 22 ? 0.7 : 0.3;
-                        b.resting = da < 16 && Math.random() < 0.02;
+                        if (da < 16 && !isInRiver(b.x, b.y) && Math.random() < 0.006 * dt) {
+                            b.resting = true; b.restTimer = 0;
+                        }
                     }
                     if (!b.resting) {
                         b.x += Math.cos(b.angle) * b.speed * dt;
@@ -1722,135 +1974,234 @@ export function createWorldSim({ seed, onEmit }) {
                     }
                     continue;
                 }
-            }
+         }
 
-            const meuNinho = !b.isBaby ? sim.nests.find(n => !n.hatched && (n.motherId === b.id || n.fatherId === b.id)) : null;
+         const meuNinho = !b.isBaby ? sim.nests.find(n => !n.hatched && (n.motherId === b.id || n.fatherId === b.id)) : null;
 
-            if (dP < 1000) {
-                if (b.resting) {
-                    b.speed = 0;
-                    b.restTimer += dtS;
-                    if (b.restTimer >= 2) { b.resting = false; b.restTimer = 0; b.stamina = 8 + Math.random() * 4; }
-                } else {
-                    if (dP < 250) {
-                        b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
-                        b.speed = b.maxSpeed * 3;
-                        b.stamina -= dtS;
-                    } else if (meuNinho && Math.hypot(meuNinho.x - b.x, meuNinho.y - b.y) > 120) {
-                        b.angle = Math.atan2(meuNinho.y - b.y, meuNinho.x - b.x);
-                        b.speed = b.maxSpeed * 0.9;
-                    } else {
-                        b.speed = b.maxSpeed * 0.5;
-                        b.timer -= dtS;
-                        if (b.timer <= 0) { b.angle = Math.random() * Math.PI * 2; b.timer = 3 + Math.random() * 5; }
-                        if (b.stamina < 8) b.stamina += dtS * 0.1;
-                    }
-                    b.x += Math.cos(b.angle) * b.speed * dt;
-                    b.y += Math.sin(b.angle) * b.speed * dt;
-                    b.stamina -= 0.005 * dt;
-                    if (b.stamina <= 0) b.resting = true;
-                }
-            } else if (meuNinho && Math.hypot(meuNinho.x - b.x, meuNinho.y - b.y) > 120) {
-                b.angle = Math.atan2(meuNinho.y - b.y, meuNinho.x - b.x);
-                b.x += Math.cos(b.angle) * (b.maxSpeed * 0.8 * dt);
-                b.y += Math.sin(b.angle) * (b.maxSpeed * 0.8 * dt);
-            } else {
-                b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5 * dt);
-                b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5 * dt);
-            }
-            let borda = false;
-            if (b.x <= 50) { b.x = 50; borda = true; }
-            if (b.x >= MAP - 50) { b.x = MAP - 50; borda = true; }
-            if (b.y <= 50) { b.y = 50; borda = true; }
-            if (b.y >= MAP - 50) { b.y = MAP - 50; borda = true; }
-            if (borda) {
-                b.angle = Math.atan2(MAP / 2 - b.y, MAP / 2 - b.x) + (Math.random() - 0.5) * 0.5;
-                b.timer = 3 + Math.random() * 5;
-            }
-        }
+         if (dP < 1000) {
+             if (b.resting) {
+                 b.speed = 0;
+                 b.restTimer += dtS;
+                 // Assusta com jogador, zumbi, onça ou coelho colando nele
+                 const susto = dP < 230 ||
+                     sim.zombies.some(z => z.active && Math.abs(z.x - b.x) < 95 && Math.hypot(z.x - b.x, z.y - b.y) < 95) ||
+                     sim.jaguars.some(j => j.alive && Math.abs(j.x - b.x) < 120 && Math.hypot(j.x - b.x, j.y - b.y) < 120);
+                 if (susto || b.restTimer >= 2.6 || isInRiver(b.x, b.y)) {
+                     b.resting = false; b.restTimer = 0; b.stamina = 8 + Math.random() * 4;
+                     if (susto && pP && dP < 230) {
+                         b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
+                         // Alarme em cadeia: acorda outros pássaros descansando perto
+                         for (let k = 0; k < sim.birds.length; k++) {
+                             const o = sim.birds[k];
+                             if (o !== b && o.active && o.resting && Math.abs(o.x - b.x) < 140 && Math.hypot(o.x - b.x, o.y - b.y) < 140) {
+                                 o.resting = false; o.restTimer = 0; o.stamina = 7;
+                                 o.angle = b.angle + (Math.random() - 0.5) * 0.5;
+                             }
+                         }
+                     }
+                 } else {
+                     empurrarDeObstaculos(b, b.r);
+                 }
+             } else {
+                 const intrusoNinho = meuNinho && pP && Math.hypot(pP.x - meuNinho.x, pP.y - meuNinho.y) < 110;
+                 if (intrusoNinho && dP > 36) {
+                     // Rasante circular tentando distrair quem chega perto dos ovos
+                     const angN = Math.atan2(pP.y - b.y, pP.x - b.x);
+                     b.angle = angN + 0.55;
+                     b.speed = b.maxSpeed * 2.3;
+                 } else if (dP < 230) {
+                     b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
+                     b.speed = b.maxSpeed * 3;
+                     b.stamina -= dtS;
+                 } else if (meuNinho && Math.hypot(meuNinho.x - b.x, meuNinho.y - b.y) > 120) {
+                     b.angle = Math.atan2(meuNinho.y - b.y, meuNinho.x - b.x);
+                     b.speed = b.maxSpeed * 0.9;
+                 } else {
+                     b.speed = b.maxSpeed * 0.58;
+                     b.timer -= dtS;
+                     if (b.timer <= 0) { b.angle = Math.random() * Math.PI * 2; b.timer = 3 + Math.random() * 5; }
+                     if (b.stamina < 8) b.stamina += dtS * 0.1;
+                 }
+                 b.x += Math.cos(b.angle) * b.speed * dt;
+                 b.y += Math.sin(b.angle) * b.speed * dt;
+                 b.stamina -= 0.005 * dt;
+                 if (b.stamina <= 0 && !isInRiver(b.x, b.y) && !inMountain(b.x, b.y, 10)) b.resting = true;
+             }
+         } else if (meuNinho && Math.hypot(meuNinho.x - b.x, meuNinho.y - b.y) > 120) {
+             b.angle = Math.atan2(meuNinho.y - b.y, meuNinho.x - b.x);
+             b.x += Math.cos(b.angle) * (b.maxSpeed * 0.8 * dt);
+             b.y += Math.sin(b.angle) * (b.maxSpeed * 0.8 * dt);
+         } else {
+             b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5 * dt);
+             b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5 * dt);
+         }
+         let borda = false;
+         if (b.x <= 50) { b.x = 50; borda = true; }
+         if (b.x >= MAP - 50) { b.x = MAP - 50; borda = true; }
+         if (b.y <= 50) { b.y = 50; borda = true; }
+         if (b.y >= MAP - 50) { b.y = MAP - 50; borda = true; }
+         if (borda) {
+             b.angle = Math.atan2(MAP / 2 - b.y, MAP / 2 - b.x) + (Math.random() - 0.5) * 0.5;
+             b.timer = 3 + Math.random() * 5;
+         }
+     }
 
-        // 🐟 PEIXES
-        const RIO = RIO_RETANGULO;
-        for (const f of sim.fish) {
-            if (!f.alive) continue;
-            let dP = Infinity, pP = null;
-            for (let i = 0; i < vivos.length; i++) {
-                const p = vivos[i][1];
-                const d2 = Math.hypot(p.x - f.x, p.y - f.y);
-                if (d2 < dP) { dP = d2; pP = p; }
-            }
-            if (dP <= 1000) {
-                if (f.hookedBy) {
-                    const dono = sim.players[f.hookedBy];
-                    if (dono && dono.hook && !dono.dead) {
-                        f.x = dono.hook.x; f.y = dono.hook.y; f.angle += 0.25 * dt;
-                    } else {
-                        f.hookedBy = null;
-                    }
-                }
-                if (!f.hookedBy) {
-                    if (f.isBoosting && now > f.boostUntil) f.isBoosting = false;
-                    const virar = (alvoAng) => {
-                        let diff = alvoAng - f.angle;
-                        while (diff < -Math.PI) diff += Math.PI * 2;
-                        while (diff > Math.PI) diff -= Math.PI * 2;
-                        f.angle += diff * Math.min(1, 0.1 * dt);
-                    };
-                    if (f.isBaby && dP >= 220) {
-                        const paiP = sim.fish.find(o => o.alive && (o.id === f.motherId || o.id === f.fatherId));
-                        if (paiP && Math.hypot(paiP.x - f.x, paiP.y - f.y) > 40) {
-                            virar(Math.atan2(paiP.y - f.y, paiP.x - f.x));
-                        }
-                    }
-                    if (!f.isBaby && now >= f.refuseUntil) {
-                        for (const [pid, p] of vivos) {
-                            if (!p.hook || p.fishOn) continue;
-                            const dA = Math.hypot(f.x - p.hook.x, f.y - p.hook.y);
-                            if (dA >= 200) continue;
-                            if (Math.random() < 0.005 * dt) { f.refuseUntil = now + 8000; f.angle += Math.PI; break; }
-                            virar(Math.atan2(p.hook.y - f.y, p.hook.x - f.x));
-                            if (dA < 15) {
-                                f.hookedBy = pid;
-                                p.fishOn = f.id;
-                                emit("fish-bite", { targetId: pid, fishId: f.id });
-                            }
-                            break;
-                        }
-                    }
-                    const v = f.isBoosting ? 9.5 : (dP < 220 ? 3.5 : 1.2);
-                    f.x += Math.cos(f.angle) * v * dt;
-                    f.y += Math.sin(f.angle) * v * dt;
-                }
-            } else {
-                f.x += Math.cos(f.angle) * 1.2 * dt;
-                f.y += Math.sin(f.angle) * 1.2 * dt;
-            }
-            if (f.x < RIO.x + f.r) { f.x = RIO.x + f.r; f.angle = 0; }
-            if (f.x > RIO.x + RIO.w - f.r) { f.x = RIO.x + RIO.w - f.r; f.angle = Math.PI; }
-            if (f.y < RIO.y + f.r) { f.y = RIO.y + f.r; f.angle = Math.PI / 2; }
-            if (f.y > RIO.y + RIO.h - f.r) { f.y = RIO.y + RIO.h - f.r; f.angle = -Math.PI / 2; }
-        }
-        // 🐟 Colisão suave entre peixes (evita empilhamento sem atrapalhar cardume/namoro)
-        for (let i = 0; i < sim.fish.length; i++) {
-            const f1 = sim.fish[i];
-            if (!f1.alive || f1.hookedBy) continue;
-            for (let k = i + 1; k < sim.fish.length; k++) {
-                const f2 = sim.fish[k];
-                if (!f2.alive || f2.hookedBy) continue;
-                const dx = f1.x - f2.x, dy = f1.y - f2.y;
-                const minD = f1.r + f2.r + 2;
-                if (Math.abs(dx) >= minD || Math.abs(dy) >= minD) continue;
-                const d = Math.hypot(dx, dy);
-                if (d < minD) {
-                    const ang = d > 0 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
-                    const ov = (minD - d) * 0.35;
-                    f1.x = Math.max(RIO.x + f1.r, Math.min(RIO.x + RIO.w - f1.r, f1.x + Math.cos(ang) * ov));
-                    f1.y = Math.max(RIO.y + f1.r, Math.min(RIO.y + RIO.h - f1.r, f1.y + Math.sin(ang) * ov));
-                    f2.x = Math.max(RIO.x + f2.r, Math.min(RIO.x + RIO.w - f2.r, f2.x - Math.cos(ang) * ov));
-                    f2.y = Math.max(RIO.y + f2.r, Math.min(RIO.y + RIO.h - f2.r, f2.y - Math.sin(ang) * ov));
-                }
-            }
-        }
+     // Separação entre pássaros + alinhamento de bando no voo (via Sweep-and-Prune)
+     resolverColisoesGrupo(
+         sim.birds, (b) => b.active, (b) => b.r + 3, 0.35,
+         (b1, b2) => Boolean(b1.resting) === Boolean(b2.resting),
+         (b1, b2) => {
+             if (!b1.resting && !b2.resting && !b1.isBaby && !b2.isBaby) {
+                 // Bando alinha levemente a direção de voo
+                 let diff = b1.angle - b2.angle;
+                 while (diff < -Math.PI) diff += Math.PI * 2;
+                 while (diff > Math.PI) diff -= Math.PI * 2;
+                 b2.angle += diff * 0.08;
+                 b1.angle -= diff * 0.08;
+             }
+         }
+     );
+
+        // 🐟 PEIXES (predadores raros, inteligência na pesca, rio+lago circular e colisões)
+     for (const f of sim.fish) {
+         if (!f.alive) continue;
+         if (f.biteCooldown > 0) f.biteCooldown -= dt;
+         const iq = f.iq ?? (f.genes?.iq ?? 0.5);
+
+         let dP = Infinity, pP = null, pPid = null;
+         for (let i = 0; i < vivos.length; i++) {
+             const p = vivos[i][1];
+             const d2 = Math.hypot(p.x - f.x, p.y - f.y);
+             if (d2 < dP) { dP = d2; pP = p; pPid = vivos[i][0]; }
+         }
+
+         if (dP <= 1050) {
+             if (f.hookedBy) {
+                 const dono = sim.players[f.hookedBy];
+                 if (dono && dono.hook && !dono.dead) {
+                     f.x = dono.hook.x; f.y = dono.hook.y; f.angle += (0.20 + iq * 0.18) * dt;
+                 } else {
+                     f.hookedBy = null;
+                 }
+             }
+             if (!f.hookedBy) {
+                 if (f.isBoosting && now > f.boostUntil) f.isBoosting = false;
+                 const virar = (alvoAng, taxa = 0.1) => {
+                     let diff = alvoAng - f.angle;
+                     while (diff < -Math.PI) diff += Math.PI * 2;
+                     while (diff > Math.PI) diff -= Math.PI * 2;
+                     f.angle += diff * Math.min(1, taxa * dt);
+                 };
+
+                 let cacandoJogador = false;
+
+                 // 1) Peixe predador raro (Piranha / Traíra) ataca jogador dentro da água!
+                 if (f.aggro && !f.isBaby && pP && isInRiver(pP.x, pP.y) && dP < 310) {
+                     cacandoJogador = true;
+                     const angP = Math.atan2(pP.y - f.y, pP.x - f.x);
+                     virar(angP, 0.16);
+                     if (dP < 180 && !f.isBoosting && f.biteCooldown <= 0 && now - f.lastBoost > 1800) {
+                         f.isBoosting = true;
+                         f.boostUntil = now + 550;
+                         f.lastBoost = now;
+                     }
+                     if (dP < f.r + 22 && f.biteCooldown <= 0) {
+                         f.biteCooldown = 110; // ~1.8s entre mordidas
+                         f.isBoosting = false;
+                         const dano = (f.genes?.sz || 1) > 1.05 ? 7 : 4;
+                         emit("take-damage", { targetId: pPid, damage: dano, knockAngle: angP, knockForce: 5, fromFish: true });
+                         f.angle = angP + Math.PI + (Math.random() - 0.5) * 0.8;
+                     }
+                 }
+
+                 // 2) Filhotes seguem os pais
+                 if (!cacandoJogador && f.isBaby && dP >= 200) {
+                     const paiP = sim.fish.find(o => o.alive && (o.id === f.motherId || o.id === f.fatherId));
+                     if (paiP && Math.hypot(paiP.x - f.x, paiP.y - f.y) > 40) {
+                         virar(Math.atan2(paiP.y - f.y, paiP.x - f.x));
+                     }
+                 }
+
+                 // 3) Reação ao anzol baseada na inteligência (iq)
+                 let inspecionando = false;
+                 if (!cacandoJogador && !f.isBaby && now >= f.refuseUntil) {
+                     for (const [pid, p] of vivos) {
+                         if (!p.hook || p.fishOn) continue;
+                         const dA = Math.hypot(f.x - p.hook.x, f.y - p.hook.y);
+                         const raioDet = 240 - iq * 75; // burros veem de longe; espertos só perto
+                         if (dA >= raioDet) continue;
+
+                         const angIsca = Math.atan2(p.hook.y - f.y, p.hook.x - f.x);
+                         if (iq >= 0.55) {
+                             // Peixe esperto: rodeia e desconfia antes de morder!
+                             const dJogadorAnzol = Math.hypot(p.x - p.hook.x, p.y - p.hook.y);
+                             const chanceRecusa = (dJogadorAnzol < 95 ? 0.018 : 0.008) * iq * dt;
+                             if (Math.random() < chanceRecusa) {
+                                 f.refuseUntil = now + 9000;
+                                 f.isBoosting = true; f.boostUntil = now + 700;
+                                 f.angle = angIsca + Math.PI;
+                                 f.inspectTimer = 0;
+                                 break;
+                             }
+                             if (dA < 65 && f.inspectTimer < 55 * iq) {
+                                 f.inspectTimer += dt;
+                                 virar(angIsca + Math.PI * 0.42, 0.14); // circula a isca
+                                 inspecionando = true;
+                                 break;
+                             }
+                         } else {
+                             // Peixe burro: quase nunca recusa e vai direto!
+                             if (Math.random() < 0.0012 * dt) {
+                                 f.refuseUntil = now + 4000; f.angle += Math.PI; break;
+                             }
+                         }
+
+                         virar(angIsca, iq < 0.4 ? 0.15 : 0.10);
+                         if (dA < 16) {
+                             f.hookedBy = pid;
+                             f.inspectTimer = 0;
+                             p.fishOn = f.id;
+                             emit("fish-bite", { targetId: pid, fishId: f.id, iq, aggro: f.aggro ? 1 : 0 });
+                         }
+                         break;
+                     }
+                 }
+
+                 // 4) Fuga do jogador dentro ou na beira da água (espertos fogem antes e com turbo)
+                 const raioFuga = 110 + iq * 125;
+                 if (!cacandoJogador && !inspecionando && pP && dP < raioFuga) {
+                     const angFuga = Math.atan2(f.y - pP.y, f.x - pP.x);
+                     virar(angFuga, 0.14);
+                     if (iq > 0.6 && !f.isBoosting && now - f.lastBoost > 3000) {
+                         f.isBoosting = true; f.boostUntil = now + 500; f.lastBoost = now;
+                     }
+                 }
+
+                 // Colisão leve: empurra o peixe para longe de jogadores na água
+                 if (pP && dP < f.r + 20 && dP > 0) {
+                     const angEmp = Math.atan2(f.y - pP.y, f.x - pP.x);
+                     const ov = (f.r + 20 - dP) * 0.65;
+                     f.x += Math.cos(angEmp) * ov;
+                     f.y += Math.sin(angEmp) * ov;
+                 }
+
+                 const velBase = inspecionando ? 1.8 : (dP < raioFuga ? (2.5 + iq * 1.8) : 1.25);
+                 const v = f.isBoosting ? 8.5 : (cacandoJogador ? 4.2 : velBase);
+                 f.x += Math.cos(f.angle) * v * dt;
+                 f.y += Math.sin(f.angle) * v * dt;
+             }
+         } else {
+             f.x += Math.cos(f.angle) * 1.2 * dt;
+             f.y += Math.sin(f.angle) * 1.2 * dt;
+         }
+         manterPeixeNaAgua(f, true);
+     }
+
+     // Colisão suave entre peixes (via Sweep-and-Prune, mantendo todos dentro da água)
+     resolverColisoesGrupo(sim.fish, (f) => f.alive && !f.hookedBy, (f) => f.r + 2, 0.4, null, (f1, f2) => {
+         manterPeixeNaAgua(f1, false);
+         manterPeixeNaAgua(f2, false);
+     });
     };
 
     sim.hitEntity = (kind, id, damage, killerId = null, now = Date.now()) => {
@@ -2116,6 +2467,7 @@ export function createWorldSim({ seed, onEmit }) {
                 id: a.id, x: Math.round(a.x), y: Math.round(a.y), r: a.r,
                 hp: Math.round(a.hp), maxHp: a.maxHp, angle: Number(a.angle.toFixed(2)),
                 h: a.isInHole ? 1 : 0, cr: a.crippled ? 1 : 0, run: a.run ? 1 : 0, dig: a.digging ? 1 : 0,
+                gn: a.genes || null,
                 bb: a.isBaby ? 1 : 0,
                 lv: (a.loveUntil > agoraSnap) ? 1 : 0
             }))
@@ -2131,13 +2483,16 @@ export function createWorldSim({ seed, onEmit }) {
             birds: sim.birds.filter(b => b.active && perto(b)).map(b => ({
                 id: b.id, x: Math.round(b.x), y: Math.round(b.y), a: Number(b.angle.toFixed(2)),
                 rs: b.resting ? 1 : 0, sp: Number(b.speed.toFixed(2)), ms: Number(b.maxSpeed.toFixed(2)), hp: b.hp,
+                gn: b.genes || null,
                 bb: b.isBaby ? 1 : 0, lv: (b.loveUntil > agoraSnap) ? 1 : 0
             })),
             fish: sim.fish.filter(f => f.alive && perto(f)).map(f => ({
                 id: f.id, x: Math.round(f.x), y: Math.round(f.y), a: Number(f.angle.toFixed(2)),
                 b: f.isBoosting ? 1 : 0, p: f.hookedBy ? 1 : 0, c: f.color, pl: f.pele, fm: f.forma || 0,
+                gn: f.genes || null, ag: f.aggro ? 1 : 0,
                 bb: f.isBaby ? 1 : 0, lv: (f.loveUntil > agoraSnap) ? 1 : 0
             }))
+
         };
     };
 

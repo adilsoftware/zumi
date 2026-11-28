@@ -4,10 +4,10 @@
 import { MAP, SAND_WIDTH } from "./constants.js";
 import { gridInsert, gridNearby } from "./grid.js";
 
-// ---------- Geometria fixa do mapa ----------
-export const RIO_RETANGULO = { x: 0, y: MAP / 2 - 300, w: MAP, h: 600 };
-export const RIO_CIRCULAR = { x: MAP / 2, y: MAP / 2, r: 1500 };
-export const RAIO_MONTANHA = 1875;
+// ---------- Geometria fixa do mapa (30.000 x 30.000) ----------
+export const RIO_RETANGULO = { x: 0, y: MAP / 2 - 320, w: MAP, h: 640 };
+export const RIO_CIRCULAR = { x: MAP / 2, y: MAP / 2, r: 1700 };
+export const RAIO_MONTANHA = 2150;
 export const MONTANHAS = [
     { x: RAIO_MONTANHA, y: RAIO_MONTANHA, r: RAIO_MONTANHA },
     { x: MAP - RAIO_MONTANHA, y: RAIO_MONTANHA, r: RAIO_MONTANHA },
@@ -51,27 +51,27 @@ function criarPedra(x, y, raio, tipo, rng) {
 export function gerarMontanhas(rng) {
     const montanhas = MONTANHAS.map(m => ({ x: m.x, y: m.y, r: m.r, ouro: [], pedra: [], ferro: [] }));
     montanhas.forEach(m => {
-        for (let i = 0; i < 25; i++) {
+        for (let i = 0; i < 33; i++) {
             const a = rng() * Math.PI * 2;
-            const d = m.r * (0.4 + rng() * 0.5);
+            const d = m.r * (0.35 + rng() * 0.55);
             m.ouro.push(criarPedra(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, 25, "gold", rng));
 
             const a2 = rng() * Math.PI * 2;
-            const d2 = m.r * (0.4 + rng() * 0.5);
+            const d2 = m.r * (0.35 + rng() * 0.55);
             m.pedra.push(criarPedra(m.x + Math.cos(a2) * d2, m.y + Math.sin(a2) * d2, 30, "stone", rng));
         }
     });
     montanhas.forEach(m => {
-        for (let i = 0; i < 18; i++) {
+        for (let i = 0; i < 24; i++) {
             const a3 = rng() * Math.PI * 2;
-            const d3 = m.r * (0.4 + rng() * 0.5);
+            const d3 = m.r * (0.35 + rng() * 0.55);
             m.ferro.push(criarPedra(m.x + Math.cos(a3) * d3, m.y + Math.sin(a3) * d3, 27, "iron", rng));
         }
     });
     return montanhas;
 }
 
-export function gerarAlgas(rng, quantidade = 150) {
+export function gerarAlgas(rng, quantidade = 200) {
     const r = RIO_RETANGULO;
     const algas = [];
     for (let i = 0; i < quantidade; i++) {
@@ -100,7 +100,7 @@ export function gerarFlora(rng, montanhas) {
     const gridPerto = new Map();   // árvores (lim 160) e arbustos (lim 140)
     const gridArvores = new Map(); // só árvores (para os gravetos)
 
-    for (let i = 0; i < 9500; i++) {
+    for (let i = 0; i < 12600; i++) {
         const x = rng() * MAP, y = rng() * MAP;
         const inM = dentroMontanha(x, y);
         let tooClose = false;
@@ -128,7 +128,7 @@ export function gerarFlora(rng, montanhas) {
     }
 
     const gridPalmas = new Map();
-    for (let i = 0; i < 2400; i++) {
+    for (let i = 0; i < 3200; i++) {
         const x = rng() * MAP;
         const y = rng() * MAP;
         if (isInSand(x, y)) {
@@ -142,7 +142,7 @@ export function gerarFlora(rng, montanhas) {
         }
     }
 
-    for (let i = 0; i < 600; i++) {
+    for (let i = 0; i < 800; i++) {
         const x = rng() * MAP;
         const y = rng() * MAP;
         const inM = dentroMontanha(x, y);

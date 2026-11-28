@@ -460,31 +460,93 @@ export function drawHotbar() {
     ctx.restore();
 }
 
+// 🌡️ Medidor de temperatura: barra de vidro com gradiente frio→quente, termômetro desenhado e estado em texto
+function _rr(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+function _desenharTermometro(cx, cy, cor) {
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.strokeStyle = cor; ctx.lineWidth = 1.6;
+    _rr(cx - 3, cy - 9, 6, 14, 3); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy + 6, 5, 0, Math.PI * 2);
+    ctx.fillStyle = cor; ctx.fill(); ctx.stroke();
+    ctx.fillRect(cx - 1, cy - 3, 2, 9);
+    ctx.restore();
+}
 export function drawTemperatureUI() {
     if (!state.isGameStarted) return;
-    let x = 20, y = isMobile ? 205 : 353, w = 200, h = 18;
+    const x = 20, y = isMobile ? 205 : 353, w = 200, h = 16;
+    const t = Math.max(0, Math.min(100, player.temp));
+    const agora = Date.now();
+
+    let estado, cor;
+    if (t < 20)      { estado = "CONGELANDO"; cor = "#74b9ff"; }
+    else if (t < 40) { estado = "COM FRIO";   cor = "#81ecec"; }
+    else if (t < 70) { estado = "CONFORTÁVEL"; cor = "#55efc4"; }
+    else if (t < 88) { estado = "AQUECIDO";   cor = "#fdcb6e"; }
+    else             { estado = "QUENTE";     cor = "#ff7675"; }
+
     ctx.save();
     const sPX = player.x - camX(), sPY = player.y - camY();
-    if (sPX < (x + w + 30) && sPY > y - 30 && sPY < y + h + 20) ctx.globalAlpha = 0.25;
+    if (sPX < (x + w + 30) && sPY > y - 34 && sPY < y + h + 20) ctx.globalAlpha = 0.25;
 
-    ctx.fillStyle = "#fff"; ctx.font = "bold 12px Arial"; ctx.textAlign = "left";
-    ctx.fillText("🌡️ MEDIDOR DE TEMPERATURA", x, y - 7);
-    ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(x, y, w, h);
+    // cartão de fundo
+    ctx.fillStyle = "rgba(8, 14, 24, 0.62)";
+    ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1;
+    _rr(x - 10, y - 30, w + 20, h + 42, 12); ctx.fill(); ctx.stroke();
 
-    const red = Math.floor((player.temp / 100) * 255), blue = Math.floor(((100 - player.temp) / 100) * 255);
-    ctx.fillStyle = `rgb(${red}, 100, ${blue})`;
-    ctx.fillRect(x, y, (player.temp / 100) * w, h);
-    ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.strokeRect(x, y, w, h);
+    // ícone + rótulo + estado
+    const alertaPulso = t < 25 ? 0.65 + 0.35 * Math.sin(agora / 160) : 1;
+    ctx.globalAlpha *= alertaPulso;
+    _desenharTermometro(x + 5, y - 15, cor);
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "bold 11px 'Segoe UI', Arial"; ctx.textAlign = "left";
+    ctx.fillText("TEMPERATURA", x + 18, y - 14);
+    ctx.fillStyle = cor; ctx.textAlign = "right";
+    ctx.fillText(estado, x + w, y - 14);
+    ctx.globalAlpha /= alertaPulso;
 
-    if (player.temp < 50) {
-        const opacidade = (50 - player.temp) / 50 * 0.5;
+    // trilho
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    _rr(x, y, w, h, h / 2); ctx.fill();
+
+    // gradiente frio → quente
+    const g = ctx.createLinearGradient(x, 0, x + w, 0);
+    g.addColorStop(0.0, "#3b7bff"); g.addColorStop(0.3, "#00cec9");
+    g.addColorStop(0.55, "#55efc4"); g.addColorStop(0.78, "#fdcb6e"); g.addColorStop(1.0, "#ff4d4d");
+
+    const fw = Math.max(h, (t / 100) * w);
+    ctx.save();
+    _rr(x, y, w, h, h / 2); ctx.clip();
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, fw, h);
+    // brilho superior (efeito vidro)
+    ctx.fillStyle = "rgba(255,255,255,0.22)";
+    ctx.fillRect(x, y + 1, fw, h * 0.38);
+    // marcas de divisão
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    for (let i = 1; i < 5; i++) ctx.fillRect(x + (w / 5) * i - 0.5, y, 1, h);
+    ctx.restore();
+
+    // contorno + marcador
+    ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1.2;
+    _rr(x, y, w, h, h / 2); ctx.stroke();
+    const mx = x + (t / 100) * w;
+    ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(Math.max(x + h / 2, Math.min(x + w - h / 2, mx)), y + h / 2, h / 2 + 1, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    ctx.restore();
+
+    // vinheta de frio (fora do save com alpha reduzido, para não sumir quando o jogador passa perto do medidor)
+    if (t < 50) {
+        ctx.save();
+        const opacidade = (50 - t) / 50 * 0.5;
         const grad = ctx.createRadialGradient(
-            canvas.width/2, canvas.height/2, canvas.width * 0.2,
-            canvas.width/2, canvas.height/2, canvas.width * 0.7
+            canvas.width / 2, canvas.height / 2, canvas.width * 0.2,
+            canvas.width / 2, canvas.height / 2, canvas.width * 0.7
         );
-        grad.addColorStop(0, "transparent");
+        grad.addColorStop(0, "rgba(100,200,255,0)");
         grad.addColorStop(1, `rgba(100, 200, 255, ${opacidade})`);
         ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
     }
-    ctx.restore();
 }

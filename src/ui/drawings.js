@@ -299,20 +299,3 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
 
     ctx.restore();
 }
-
-export function desenharIconeRecurso(ctx, x, y, id) {
-    ctx.save();
-    ctx.translate(x, y);
-    const cores = { wood: "#8d6e63", stone: "#757575", gold: "#f1c40f", sticks: "#d2b48c", arrow: "#90a4ae" };
-    ctx.fillStyle = cores[id];
-    
-    if(id === "wood") ctx.fillRect(-15, -15, 30, 30);
-    if(id === "stone") { ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI*2); ctx.fill(); }
-    if(id === "gold") { 
-        ctx.shadowBlur = 10; ctx.shadowColor = "gold";
-        ctx.rotate(Math.PI/4); ctx.fillRect(-12, -12, 24, 24); 
-    }
-    if(id === "sticks") { ctx.rotate(-Math.PI/4); ctx.fillRect(-3, -15, 6, 30); }
-    
-    ctx.restore();
-}

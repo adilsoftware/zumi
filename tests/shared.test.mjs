@@ -6,9 +6,21 @@ import { gerarMundo, isInRiver, isInSand } from "../shared/world.js";
 import { luaMod, sortearLua } from "../shared/moons.js";
 
 const ESPERADO = {
-  123456: { recursos: 3488, arbustos: 2793, hashMundo: "a0f846598ea0e1db" },
-  987654: { recursos: 3577, arbustos: 2726, hashMundo: "0f3be94ddd21f649" },
-  555555: { recursos: 3571, arbustos: 2785, hashMundo: "51592a62539c1eba" }
+  "123456": {
+    "recursos": 4742,
+    "arbustos": 3734,
+    "hashMundo": "ab48cf08859c3ee8"
+  },
+  "555555": {
+    "recursos": 4703,
+    "arbustos": 3772,
+    "hashMundo": "88575aba525e2ab9"
+  },
+  "987654": {
+    "recursos": 4820,
+    "arbustos": 3588,
+    "hashMundo": "9c71599f9b660c63"
+  }
 };
 const PRNG_123456 = [0.38233304349705577, 0.7972629074938595, 0.9965302373748273];
 
@@ -29,7 +41,7 @@ for (const [seed, esp] of Object.entries(ESPERADO)) {
   const nada = m.recursos.filter(x => isInRiver(x.x, x.y) && x.type !== "stick" ? true : false);
   ok(nada.length === 0, `seed ${seed}: recurso dentro do rio`);
 }
-ok(isInRiver(13000, 13000) && !isInSand(13000, 13000), "rio central");
+ok(isInRiver(15000, 15000) && !isInSand(15000, 15000), "rio central");
 ok(luaMod(null, "vel") === 1 && luaMod("super", "hp") === 1.15 && luaMod("full", "spawn") === 1, "luaMod");
 ok(sortearLua(1, () => 0).id === "full", "sortearLua");
 

@@ -1,24 +1,40 @@
 // 🔄 LÓGICA DO JOGO (um frame) — Singleplayer e Multiplayer usam a mesma simulação (shared/sim/worldSim.js)
 
-import { SONS, atualizarSomFogueira, atualizarSomPassos, iniciarSomChuva, pararSomChuva, tocarSom, tocarSomPavio } from '../audio/sounds.js';
+import { SONS, atualizarSomFogueira, atualizarSomPassos, iniciarSomChuva, pararSomChuva, tocarSom, atualizarSomRio, tocarSomPavio } from '../audio/sounds.js';
 import { DAY_DURATION, HOTBAR_SIZE, MAP, NIGHT_DURATION } from './constants.js';
 import { LIMITES, recipes } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
-import { isInRiver, isInSand, rivers } from '../world/map.js';
+import { circularRiver, isInRiver, isInSand, rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { updateWeather, weatherState } from '../world/weather.js';
 import { gerenciarSonsDiurnos, gerenciarSonsNoturnos, iniciarDroneDiurno, iniciarDroneNoturno, pararDroneDiurno, pararDroneNoturno, pararMusicaProcedural } from '../audio/music.js';
-import { arrows, birdNests, birds, bushes, canvas, dayGains, dayOscs, droneGains, droneOscs, fishes, isMobile, jaguars, particles, rabbitHoles, state, zombieSpits } from './state.js';
+import { arrows, birdNests, birds, bushes, canvas, isMobile, jaguars, particles, rabbitHoles, state, zombieSpits } from './state.js';
 import { luaMult } from '../entities/enemies.js';
 import { createParticles } from '../entities/particles.js';
 import { ESTRUTURAS_ATRAVESSAVEIS, ESTRUTURAS_BASE, adicionarAoInventario, atualizarMinigamePesca, camX, camY, contarFlechas, destruirEstrutura, feedbackFerramentaFraca, flechaBateuEmObstaculo, iniciarMinigamePesca, pescaGame, player, resetPesca, shootArrowCharged } from '../entities/player.js';
 import { atualizarVagalumes } from '../entities/wildlife.js';
 import { hintSystem } from '../ui/hud.js';
 import { atualizarControleMenusEAcoes, joystick, keys, lerGamepad, mouse, touchAim, touchMove } from '../ui/input.js';
-import { atualizarCursorGamepad, bauMaisProximo, devolverItemArrastado, fecharInventario, prepararTelaDeMorte, removerSacola, renascerNaCama } from '../ui/menus.js';
+import { bauMaisProximo, devolverItemArrastado, fecharInventario, prepararTelaDeMorte, removerSacola, renascerNaCama } from '../ui/menus.js';
 import { otherPlayers, causarDanoPvP, avisarMorteServidor, enviarArbustoColhido, enviarDanoEntidade, enviarEvento, enviarDanoEstrutura, enviarRecursoDanificado, enviarRecursoDestruido, interpolarEntidadesRede, podeAtravessarPortao } from '../net/multiplayer.js';
 import { localSimHitEntity, tickLocalSim } from './localSim.js';
 
+function aguaMaisPerto(px, py) {
+    let dist = Infinity, dx = 0;
+    const r0 = rivers[0];
+    if (r0) {
+        const nx = Math.max(r0.x, Math.min(px, r0.x + r0.w));
+        const ny = Math.max(r0.y, Math.min(py, r0.y + r0.h));
+        dist = Math.hypot(px - nx, py - ny);
+        dx = nx - px;
+    }
+    if (circularRiver && Number.isFinite(circularRiver.x)) {
+        const dc = Math.hypot(px - circularRiver.x, py - circularRiver.y);
+        const d = Math.max(0, dc - circularRiver.r);
+        if (d < dist) { dist = d; dx = dc > 0 ? (circularRiver.x - px) * (d / dc) : 0; }
+    }
+    return { dist, dx };
+}
 export function update() {
     interpolarEntidadesRede(state.dt);
     const agora = Date.now();
@@ -88,20 +104,18 @@ export function update() {
     }
 
     if (state.isGameStarted && !player.dead) {
-        if (!state.isDay && state.musicaAtiva !== "night" && !state.transicionandoMusica) {
+       if (!state.isDay && state.musicaAtiva !== "night" && !state.transicionandoMusica) {
             state.transicionandoMusica = true;
-            if (dayGains.length > 0 || dayOscs.length > 0) pararDroneDiurno();
+            pararDroneDiurno();
             setTimeout(() => {
-                iniciarDroneNoturno();
-                state.musicaAtiva = "night";
+                if (state.isGameStarted && !player.dead) { iniciarDroneNoturno(); state.musicaAtiva = "night"; }
                 state.transicionandoMusica = false;
             }, 3200);
         } else if (state.isDay && state.musicaAtiva !== "day" && !state.transicionandoMusica) {
             state.transicionandoMusica = true;
-            if (droneGains.length > 0 || droneOscs.length > 0) pararDroneNoturno();
+            pararDroneNoturno();
             setTimeout(() => {
-                iniciarDroneDiurno();
-                state.musicaAtiva = "day";
+                if (state.isGameStarted && !player.dead) { iniciarDroneDiurno(); state.musicaAtiva = "day"; }
                 state.transicionandoMusica = false;
             }, 3200);
         }
@@ -111,6 +125,7 @@ export function update() {
         pararMusicaProcedural();
         pararSomChuva();
         atualizarSomFogueira(false, Infinity);
+        atualizarSomRio(false);
         atualizarSomPassos(false, false, false, false, 1);
         state.musicaAtiva = "none";
         state.transicionandoMusica = false;
@@ -161,7 +176,6 @@ export function update() {
         }
     }
 
-    atualizarCursorGamepad();
     player.hidden = false;
     for (let i = 0; i < bushes.length; i++) {
         const b = bushes[i];
@@ -237,7 +251,7 @@ export function update() {
             const distSom = Math.hypot(player.x - z.x, player.y - z.y);
             if (distSom <= 900 && (!z._nextFuseTick || agora >= z._nextFuseTick)) {
                 const prog = Math.max(0, Math.min(1, 1 - z.fuse / 55));
-                tocarSomPavio(prog, Math.max(0.15, 1 - distSom / 900));
+                tocarSomPavio(prog, 1, z.x, z.y);
                 z._nextFuseTick = agora + Math.round(340 - prog * 245);
             }
         }
@@ -515,15 +529,20 @@ export function update() {
             state.dt
         );
 
-        let distFogueiraPerto = Infinity;
+        let distFogueiraPerto = Infinity, dxFogueira = 0;
         for (let fi = 0; fi < state.resources.length; fi++) {
             const rf = state.resources[fi];
             if (rf.alive && rf.type === "campfire") {
                 const df = Math.hypot(player.x - rf.x, player.y - rf.y);
-                if (df < distFogueiraPerto) distFogueiraPerto = df;
+                if (df < distFogueiraPerto) {
+                    distFogueiraPerto = df;
+                    dxFogueira = rf.x - player.x;
+                }
             }
         }
-        atualizarSomFogueira(true, distFogueiraPerto);
+        atualizarSomFogueira(true, distFogueiraPerto, dxFogueira);
+        const agua = aguaMaisPerto(player.x, player.y);
+        atualizarSomRio(true, agua.dist, agua.dx);
     }
 
     const nearbyStuff = SpatialGrid.getNearby(player.x, player.y);
@@ -534,7 +553,7 @@ export function update() {
         if (res.type === "gate_wood" && podeAtravessarPortao(res)) {
             const aberto = Math.hypot(player.x - res.x, player.y - res.y) < 80;
             if (res._wasOpen !== undefined && res._wasOpen !== aberto) {
-                tocarSom(SONS.portao);
+                tocarSom(SONS.portao, { x: res.x, y: res.y });
             }
             res._wasOpen = aberto;
             return;
@@ -587,7 +606,7 @@ export function update() {
     }
 
     state.animals.forEach(ani => {
-        if (!ani.alive) return;
+        if (!ani.alive || ani.isInHole) return;
         const dx = player.x - ani.x, dy = player.y - ani.y;
         const dist = Math.hypot(dx, dy);
         if (dist < player.r + ani.r) {
@@ -621,8 +640,6 @@ export function update() {
             player.y += Math.sin(angle) * overlap;
         }
     });
-
-    // 🐟 Peixes e 🐦 pássaros agora vivem no mundo (worldSim): o cliente só desenha o que chega.
 
     jaguars.forEach(j => {
         if (!j.alive) return;
@@ -779,7 +796,7 @@ export function update() {
                             createParticles(hx, hy, res.type === "tree" ? "#6d4c41" : "#27ae60", 6, 1.0, player.angle);
 
                             if (res.hp <= 0) {
-                                tocarSom(SONS.arvoreCaiu);
+                                tocarSom(SONS.arvoreCaiu, { x: res.x, y: res.y });
                                 if (res._mapIdx !== undefined) enviarRecursoDestruido(res._mapIdx, res.type);
                                 res.alive = false;
                                 res.respawnTimer = 0;
@@ -818,7 +835,7 @@ export function update() {
                             createParticles(hx, hy, res.type === "gold" ? "#FFD700" : (res.type === "iron" ? "#cfd8dc" : "#7f8c8d"), 8, 1.0, player.angle);
 
                             if (res.hp <= 0) {
-                                tocarSom(SONS.pedraQuebra);
+                                tocarSom(SONS.pedraQuebra, { x: res.x, y: res.y });
                                 if (res._mapIdx !== undefined) enviarRecursoDestruido(res._mapIdx, res.type);
                                 res.alive = false;
                                 res.respawnTimer = 0;
@@ -864,7 +881,7 @@ export function update() {
                 if (!z.active) return;
                 if (Math.hypot(hx - z.x, hy - z.y) < z.r + 15) {
                     const dano = w.damage * luaMult("dano");
-                    tocarSom(SONS.acerto);
+                    tocarSom(SONS.acerto, { x: z.x, y: z.y });
                     createParticles(hx, hy, "#6aff6a", 6, 1.0, player.angle, true);
                     aplicarDanoEnt("zombie", z.id, dano);
                 }
@@ -873,7 +890,7 @@ export function update() {
             jaguars.forEach(j => {
                 if (!j.alive) return;
                 if (Math.hypot(hx - j.x, hy - j.y) < j.r + 15) {
-                    tocarSom(SONS.acerto);
+                    tocarSom(SONS.acerto, { x: j.x, y: j.y });
                     createParticles(hx, hy, "#d3a625", 6, 1.0, player.angle, true);
                     aplicarDanoEnt("jaguar", j.id, w.damage);
                 }
@@ -882,7 +899,7 @@ export function update() {
             birds.forEach(b => {
                 if (!b.active || !b.resting) return;
                 if (Math.hypot(hx - b.x, hy - b.y) < b.r + 15) {
-                    tocarSom(SONS.acerto);
+                    tocarSom(SONS.acerto, { x: b.x, y: b.y });
                     createParticles(hx, hy, "#ff0000", 8, 1.0, player.angle, true);
                     aplicarDanoEnt("bird", b.id, w.damage);
                 }
@@ -891,7 +908,7 @@ export function update() {
             state.animals.forEach(ani => {
                 if (!ani.alive) return;
                 if (Math.hypot(hx - ani.x, hy - ani.y) < ani.r + 15) {
-                    tocarSom(SONS.acerto);
+                    tocarSom(SONS.acerto, { x: ani.x, y: ani.y });
                     createParticles(hx, hy, "#fce4ec", 6, 1.0, player.angle, true);
                     aplicarDanoEnt("animal", ani.id, w.damage);
                 }
@@ -917,7 +934,7 @@ export function update() {
                 const distHit = Math.hypot(hx - op.x, hy - op.y);
                 if (distHit < 40) {
                     causarDanoPvP(id, w.damage);
-                    tocarSom(SONS.acerto);
+                    tocarSom(SONS.acerto, { x: op.x, y: op.y });
                     createParticles(hx, hy, "#ff4d4d", 6, 1.0, player.angle, true);
                 }
             });
@@ -1060,7 +1077,7 @@ export function update() {
             player.lastDamageCause = s.isRadioactive ? "☢️ Morto por ácido radioativo!" : (s.isFire ? "🔥 Queimado por ácido em chamas!" : "🧪 Morto por um Zumbi Cuspidor!");
             s.active = false;
             createParticles(player.x, player.y, s.isFire ? "#ff5722" : (s.isRadioactive ? "#76ff03" : "#2ecc71"), 8, 0.9);
-            tocarSom(SONS.cuspe_acerto);
+            tocarSom(SONS.cuspe_acerto, { x: s.x, y: s.y });
             state._playedHitSfxThisFrame = true;
             if (s.isFire && !isInRiver(player.x, player.y)) {
                 player.burnTimer = 150;

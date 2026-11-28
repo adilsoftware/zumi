@@ -1,6 +1,6 @@
 // 📋 MENUS: manual, configurações, crafting, mochila, baú, sacola, seletor de cor e tela de morte
 
-import { SONS, atualizarVolumesAudio, getAudioContext, tocarSom } from '../audio/sounds.js';
+import { SONS, atualizarVolumesAudio, getAudioContext,pararDroneAmbiente, tocarSom } from '../audio/sounds.js';
 import { MAP } from '../core/constants.js';
 import { LIMITES, getLimiteItem, recipes } from '../data/recipes.js';
 import { getWeaponIndexFromKey } from '../data/weapons.js';
@@ -15,7 +15,6 @@ import { enviarBauAtualizado, enviarCorEstrutura, enviarEvento } from '../net/mu
 import { canvas, ctx, isLowPerf, isMobile, jaguars, state } from '../core/state.js';
 import { gpCursorPos, mouse } from './input.js';
 
-const startBtn = document.getElementById("startBtn"); // você já deve ter esse
 const manualBtn = document.getElementById("manualBtn");
 const manualPanel = document.getElementById("manualPanel");
 const closeManualBtn = document.getElementById("closeManualBtn");
@@ -104,7 +103,7 @@ function aplicarAudioDaUI() {
 
     atualizarVolumesAudio();
     if (!state.musicEnabled) {
-        pararMusicaProcedural();
+        pararDroneAmbiente();
     } else if (state.isGameStarted && !player.dead && !state.melodiaInterval) {
         iniciarMusicaProcedural();
     }
@@ -167,7 +166,6 @@ export function getDisplayRecipes() {
         }
     }
 }
-const itemsPerPage = 5;
 export const MENU_TOGGLE_COOLDOWN = 50; // Cooldown de 0.5 segundos para re-clicar nas telas
 // ---------- Seletor de cor do Localizador (pop-up centralizado) ----------
 function layoutSeletorCor() {
@@ -271,6 +269,7 @@ export function renascerNaCama() {
     player.burnTimer = 0;
     player.radTimer = 0;
     player.radTickTimer = 0;
+    player.lastDamageCause = null;
     player.knockVX = 0; player.knockVY = 0;
     player.x = cama.x;
     player.y = cama.y;
@@ -288,6 +287,7 @@ export function renascerNaCama() {
 
     state.bedRespawnDisponivel = false;
     document.getElementById("gameOver").style.display = "none";
+    if (state.isGameStarted && !state.melodiaInterval) iniciarMusicaProcedural();
     createParticles(cama.x, cama.y, "#ffffff", 14, 1.4);
     tocarSom(SONS.compra);
     hintSystem.show("VOCÊ RENASCEU NA SUA CAMA!", "tip");
@@ -484,16 +484,6 @@ export function bauMaisProximo() {
     }
     return melhor;
 }
-// 🎮 Navegação da mochila/baú com o controle: D-Pad move, X pega/solta, Círculo fecha
-const gpCursor = { row: 0, col: 0, pronto: false };
-function gpLinhasInventario() {
-    const rows = [];
-    if (state.activeChest) { rows.push({ reg: "chest", base: 0, n: 5 }); rows.push({ reg: "chest", base: 5, n: 5 }); }
-    for (let r = 0; r < 4; r++) rows.push({ reg: "back", base: 7 + r * 5, n: 5 });
-    rows.push({ reg: "hot", base: 0, n: 7 });
-    return rows;
-}
-export function atualizarCursorGamepad() {}
 function drawCursorGamepad() {
     if (!gpCursorPos.ativo) return;
     ctx.save();

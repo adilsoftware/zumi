@@ -32,7 +32,6 @@ export const state = {
   fishBite: false,
   craftPage: 0,
   craftingOpen: false,
-  placingCampfire: false,
   placingStructure: null,
   currentStructureAngle: 0,
   inventoryOpen: false,
@@ -70,8 +69,6 @@ export const state = {
   menuCamY: 10000,
   gpState: null,
   screenShake: 0,
-  lastFishRespawn: Date.now(),
-  jaTestouSorteNoPeriodo: false,
   worldSeed: null,
   currentServer: "brasil",
   mapResourcesByIdx: [],
@@ -95,7 +92,6 @@ export const isTV = /SmartTV|SMART-TV|Tizen|Web0S|WebOS|BRAVIA|Android TV|Google
 export const isLowPerf = isMobile || isTV;
 export const inventorySlots = [];
 export const bushes = [];
-export const rocks = [];
 export const particles = [];
 export const rabbitHoles = [];
 export const birdNests = [];
@@ -105,15 +101,6 @@ export const fishes = [];
 export const arrows = [];
 export const groundDetails = [];
 export const fireflies = [];
-export const cricketInterval = null;
-export const droneOscs = [];
-export const droneGains = [];
-export const droneLFO = null;
-export const dayOscs = [];
-export const dayGains = [];
-export const dayLFO = null;
-export const dayProgressionInterval = null;
-export const nightProgressionInterval = null;
 export const zombieSpits = [];
 export const gpBotoesAnteriores = {};
 export const flowers = [];

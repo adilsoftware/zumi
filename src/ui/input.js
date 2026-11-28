@@ -309,7 +309,7 @@ canvas.addEventListener("touchend", e => {
                     }
 
                     gastarDoInventario(state.placingStructure, 1);
-                    tocarSom(SONS.fogueira_colocar);
+                    tocarSom(state.placingStructure === "campfire" ? SONS.fogueira_colocar : SONS.carpintaria, { x: posX, y: posY });
 
                     const itemAindaNaMao = player.slots[state.activeSlot];
                     if (!itemAindaNaMao || itemAindaNaMao.id !== state.placingStructure) {
@@ -336,7 +336,7 @@ canvas.addEventListener("touchend", e => {
                         player.angle = anguloLancar;
                         player.anzolDestX = finalX; player.anzolDestY = finalY;
                         player.attacking = true; player.atkTimer = weapons[7].speed;
-                        tocarSom(SONS.agua_anzol);
+                        tocarSom(SONS.agua_anzol, { x: finalX, y: finalY });
                     }
                 }
             }
@@ -700,7 +700,7 @@ canvas.addEventListener("mousedown", e => {
             }
 
             gastarDoInventario(state.placingStructure, 1);
-            tocarSom(SONS.fogueira_colocar);
+            tocarSom(state.placingStructure === "campfire" ? SONS.fogueira_colocar : SONS.carpintaria, { x: worldX, y: worldY });
 
             const itemAindaNaMao = player.slots[state.activeSlot];
             if (!itemAindaNaMao || itemAindaNaMao.id !== state.placingStructure) {
@@ -723,7 +723,7 @@ canvas.addEventListener("mousedown", e => {
                 player.anzolDestY = player.y + Math.sin(player.angle) * distFinal;
                 player.attacking = true;
                 player.atkTimer = weapons[player.weapon].speed;
-                tocarSom(SONS.agua_anzol);
+                tocarSom(SONS.agua_anzol, { x: player.anzolDestX, y: player.anzolDestY });
             } else {
                 resetPesca(true);
             }
@@ -876,7 +876,7 @@ export function atualizarControleMenusEAcoes(gp, dt) {
             colocarEstruturaBase(state.placingStructure, posX, posY);
         }
         gastarDoInventario(state.placingStructure, 1);
-        tocarSom(SONS.fogueira_colocar);
+        tocarSom(state.placingStructure === "campfire" ? SONS.fogueira_colocar : SONS.carpintaria, { x: posX, y: posY });
     }
     // 4. Pescar com a Vara no controle (R2 ou X)
     if (player.weapon === 7 && gp.colocarEstrutura) {
@@ -890,7 +890,7 @@ export function atualizarControleMenusEAcoes(gp, dt) {
                 player.anzolDestY = fy;
                 player.attacking = true;
                 player.atkTimer = weapons[7].speed;
-                tocarSom(SONS.agua_anzol);
+                tocarSom(SONS.agua_anzol, { x: fx, y: fy });
             }
         }
     }

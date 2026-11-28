@@ -1,25 +1,109 @@
-// 🎛️ MOTOR DE ÁUDIO NATIVO E SINTETIZADORES (WEB AUDIO API)
-import { state } from '../core/state.js';
+// 🎛️ MOTOR DE ÁUDIO PROFISSIONAL (WEB AUDIO API)
+// Cadeia: vozes -> (reverb opcional) -> bus música/sfx -> master -> compressor -> saída
+import { state, isLowPerf } from '../core/state.js';
+import { player } from '../entities/player.js';
 
+let posLP = 0; // low-pass de distância aplicado ao som posicional atual
 let ctxAudio = null;
-let musicBus = null;
-let sfxBus = null;
-let sharedNoiseBuf = null;
+let masterGain = null, compressor = null;
+let musicBus = null, sfxBus = null, musicRevIn = null, sfxRevIn = null;
+let sharedNoiseBuf = null, sharedWhiteBuf = null, sharedIR = null, sharedThunderBuf = null;
+let volMul = 1, panGlobal = 0;
+let ultimoVolM = -1, ultimoVolS = -1;
 
-function ensureBuses(ctx) {
-    if (!musicBus) {
-        musicBus = ctx.createGain();
-        musicBus.connect(ctx.destination);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp01 = (v, pad) => { v = Number(v); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : pad; };
+const volMusica = () => (state.musicEnabled ? clamp01(state.musicVolume, 0.8) : 0);
+const volSfx = () => (state.sfxEnabled ? clamp01(state.sfxVolume, 0.85) : 0);
+
+// ───────────────────────── BUFFERS COMPARTILHADOS ─────────────────────────
+function getNoiseBuffer(ctx) {
+    if (sharedNoiseBuf && sharedNoiseBuf.sampleRate === ctx.sampleRate) return sharedNoiseBuf;
+    const len = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + w * 0.029;
+        b1 = 0.985 * b1 + w * 0.032;
+        b2 = 0.950 * b2 + w * 0.048;
+        data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.18) * 1.4));
     }
-    if (!sfxBus) {
+    sharedNoiseBuf = buf;
+    return buf;
+}
+
+function getWhiteBuffer(ctx) {
+    if (sharedWhiteBuf && sharedWhiteBuf.sampleRate === ctx.sampleRate) return sharedWhiteBuf;
+    const len = ctx.sampleRate * 1;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    sharedWhiteBuf = buf;
+    return buf;
+}
+
+function getImpulso(ctx) {
+    if (sharedIR && sharedIR.sampleRate === ctx.sampleRate) return sharedIR;
+    const dur = isLowPerf ? 1.0 : 1.9;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const pre = Math.floor(ctx.sampleRate * 0.012);
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c);
+        let lp = 0;
+        for (let i = 0; i < len; i++) {
+            const k = i / len;
+            const w = Math.random() * 2 - 1;
+            lp += (w - lp) * (0.6 - 0.45 * k); // escurece a cauda
+            d[i] = lp * 1.7 * Math.pow(1 - k, 2.6) * (i < pre ? i / pre : 1);
+        }
+    }
+    sharedIR = buf;
+    return buf;
+}
+
+function criarReverb(ctx, destino) {
+    const entrada = ctx.createGain();
+    const conv = ctx.createConvolver();
+    conv.buffer = getImpulso(ctx);
+    const retorno = ctx.createGain();
+    retorno.gain.value = 0.85;
+    entrada.connect(conv);
+    conv.connect(retorno);
+    retorno.connect(destino);
+    return entrada;
+}
+
+// ───────────────────────── BUSES / VOLUMES ─────────────────────────
+function ensureBuses(ctx) {
+    if (!masterGain) {
+        masterGain = ctx.createGain();
+        masterGain.gain.value = 0.9;
+        compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -16;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 6;
+        compressor.attack.value = 0.004;
+        compressor.release.value = 0.22;
+        masterGain.connect(compressor);
+        compressor.connect(ctx.destination);
+
+        musicBus = ctx.createGain();
+        musicBus.connect(masterGain);
         sfxBus = ctx.createGain();
-        sfxBus.connect(ctx.destination);
+        sfxBus.connect(masterGain);
+
+        musicRevIn = criarReverb(ctx, musicBus);
+        sfxRevIn = criarReverb(ctx, sfxBus);
+        ultimoVolM = -1;
+        ultimoVolS = -1;
     }
     const t = ctx.currentTime;
-    const mVol = state.musicEnabled ? Math.max(0, Math.min(1, state.musicVolume ?? 0.8)) : 0;
-    const sVol = state.sfxEnabled ? Math.max(0, Math.min(1, state.sfxVolume ?? 0.85)) : 0;
-    musicBus.gain.setValueAtTime(mVol, t);
-    sfxBus.gain.setValueAtTime(sVol, t);
+    const m = volMusica(), s = volSfx();
+    if (m !== ultimoVolM) { musicBus.gain.setValueAtTime(m, t); ultimoVolM = m; }
+    if (s !== ultimoVolS) { sfxBus.gain.setValueAtTime(s, t); ultimoVolS = s; }
 }
 
 export function getAudioContext() {
@@ -38,24 +122,18 @@ export function atualizarVolumesAudio() {
     if (!ctxAudio) return;
     ensureBuses(ctxAudio);
     const t = ctxAudio.currentTime;
-    const mVol = state.musicEnabled ? Math.max(0, Math.min(1, state.musicVolume ?? 0.8)) : 0;
-    const sVol = state.sfxEnabled ? Math.max(0, Math.min(1, state.sfxVolume ?? 0.85)) : 0;
+    const mVol = volMusica();
+    const sVol = volSfx();
     musicBus.gain.setTargetAtTime(mVol, t, 0.04);
     sfxBus.gain.setTargetAtTime(sVol, t, 0.03);
+    ultimoVolM = mVol;
+    ultimoVolS = sVol;
     if (sVol <= 0.001) {
         pararSomChuva();
         atualizarSomFogueira(false, Infinity);
+        atualizarSomRio(false);
+        atualizarSomTocha(false);
     }
-}
-
-function getMusicBus() {
-    const ctx = getAudioContext();
-    return { ctx, bus: musicBus };
-}
-
-function getSfxBus() {
-    const ctx = getAudioContext();
-    return { ctx, bus: sfxBus };
 }
 
 function sfxAtivo() {
@@ -66,23 +144,151 @@ function musicAtivo() {
     return state.musicEnabled !== false && (state.musicVolume ?? 0.8) > 0.001;
 }
 
-function getNoiseBuffer(ctx) {
-    if (sharedNoiseBuf && sharedNoiseBuf.sampleRate === ctx.sampleRate) return sharedNoiseBuf;
-    const len = ctx.sampleRate * 2;
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < len; i++) {
-        const w = Math.random() * 2 - 1;
-        b0 = 0.997 * b0 + w * 0.029;
-        b1 = 0.985 * b1 + w * 0.032;
-        b2 = 0.950 * b2 + w * 0.048;
-        data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.18) * 1.4));
+// ───────────────────────── FERRAMENTAS DE SÍNTESE ─────────────────────────
+function saida(ctx, node, canal, rev = 0, pan = 0) {
+    let n = node;
+    if (posLP > 0) {
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = posLP;
+        n.connect(lp);
+        n = lp;
     }
-    sharedNoiseBuf = buf;
-    return buf;
+    if (pan && ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        p.pan.value = Math.max(-1, Math.min(1, pan));
+        n.connect(p);
+        n = p;
+    }
+    const dry = canal === 'music' ? musicBus : sfxBus;
+    const wet = canal === 'music' ? musicRevIn : sfxRevIn;
+    n.connect(dry);
+    if (rev > 0) {
+        const s = ctx.createGain();
+        s.gain.value = rev;
+        n.connect(s);
+        s.connect(wet);
+    }
 }
 
+function listaFiltros(o) {
+    return o.filtros ?? (o.filtro ? [o.filtro] : []);
+}
+
+function aplicarFiltros(ctx, ult, filtros, t, dur) {
+    for (const fl of filtros) {
+        const f = ctx.createBiquadFilter();
+        f.type = fl.tipo || 'lowpass';
+        f.frequency.setValueAtTime(Math.max(20, fl.f), t);
+        if (fl.f1) f.frequency.exponentialRampToValueAtTime(Math.max(20, fl.f1), t + dur);
+        f.Q.setValueAtTime(fl.q ?? 0.7, t);
+        ult.connect(f);
+        ult = f;
+    }
+    return ult;
+}
+
+// Oscilador com envelope, filtros, vibrato, pan e send de reverb
+function tom(ctx, o) {
+    const t = o.t ?? ctx.currentTime;
+    const dur = Math.max(0.02, o.dur ?? 0.2);
+    const vol = Math.max(0.0002, (o.vol ?? 0.2) * volMul);
+    const atk = Math.min(o.atk ?? 0.004, dur * 0.6);
+    const src = ctx.createOscillator();
+    src.type = o.tipo ?? 'sine';
+    src.frequency.setValueAtTime(Math.max(1, o.f0), t);
+    if (o.f1 && o.f1 !== o.f0) {
+        src.frequency.exponentialRampToValueAtTime(Math.max(1, o.f1), t + (o.glide ?? dur));
+    }
+    if (o.detune) src.detune.setValueAtTime(o.detune, t);
+    if (o.vib) {
+        const l = ctx.createOscillator();
+        const lg = ctx.createGain();
+        l.frequency.setValueAtTime(o.vib.f, t);
+        lg.gain.setValueAtTime(o.vib.p, t);
+        l.connect(lg);
+        lg.connect(src.frequency);
+        l.start(t);
+        l.stop(t + dur + 0.05);
+    }
+    const ult = aplicarFiltros(ctx, src, listaFiltros(o), t, dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + atk);
+    if (o.rel) {
+        const h = Math.max(t + atk, t + dur - o.rel);
+        g.gain.setValueAtTime(vol, h);
+    }
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    ult.connect(g);
+    saida(ctx, g, o.canal ?? 'sfx', o.rev ?? 0, (o.pan ?? 0) + panGlobal);
+    src.start(t);
+    src.stop(t + dur + 0.05);
+}
+
+// Ruído filtrado com envelope (rosa por padrão, branco com branco:true)
+function ruido(ctx, o) {
+    const t = o.t ?? ctx.currentTime;
+    const dur = Math.max(0.02, o.dur ?? 0.2);
+    const vol = Math.max(0.0002, (o.vol ?? 0.2) * volMul);
+    const atk = Math.min(o.atk ?? 0.004, dur * 0.6);
+    const src = ctx.createBufferSource();
+    src.buffer = o.branco ? getWhiteBuffer(ctx) : getNoiseBuffer(ctx);
+    src.loop = true;
+    if (o.rate) src.playbackRate.setValueAtTime(o.rate, t);
+    const ult = aplicarFiltros(ctx, src, listaFiltros(o), t, dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + atk);
+    if (o.rel) {
+        const h = Math.max(t + atk, t + dur - o.rel);
+        g.gain.setValueAtTime(vol, h);
+    }
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    ult.connect(g);
+    saida(ctx, g, o.canal ?? 'sfx', o.rev ?? 0, (o.pan ?? 0) + panGlobal);
+    src.start(t, Math.random() * 0.8);
+    src.stop(t + dur + 0.05);
+}
+
+// Sino cristalino (fundamental + parciais inarmônicos)
+function sino(ctx, t, f, vol, dur, rev = 0.3, canal = 'sfx') {
+    tom(ctx, { t, canal, f0: f, dur, vol, atk: 0.004, rev });
+    tom(ctx, { t, canal, f0: f * 2.76, dur: dur * 0.4, vol: vol * 0.28, atk: 0.002, rev });
+    tom(ctx, { t, canal, f0: f * 5.4, dur: dur * 0.2, vol: vol * 0.1, atk: 0.002, rev });
+}
+
+// ───────────────────────── ÁUDIO POSICIONAL ─────────────────────────
+// Esquerda/direita pela diferença de X e distância pelo volume + abafamento (low-pass).
+// O ouvinte é o jogador (player.x / player.y). Retorna null se estiver longe demais para ouvir.
+const ALCANCE_AUDIO = 1000;
+const LARGURA_PAN = 520;
+
+export function calcularPosicional(x, y, alcance = ALCANCE_AUDIO) {
+    const px = Number(player?.x), py = Number(player?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(px) || !Number.isFinite(py)) {
+        return { vol: 1, pan: 0, lp: 0 };
+    }
+    const dx = x - px, dy = y - py;
+    const d = Math.hypot(dx, dy);
+    if (d >= alcance) return null;
+    const k = 1 - d / alcance;
+    return {
+        vol: Math.pow(k, 1.5),
+        pan: Math.max(-1, Math.min(1, dx / LARGURA_PAN)) * 0.9 * Math.min(1, d / 90),
+        lp: k > 0.85 ? 0 : 900 + 17000 * k * k * k
+    };
+}
+
+function comPosicao(pos, fn) {
+    const v0 = volMul, p0 = panGlobal, l0 = posLP;
+    volMul *= pos.vol;
+    panGlobal = pos.pan;
+    posLP = pos.lp;
+    try { fn(); } finally { volMul = v0; panGlobal = p0; posLP = l0; }
+}
+
+// ───────────────────────── CATÁLOGO DE SONS ─────────────────────────
 export const SONS = {
     arco: "SINTETIZADOR_ARCO",
     arco_esticar: "SINTETIZADOR_ARCO_ESTICAR",
@@ -121,668 +327,474 @@ export const SONS = {
     chat_msg: "SINTETIZADOR_CHAT_MSG",
     coelho: "SINTETIZADOR_COELHO",
     musica_noite_liga: "MUSICA_NOITE_LIGA",
-    musica_noite_desliga: "MUSICA_NOITE_DESLIGA"
+    musica_noite_desliga: "MUSICA_NOITE_DESLIGA",
+    // novos
+    carpintaria: "SINTETIZADOR_CARPINTARIA",
+    pesca_mordeu: "SINTETIZADOR_PESCA_MORDEU",
+    zumbi_normal: "ZUMBI_VOZ_NORMAL",
+    zumbi_brute: "ZUMBI_VOZ_BRUTE",
+    zumbi_acido: "ZUMBI_VOZ_ACIDO",
+    zumbi_morte: "ZUMBI_MORTE",
+    zumbi_morte_brute: "ZUMBI_MORTE_BRUTE",
+    zumbi_morte_acido: "ZUMBI_MORTE_ACIDO"
 };
 
-export function tocarSom(som) {
+const SFX = {
+    // 🪙 Moeda / compra
+    "SINTETIZADOR_COMPRA": (ctx, t) => {
+        tom(ctx, { t, tipo: 'triangle', f0: 1318.5, dur: 0.09, vol: 0.2, rev: 0.12 });
+        tom(ctx, { t: t + 0.07, tipo: 'triangle', f0: 1975.5, dur: 0.34, vol: 0.24, rev: 0.3 });
+        tom(ctx, { t: t + 0.07, f0: 3951, dur: 0.22, vol: 0.06, rev: 0.3 });
+        ruido(ctx, { t: t + 0.07, branco: true, dur: 0.08, vol: 0.05, filtro: { tipo: 'highpass', f: 6500 } });
+    },
+
+    // 🖱️ Clique de UI com pitch levemente aleatório
+    "SINTETIZADOR_SELECIONAR": (ctx, t) => {
+        const f = 900 * rnd(0.97, 1.05);
+        tom(ctx, { t, f0: f, f1: f * 0.6, dur: 0.045, vol: 0.09, atk: 0.003 });
+        tom(ctx, { t, tipo: 'triangle', f0: f * 2, f1: f * 1.4, dur: 0.02, vol: 0.03, atk: 0.001 });
+        ruido(ctx, { t, branco: true, dur: 0.012, vol: 0.03, filtro: { tipo: 'highpass', f: 5000 } });
+    },
+
+    "SINTETIZADOR_ERRO": (ctx, t) => {
+        tom(ctx, { t, tipo: 'square', f0: 185, f1: 150, dur: 0.1, vol: 0.12, filtro: { tipo: 'lowpass', f: 900 } });
+        tom(ctx, { t: t + 0.1, tipo: 'square', f0: 140, f1: 105, dur: 0.17, vol: 0.12, filtro: { tipo: 'lowpass', f: 700 } });
+        tom(ctx, { t, f0: 95, f1: 60, dur: 0.22, vol: 0.18 });
+    },
+
+    // 🧱 Estrutura quebrando: estalo + lascas + estrondo + poeira
+    "SINTETIZADOR_QUEBRA_ESTRUTURA": (ctx, t) => {
+        ruido(ctx, { t, branco: true, dur: 0.12, vol: 0.4, atk: 0.002, filtro: { tipo: 'bandpass', f: 2600, f1: 500, q: 0.8 } });
+        tom(ctx, { t, f0: 140, f1: 42, glide: 0.3, dur: 0.38, vol: 0.55, atk: 0.006, rev: 0.12 });
+        [0, 0.05, 0.11, 0.17].forEach((atraso, i) => {
+            tom(ctx, { t: t + atraso, tipo: 'square', f0: 900 - i * 170, f1: 280, dur: 0.06, vol: 0.14, filtro: { tipo: 'lowpass', f: 2200 } });
+        });
+        ruido(ctx, { t: t + 0.04, dur: 0.55, vol: 0.3, atk: 0.02, rev: 0.2, filtro: { tipo: 'lowpass', f: 1400, f1: 260 } });
+    },
+
+    // 🛠️ Ferramenta fraca: tilintar metálico + baque seco
+    "SINTETIZADOR_FERRAMENTA_FRACA": (ctx, t) => {
+        tom(ctx, { t, tipo: 'triangle', f0: 2200, f1: 1700, dur: 0.2, vol: 0.28, rev: 0.12 });
+        tom(ctx, { t, f0: 3340, dur: 0.13, vol: 0.1, rev: 0.12 });
+        tom(ctx, { t, f0: 170, f1: 85, dur: 0.09, vol: 0.3 });
+        ruido(ctx, { t, branco: true, dur: 0.02, vol: 0.12, filtro: { tipo: 'bandpass', f: 4000, q: 1 } });
+    },
+
+    // 🔥 Colocar fogueira: baque + ignição "fump" + estalinhos
+    "SINTETIZADOR_FOGUEIRA_COLOCAR": (ctx, t) => {
+        tom(ctx, { t, f0: 130, f1: 48, glide: 0.14, dur: 0.22, vol: 0.55, atk: 0.008 });
+        ruido(ctx, { t, dur: 0.4, vol: 0.26, atk: 0.1, rev: 0.12, filtro: { tipo: 'bandpass', f: 300, f1: 1800, q: 0.9 } });
+        for (let i = 0; i < 6; i++) {
+            tom(ctx, { t: t + 0.12 + Math.random() * 0.4, tipo: 'triangle', f0: rnd(1400, 3000), f1: 600, dur: 0.025, vol: 0.06 });
+        }
+    },
+
+    // 🎣 Isca na água: plop + bolha + respingo
+    "SINTETIZADOR_AGUA_ANZOL": (ctx, t) => {
+        tom(ctx, { t, f0: 720, f1: 170, glide: 0.1, dur: 0.13, vol: 0.3, rev: 0.25 });
+        tom(ctx, { t: t + 0.03, f0: 320, f1: 920, glide: 0.07, dur: 0.1, vol: 0.14, rev: 0.25 });
+        ruido(ctx, { t, branco: true, dur: 0.3, vol: 0.2, atk: 0.015, rev: 0.25, filtro: { tipo: 'bandpass', f: 1300, f1: 420, q: 1.6 } });
+    },
+
+    // ❤️ Batimento cardíaco (lub-dub)
+    "SINTETIZADOR_CORACAO": (ctx, t) => {
+        tom(ctx, { t, f0: 110, f1: 46, glide: 0.15, dur: 0.18, vol: 0.85, atk: 0.008 });
+        tom(ctx, { t: t + 0.21, f0: 122, f1: 52, glide: 0.12, dur: 0.15, vol: 0.65, atk: 0.008 });
+        ruido(ctx, { t, dur: 0.1, vol: 0.12, filtro: { tipo: 'lowpass', f: 220 } });
+    },
+
+    // 🍖 Barriga roncando
+    "SINTETIZADOR_FOME": (ctx, t) => {
+        const dur = 1.4;
+        const osc = ctx.createOscillator();
+        const mod = ctx.createOscillator();
+        const gMod = ctx.createGain();
+        const f = ctx.createBiquadFilter();
+        const gF = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(82, t);
+        osc.frequency.linearRampToValueAtTime(48, t + dur);
+        mod.type = 'sine';
+        mod.frequency.setValueAtTime(15, t);
+        mod.frequency.linearRampToValueAtTime(8, t + dur);
+        gMod.gain.setValueAtTime(130, t);
+        mod.connect(gMod); gMod.connect(f.frequency);
+        f.type = 'lowpass'; f.frequency.setValueAtTime(150, t);
+        f.Q.setValueAtTime(4, t);
+        gF.gain.setValueAtTime(0.01, t);
+        gF.gain.linearRampToValueAtTime(0.8 * volMul, t + 0.25);
+        gF.gain.exponentialRampToValueAtTime(0.01, t + dur);
+        osc.connect(f); f.connect(gF);
+        saida(ctx, gF, 'sfx', 0.05, panGlobal);
+        mod.start(t); osc.start(t);
+        mod.stop(t + dur); osc.stop(t + dur);
+        ruido(ctx, { t, dur: 1.1, vol: 0.12, atk: 0.2, filtro: { tipo: 'lowpass', f: 260, f1: 120 } });
+    },
+
+    // 🗡️ Golpe no ar
+    "SINTETIZADOR_SWING": (ctx, t) => {
+        ruido(ctx, { t, dur: 0.14, vol: 0.2, atk: 0.04, rate: rnd(0.9, 1.15), filtro: { tipo: 'bandpass', f: 400, f1: 1900, q: 1.1 } });
+        tom(ctx, { t, f0: rnd(230, 260), f1: 100, dur: 0.1, vol: 0.07, atk: 0.02 });
+    },
+
+    // 🪓 Machadada na madeira
+    "SINTETIZADOR_MADEIRA": (ctx, t) => {
+        ruido(ctx, { t, dur: 0.05, vol: 0.32, atk: 0.001, filtro: { tipo: 'lowpass', f: 3200 } });
+        tom(ctx, { t, tipo: 'triangle', f0: 190 * rnd(0.9, 1.12), f1: 70, dur: 0.13, vol: 0.36, atk: 0.003 });
+        tom(ctx, { t, f0: 430 * rnd(0.9, 1.1), f1: 200, dur: 0.06, vol: 0.14, atk: 0.002 });
+    },
+
+    // 🌳 Árvore caindo: rangido + vento + impacto + folhas
+    "SINTETIZADOR_ARVORE_CAIU": (ctx, t) => {
+        tom(ctx, { t, tipo: 'sawtooth', f0: 300, f1: 170, dur: 0.4, vol: 0.09, atk: 0.1, vib: { f: 22, p: 25 }, filtro: { tipo: 'bandpass', f: 420, q: 4 } });
+        ruido(ctx, { t: t + 0.1, dur: 0.6, vol: 0.2, atk: 0.3, filtro: { tipo: 'lowpass', f: 800, f1: 200 } });
+        tom(ctx, { t: t + 0.45, f0: 95, f1: 28, glide: 0.45, dur: 0.6, vol: 0.75, atk: 0.01, rev: 0.2 });
+        ruido(ctx, { t: t + 0.45, dur: 0.6, vol: 0.5, atk: 0.01, rev: 0.15, filtro: { tipo: 'lowpass', f: 650, f1: 100 } });
+        ruido(ctx, { t: t + 0.45, branco: true, dur: 0.6, vol: 0.08, atk: 0.05, filtro: { tipo: 'bandpass', f: 3000, q: 0.7 } });
+    },
+
+    // ⛏️ Picareta na pedra
+    "SINTETIZADOR_PICARETA": (ctx, t) => {
+        tom(ctx, { t, tipo: 'triangle', f0: rnd(1650, 1900), f1: 950, dur: 0.11, vol: 0.22, atk: 0.002, rev: 0.1 });
+        tom(ctx, { t, f0: rnd(3300, 3600), dur: 0.06, vol: 0.08, atk: 0.001 });
+        tom(ctx, { t, f0: 200, f1: 90, dur: 0.08, vol: 0.28, atk: 0.002 });
+        ruido(ctx, { t, branco: true, dur: 0.025, vol: 0.14, filtro: { tipo: 'bandpass', f: 4000, q: 1 } });
+    },
+
+    // 🪨 Pedra quebrando
+    "SINTETIZADOR_PEDRA_QUEBRA": (ctx, t) => {
+        ruido(ctx, { t, branco: true, dur: 0.1, vol: 0.34, atk: 0.002, filtro: { tipo: 'bandpass', f: 3000, f1: 800, q: 0.9 } });
+        [0, 0.04, 0.09].forEach((atraso, i) => {
+            tom(ctx, { t: t + atraso, tipo: 'square', f0: 340 - i * 80, f1: 95, dur: 0.09, vol: 0.16, filtro: { tipo: 'lowpass', f: 1800 } });
+        });
+        tom(ctx, { t, f0: 115, f1: 48, dur: 0.18, vol: 0.4 });
+        for (let i = 0; i < 4; i++) {
+            tom(ctx, { t: t + 0.1 + Math.random() * 0.25, tipo: 'triangle', f0: rnd(1200, 3000), f1: 500, dur: 0.04, vol: 0.05 });
+        }
+    },
+
+    // 🍎 Colher fruta (pop suculento)
+    "SINTETIZADOR_FRUTA": (ctx, t) => {
+        tom(ctx, { t, f0: 520, f1: 880, glide: 0.07, dur: 0.1, vol: 0.2, rev: 0.1 });
+        ruido(ctx, { t, branco: true, dur: 0.06, vol: 0.18, filtro: { tipo: 'bandpass', f: 2200, f1: 1200, q: 1.2 } });
+        tom(ctx, { t: t + 0.05, f0: 1040, f1: 1560, dur: 0.07, vol: 0.07 });
+    },
+
+    // 😋 Comer (duas mordidas crocantes)
+    "SINTETIZADOR_COMER": (ctx, t) => {
+        [0, 0.15].forEach((atraso, i) => {
+            ruido(ctx, { t: t + atraso, branco: true, dur: 0.07, vol: 0.22, atk: 0.002, filtro: { tipo: 'bandpass', f: 2400 - i * 500, f1: 900, q: 1.3 } });
+            tom(ctx, { t: t + atraso, f0: 340 - i * 40, f1: 200, dur: 0.08, vol: 0.18 });
+        });
+        tom(ctx, { t: t + 0.3, f0: 180, f1: 120, dur: 0.1, vol: 0.1 });
+    },
+
+    // 🏹 Disparo do arco (soltar a corda)
+    "SINTETIZADOR_ARCO": (ctx, t) => {
+        ruido(ctx, { t, dur: 0.12, vol: 0.16, atk: 0.005, filtro: { tipo: 'bandpass', f: 1600, f1: 320, q: 1.2 } });
+        tom(ctx, { t, tipo: 'triangle', f0: 420, f1: 190, dur: 0.24, vol: 0.22, atk: 0.003, vib: { f: 38, p: 18 }, rev: 0.1 });
+        tom(ctx, { t, f0: 840, f1: 380, dur: 0.14, vol: 0.06, atk: 0.003 });
+    },
+
+    // 🏹 Esticando o arco (rangido de tensão)
+    "SINTETIZADOR_ARCO_ESTICAR": (ctx, t) => {
+        tom(ctx, { t, tipo: 'triangle', f0: 160, f1: 250, dur: 0.14, vol: 0.1, atk: 0.03, filtro: { tipo: 'bandpass', f: 620, q: 3 } });
+        ruido(ctx, { t, dur: 0.12, vol: 0.05, atk: 0.04, filtro: { tipo: 'bandpass', f: 1100, q: 3 } });
+    },
+
+    // 💥 Pancada em zumbi/animal
+    "SINTETIZADOR_ACERTO": (ctx, t) => {
+        tom(ctx, { t, f0: 185, f1: 58, dur: 0.12, vol: 0.5, atk: 0.003 });
+        ruido(ctx, { t, branco: true, dur: 0.07, vol: 0.3, atk: 0.002, filtro: { tipo: 'bandpass', f: 1800, f1: 600, q: 0.9 } });
+        tom(ctx, { t, tipo: 'sawtooth', f0: 210, f1: 75, dur: 0.09, vol: 0.18, filtro: { tipo: 'lowpass', f: 600 } });
+    },
+
+    // 🤢 Zumbi cuspindo
+    "SINTETIZADOR_CUSPE_DISPARO": (ctx, t) => {
+        tom(ctx, { t, f0: 480, f1: 150, dur: 0.1, vol: 0.17, atk: 0.005 });
+        ruido(ctx, { t, branco: true, dur: 0.1, vol: 0.2, atk: 0.005, filtro: { tipo: 'bandpass', f: 1800, f1: 900, q: 2.3 } });
+        tom(ctx, { t: t + 0.04, f0: 260, f1: 420, dur: 0.06, vol: 0.06 });
+    },
+
+    // 🟢 Cuspe acertando (splat)
+    "SINTETIZADOR_CUSPE_ACERTO": (ctx, t) => {
+        ruido(ctx, { t, branco: true, dur: 0.26, vol: 0.3, atk: 0.012, rev: 0.1, filtro: { tipo: 'bandpass', f: 2100, f1: 600, q: 1.5 } });
+        tom(ctx, { t, f0: 400, f1: 190, dur: 0.12, vol: 0.12 });
+        tom(ctx, { t: t + 0.06, f0: 280, f1: 520, dur: 0.07, vol: 0.06 });
+    },
+
+    // ☢️ Contador Geiger
+    "SINTETIZADOR_RADIACAO_TICK": (ctx, t) => {
+        [0, 0.055, 0.1 + Math.random() * 0.05].forEach(atraso => {
+            tom(ctx, { t: t + atraso, tipo: 'square', f0: rnd(1450, 1850), dur: 0.025, vol: 0.07, filtro: { tipo: 'highpass', f: 900 } });
+            ruido(ctx, { t: t + atraso, branco: true, dur: 0.012, vol: 0.06, filtro: { tipo: 'highpass', f: 5000 } });
+        });
+    },
+
+    // 🩸 Dano no jogador
+    "SINTETIZADOR_DANO_JOGADOR": (ctx, t) => {
+        tom(ctx, { t, f0: 150, f1: 45, dur: 0.19, vol: 0.5, atk: 0.004 });
+        tom(ctx, { t, tipo: 'sawtooth', f0: 200, f1: 110, dur: 0.22, vol: 0.2, atk: 0.01, filtro: { tipo: 'bandpass', f: 520, f1: 320, q: 2 } });
+        ruido(ctx, { t, dur: 0.1, vol: 0.2, atk: 0.002, filtro: { tipo: 'lowpass', f: 900 } });
+    },
+
+    // 😮‍💨 Cansaço / ofegante
+    "SINTETIZADOR_OFEGANTE": (ctx, t) => {
+        ruido(ctx, { t, dur: 0.38, vol: 0.18, atk: 0.08, filtro: { tipo: 'bandpass', f: 720, f1: 420, q: 2 } });
+        ruido(ctx, { t, branco: true, dur: 0.3, vol: 0.03, atk: 0.08, filtro: { tipo: 'bandpass', f: 3000, q: 0.8 } });
+    },
+
+    // 🔦 Acender tocha
+    "SINTETIZADOR_TOCHA_EQUIPAR": (ctx, t) => {
+        ruido(ctx, { t, dur: 0.26, vol: 0.28, atk: 0.04, rev: 0.1, filtro: { tipo: 'bandpass', f: 450, f1: 1750, q: 1.4 } });
+        tom(ctx, { t, f0: 125, f1: 58, dur: 0.14, vol: 0.3 });
+        for (let i = 0; i < 4; i++) {
+            tom(ctx, { t: t + 0.1 + Math.random() * 0.2, tipo: 'triangle', f0: rnd(1500, 3200), f1: 600, dur: 0.02, vol: 0.05 });
+        }
+    },
+
+    // 🌱 Plantar
+    "SINTETIZADOR_PLANTAR": (ctx, t) => {
+        ruido(ctx, { t, dur: 0.14, vol: 0.26, atk: 0.005, filtro: { tipo: 'lowpass', f: 520 } });
+        tom(ctx, { t, tipo: 'triangle', f0: 135, f1: 70, dur: 0.1, vol: 0.2 });
+        ruido(ctx, { t: t + 0.05, branco: true, dur: 0.08, vol: 0.05, filtro: { tipo: 'bandpass', f: 2800, q: 0.8 } });
+    },
+
+    // 📦 Baú abrindo (rangido + trava)
+    "SINTETIZADOR_BAU_ABRIR": (ctx, t) => {
+        tom(ctx, { t, tipo: 'sawtooth', f0: 210, f1: 400, dur: 0.3, vol: 0.07, atk: 0.04, vib: { f: 26, p: 20 }, filtro: { tipo: 'bandpass', f: 560, q: 4 } });
+        tom(ctx, { t: t + 0.27, tipo: 'triangle', f0: 260, f1: 150, dur: 0.1, vol: 0.18 });
+        ruido(ctx, { t: t + 0.28, branco: true, dur: 0.02, vol: 0.1, filtro: { tipo: 'bandpass', f: 3500, q: 1 } });
+    },
+
+    // 📦 Baú fechando (baque + trava)
+    "SINTETIZADOR_BAU_FECHAR": (ctx, t) => {
+        tom(ctx, { t, tipo: 'sawtooth', f0: 380, f1: 210, dur: 0.18, vol: 0.05, atk: 0.03, filtro: { tipo: 'bandpass', f: 560, q: 4 } });
+        tom(ctx, { t: t + 0.15, tipo: 'triangle', f0: 170, f1: 60, dur: 0.16, vol: 0.36, atk: 0.003 });
+        ruido(ctx, { t: t + 0.15, dur: 0.06, vol: 0.18, filtro: { tipo: 'lowpass', f: 1500 } });
+        ruido(ctx, { t: t + 0.2, branco: true, dur: 0.02, vol: 0.1, filtro: { tipo: 'bandpass', f: 3800, q: 1 } });
+    },
+
+    // 🎒 Abrir sacola (tecido)
+    "SINTETIZADOR_SACOLA_ABRIR": (ctx, t) => {
+        [0, 0.045, 0.09].forEach((atraso, i) => {
+            ruido(ctx, { t: t + atraso, branco: true, dur: 0.07, vol: 0.14 - i * 0.03, atk: 0.01, filtro: { tipo: 'bandpass', f: 1200 + i * 350, q: 1.2 } });
+        });
+        tom(ctx, { t, tipo: 'triangle', f0: 230, f1: 160, dur: 0.08, vol: 0.06 });
+    },
+
+    // 🚪 Portão
+    "SINTETIZADOR_PORTAO": (ctx, t) => {
+        tom(ctx, { t, tipo: 'sawtooth', f0: 150, f1: 235, dur: 0.24, vol: 0.07, atk: 0.04, vib: { f: 20, p: 14 }, filtro: { tipo: 'bandpass', f: 400, q: 4 } });
+        tom(ctx, { t: t + 0.2, tipo: 'triangle', f0: 210, f1: 100, dur: 0.12, vol: 0.2 });
+        ruido(ctx, { t: t + 0.2, dur: 0.05, vol: 0.12, filtro: { tipo: 'lowpass', f: 1200 } });
+    },
+
+    // 🐟 Pescou! (arpejo + respingo)
+    "SINTETIZADOR_PESCA_SUCESSO": (ctx, t) => {
+        ruido(ctx, { t, branco: true, dur: 0.2, vol: 0.14, atk: 0.01, rev: 0.2, filtro: { tipo: 'bandpass', f: 1500, f1: 500, q: 1.3 } });
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+            sino(ctx, t + 0.05 + i * 0.07, freq, 0.17, 0.3, 0.3);
+        });
+    },
+
+    "SINTETIZADOR_PESCA_FALHA": (ctx, t) => {
+        tom(ctx, { t, tipo: 'sawtooth', f0: 640, f1: 170, dur: 0.22, vol: 0.18, filtro: { tipo: 'lowpass', f: 1800, f1: 400 } });
+        tom(ctx, { t: t + 0.2, f0: 380, f1: 150, dur: 0.1, vol: 0.18, rev: 0.15 });
+        ruido(ctx, { t: t + 0.2, branco: true, dur: 0.14, vol: 0.08, filtro: { tipo: 'bandpass', f: 900, q: 1.5 } });
+    },
+
+    // 🛡️ Pedido de clã
+    "SINTETIZADOR_CLA_PEDIDO": (ctx, t) => {
+        [587.33, 880.0].forEach((freq, i) => sino(ctx, t + i * 0.09, freq, 0.15, 0.3, 0.3));
+    },
+
+    // 🛡️ Clã aceito
+    "SINTETIZADOR_CLA_ACEITO": (ctx, t) => {
+        [523.25, 659.25, 1046.5].forEach((freq, i) => sino(ctx, t + i * 0.07, freq, 0.16, 0.32, 0.35));
+        tom(ctx, { t: t + 0.14, tipo: 'triangle', f0: 261.63, dur: 0.4, vol: 0.08, rev: 0.3 });
+    },
+
+    // 💬 Mensagem de chat (bolha)
+    "SINTETIZADOR_CHAT_MSG": (ctx, t) => {
+        tom(ctx, { t, f0: 660, f1: 920, glide: 0.035, dur: 0.06, vol: 0.08, atk: 0.004 });
+        tom(ctx, { t: t + 0.03, f0: 1320, f1: 1840, glide: 0.03, dur: 0.05, vol: 0.035 });
+    },
+
+    // 🐰 Coelho
+    "SINTETIZADOR_COELHO": (ctx, t) => {
+        tom(ctx, { t, f0: 950, f1: 1350, glide: 0.06, dur: 0.09, vol: 0.1, atk: 0.008 });
+        tom(ctx, { t: t + 0.09, f0: 1100, f1: 1600, glide: 0.05, dur: 0.07, vol: 0.07, atk: 0.008 });
+    },
+
+    // 🔨 Carpintaria: 2–3 marteladas rápidas (baque na madeira + tilintar do prego)
+    "SINTETIZADOR_CARPINTARIA": (ctx, t) => {
+        const n = Math.random() < 0.55 ? 3 : 2;
+        let a = t;
+        for (let i = 0; i < n; i++) {
+            const v = rnd(0.9, 1.1);
+            const ultima = i === n - 1;
+            tom(ctx, { t: a, tipo: 'triangle', f0: 210 * rnd(0.92, 1.1), f1: 80, dur: 0.12, vol: 0.4 * v, atk: 0.002 });
+            tom(ctx, { t: a, f0: 520 * rnd(0.9, 1.1), f1: 230, dur: 0.05, vol: 0.16 * v, atk: 0.001 });
+            ruido(ctx, { t: a, dur: 0.04, vol: 0.3 * v, atk: 0.001, filtro: { tipo: 'lowpass', f: 2800 } });
+            tom(ctx, { t: a, tipo: 'triangle', f0: 2900 * rnd(0.95, 1.05), f1: 2500, dur: ultima ? 0.16 : 0.07, vol: ultima ? 0.09 : 0.05, atk: 0.001, rev: 0.15 });
+            ruido(ctx, { t: a, branco: true, dur: 0.015, vol: 0.08, filtro: { tipo: 'bandpass', f: 3800, q: 1 } });
+            a += rnd(0.14, 0.2);
+        }
+    },
+
+    // 🎣 Peixe mordeu! Alerta bem audível: boia afundando + dois "plim" ascendentes
+    "SINTETIZADOR_PESCA_MORDEU": (ctx, t) => {
+        tom(ctx, { t, f0: 620, f1: 150, glide: 0.09, dur: 0.12, vol: 0.3, rev: 0.2 });
+        ruido(ctx, { t, branco: true, dur: 0.2, vol: 0.16, atk: 0.01, rev: 0.2, filtro: { tipo: 'bandpass', f: 1500, f1: 500, q: 1.4 } });
+        sino(ctx, t + 0.08, 1318.5, 0.2, 0.28, 0.25);
+        sino(ctx, t + 0.2, 1760, 0.22, 0.4, 0.3);
+        tom(ctx, { t: t + 0.1, tipo: 'triangle', f0: 1200, f1: 2400, dur: 0.12, vol: 0.04 });
+    },
+
+    // 🧟 Zumbi comum: gemido rouco com dois formantes e respiração
+    "ZUMBI_VOZ_NORMAL": (ctx, t) => {
+        const f = rnd(105, 135), d = rnd(0.75, 1.0);
+        tom(ctx, { t, tipo: 'sawtooth', f0: f * 1.1, f1: f * 0.72, glide: d, dur: d, vol: 0.2, atk: 0.12, rel: d * 0.4, vib: { f: rnd(5, 8), p: f * 0.05 }, rev: 0.18, filtros: [{ tipo: 'bandpass', f: 520, f1: 380, q: 3 }, { tipo: 'lowpass', f: 1400 }] });
+        tom(ctx, { t, tipo: 'sawtooth', f0: f * 1.1, f1: f * 0.72, glide: d, dur: d, vol: 0.1, atk: 0.14, rel: d * 0.4, detune: 14, vib: { f: rnd(5, 8), p: f * 0.05 }, rev: 0.18, filtros: [{ tipo: 'bandpass', f: 1050, f1: 760, q: 4 }] });
+        ruido(ctx, { t, dur: d, vol: 0.09, atk: 0.15, rev: 0.15, filtro: { tipo: 'bandpass', f: 900, f1: 500, q: 1.5 } });
+    },
+
+    // 💪 Brute: rosnado grave e pesado, com trepidação
+    "ZUMBI_VOZ_BRUTE": (ctx, t) => {
+        const d = rnd(0.9, 1.2);
+        tom(ctx, { t, tipo: 'sawtooth', f0: 78, f1: 48, glide: d, dur: d, vol: 0.34, atk: 0.1, rel: d * 0.4, vib: { f: rnd(11, 16), p: 9 }, rev: 0.22, filtros: [{ tipo: 'lowpass', f: 650, f1: 300, q: 2 }] });
+        tom(ctx, { t, tipo: 'square', f0: 39, f1: 30, dur: d, vol: 0.2, atk: 0.12, vib: { f: 22, p: 6 }, filtro: { tipo: 'lowpass', f: 160 } });
+        tom(ctx, { t, f0: 44, dur: d, vol: 0.28, atk: 0.1 });
+        ruido(ctx, { t, dur: d, vol: 0.14, atk: 0.15, rev: 0.2, filtro: { tipo: 'bandpass', f: 260, q: 1.2 } });
+    },
+
+    // ☣️ Spitter / Radioativo: gorgolejo ácido, chiado e bolhas
+    "ZUMBI_VOZ_ACIDO": (ctx, t) => {
+        const d = rnd(0.55, 0.8);
+        tom(ctx, { t, tipo: 'sawtooth', f0: rnd(240, 300), f1: 170, glide: d, dur: d, vol: 0.13, atk: 0.05, vib: { f: rnd(28, 36), p: 70 }, rev: 0.2, filtros: [{ tipo: 'bandpass', f: 900, f1: 1800, q: 4 }] });
+        ruido(ctx, { t, branco: true, dur: d, vol: 0.15, atk: 0.04, rev: 0.15, filtro: { tipo: 'bandpass', f: 2600, f1: 1000, q: 2.5 } });
+        for (let i = 0; i < 4; i++) {
+            tom(ctx, { t: t + Math.random() * d, f0: rnd(300, 500), f1: rnd(700, 1100), glide: 0.05, dur: 0.06, vol: 0.06, rev: 0.2 });
+        }
+    },
+
+    // ☠️ Morte do zumbi comum: último gemido, suspiro e corpo caindo
+    "ZUMBI_MORTE": (ctx, t) => {
+        const f = rnd(120, 150);
+        tom(ctx, { t, tipo: 'sawtooth', f0: f * 1.2, f1: f * 0.45, glide: 0.7, dur: 0.8, vol: 0.22, atk: 0.02, rel: 0.5, vib: { f: 6, p: f * 0.06 }, rev: 0.2, filtros: [{ tipo: 'bandpass', f: 620, f1: 260, q: 2.5 }, { tipo: 'lowpass', f: 1500 }] });
+        ruido(ctx, { t, dur: 0.5, vol: 0.12, atk: 0.02, filtro: { tipo: 'bandpass', f: 800, f1: 300, q: 1.2 } });
+        tom(ctx, { t: t + 0.55, f0: 110, f1: 40, glide: 0.15, dur: 0.25, vol: 0.4, atk: 0.004 });
+        ruido(ctx, { t: t + 0.55, dur: 0.14, vol: 0.22, atk: 0.003, filtro: { tipo: 'lowpass', f: 700 } });
+    },
+
+    // ☠️ Morte do Brute: urro grave descendente e queda pesada
+    "ZUMBI_MORTE_BRUTE": (ctx, t) => {
+        tom(ctx, { t, tipo: 'sawtooth', f0: 95, f1: 32, glide: 1.0, dur: 1.15, vol: 0.34, atk: 0.04, rel: 0.6, vib: { f: 13, p: 8 }, rev: 0.25, filtros: [{ tipo: 'lowpass', f: 600, f1: 200, q: 2 }] });
+        ruido(ctx, { t, dur: 0.9, vol: 0.12, atk: 0.05, rev: 0.2, filtro: { tipo: 'bandpass', f: 240, q: 1.2 } });
+        tom(ctx, { t: t + 0.8, f0: 80, f1: 26, glide: 0.3, dur: 0.5, vol: 0.65, atk: 0.005, rev: 0.2 });
+        ruido(ctx, { t: t + 0.8, dur: 0.3, vol: 0.35, atk: 0.004, rev: 0.15, filtro: { tipo: 'lowpass', f: 600, f1: 120 } });
+    },
+
+    // ☠️ Morte do Spitter / Radioativo: gorgolejo derretendo + chiado
+    "ZUMBI_MORTE_ACIDO": (ctx, t) => {
+        tom(ctx, { t, tipo: 'sawtooth', f0: 280, f1: 90, glide: 0.8, dur: 0.9, vol: 0.14, atk: 0.03, vib: { f: 30, p: 80 }, rev: 0.2, filtros: [{ tipo: 'bandpass', f: 1500, f1: 400, q: 3.5 }] });
+        ruido(ctx, { t, branco: true, dur: 1.0, vol: 0.17, atk: 0.05, rev: 0.2, filtro: { tipo: 'bandpass', f: 2800, f1: 700, q: 2 } });
+        for (let i = 0; i < 6; i++) {
+            tom(ctx, { t: t + Math.random() * 0.9, f0: rnd(280, 480), f1: rnd(700, 1100), glide: 0.05, dur: 0.06, vol: 0.06, rev: 0.2 });
+        }
+        tom(ctx, { t: t + 0.5, f0: 120, f1: 50, dur: 0.2, vol: 0.3 });
+    }
+};
+
+const LIMITE_SOM_MS = {
+    "SINTETIZADOR_SELECIONAR": 20,
+    "SINTETIZADOR_CORACAO": 120,
+    "SINTETIZADOR_FOME": 400,
+    "SINTETIZADOR_RADIACAO_TICK": 40,
+    "SINTETIZADOR_CARPINTARIA": 250,
+    "ZUMBI_VOZ_NORMAL": 120,
+    "ZUMBI_VOZ_BRUTE": 120,
+    "ZUMBI_VOZ_ACIDO": 120,
+    "ZUMBI_MORTE": 60,
+    "ZUMBI_MORTE_BRUTE": 60,
+    "ZUMBI_MORTE_ACIDO": 60
+};
+const ultimoTocado = {};
+
+// opcoes opcionais: { vol: 0..1.5, pan: -1..1 } (ex.: som posicional)
+export function tocarSom(som, opcoes) {
     if (!som || !sfxAtivo()) return;
-    const { ctx, bus } = getSfxBus();
-    const t = ctx.currentTime;
+    const fn = SFX[som];
+    if (!fn) return;
+    const agora = performance.now();
+    if (agora - (ultimoTocado[som] || 0) < (LIMITE_SOM_MS[som] ?? 28)) return;
+    ultimoTocado[som] = agora;
 
-    try {
-        if (som === "SINTETIZADOR_COMPRA") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            const f = ctx.createBiquadFilter();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(320, t);
-            osc.frequency.exponentialRampToValueAtTime(110, t + 0.08);
-            f.type = 'lowpass'; f.frequency.setValueAtTime(800, t);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.35, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
-            osc.connect(f); f.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.095);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_SELECIONAR") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(800, t);
-            osc.frequency.exponentialRampToValueAtTime(420, t + 0.025);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.08, t + 0.005);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.035);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_ERRO") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(190, t);
-            osc.frequency.exponentialRampToValueAtTime(115, t + 0.12);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.18, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.14);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_QUEBRA_ESTRUTURA") {
-            const oscB = ctx.createOscillator();
-            const gB = ctx.createGain();
-            oscB.type = 'sawtooth';
-            oscB.frequency.setValueAtTime(240, t);
-            oscB.frequency.exponentialRampToValueAtTime(55, t + 0.28);
-            gB.gain.setValueAtTime(0.01, t);
-            gB.gain.linearRampToValueAtTime(0.45, t + 0.02);
-            gB.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-            oscB.connect(gB); gB.connect(bus);
-            oscB.start(t); oscB.stop(t + 0.32);
-
-            [0, 0.05, 0.11].forEach((atraso, i) => {
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = 'square';
-                osc.frequency.setValueAtTime(900 - i * 220, t + atraso);
-                osc.frequency.exponentialRampToValueAtTime(300, t + atraso + 0.04);
-                g.gain.setValueAtTime(0.22, t + atraso);
-                g.gain.exponentialRampToValueAtTime(0.001, t + atraso + 0.05);
-                osc.connect(g); g.connect(bus);
-                osc.start(t + atraso); osc.stop(t + atraso + 0.06);
-            });
-            return;
-        }
-
-        if (som === "SINTETIZADOR_FERRAMENTA_FRACA") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(2200, t);
-            osc.frequency.exponentialRampToValueAtTime(1300, t + 0.09);
-            g.gain.setValueAtTime(0.32, t);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.13);
-
-            const osc2 = ctx.createOscillator();
-            const g2 = ctx.createGain();
-            osc2.type = 'sine';
-            osc2.frequency.setValueAtTime(160, t);
-            g2.gain.setValueAtTime(0.28, t);
-            g2.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
-            osc2.connect(g2); g2.connect(bus);
-            osc2.start(t); osc2.stop(t + 0.08);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_FOGUEIRA_COLOCAR") {
-            const oscB = ctx.createOscillator();
-            const gB = ctx.createGain();
-            oscB.type = 'triangle';
-            oscB.frequency.setValueAtTime(220, t);
-            oscB.frequency.exponentialRampToValueAtTime(80, t + 0.1);
-            gB.gain.setValueAtTime(0.01, t);
-            gB.gain.linearRampToValueAtTime(0.55, t + 0.02);
-            gB.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
-            oscB.connect(gB); gB.connect(bus);
-            oscB.start(t); oscB.stop(t + 0.16);
-
-            const oscE = ctx.createOscillator();
-            const gE = ctx.createGain();
-            oscE.type = 'sine';
-            oscE.frequency.setValueAtTime(1400, t);
-            oscE.frequency.exponentialRampToValueAtTime(600, t + 0.05);
-            gE.gain.setValueAtTime(0.01, t);
-            gE.gain.linearRampToValueAtTime(0.35, t + 0.01);
-            gE.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
-            oscE.connect(gE); gE.connect(bus);
-            oscE.start(t); oscE.stop(t + 0.06);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_AGUA_ANZOL") {
-            const dur = 0.22;
-            const noiseSrc = ctx.createBufferSource();
-            noiseSrc.buffer = getNoiseBuffer(ctx);
-            const nf = ctx.createBiquadFilter();
-            nf.type = 'bandpass';
-            nf.frequency.setValueAtTime(950, t);
-            nf.frequency.exponentialRampToValueAtTime(450, t + dur);
-            nf.Q.setValueAtTime(2.0, t);
-            const ng = ctx.createGain();
-            ng.gain.setValueAtTime(0.01, t);
-            ng.gain.linearRampToValueAtTime(0.35, t + 0.02);
-            ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
-            noiseSrc.connect(nf); nf.connect(ng); ng.connect(bus);
-            noiseSrc.start(t); noiseSrc.stop(t + dur);
-
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(240, t);
-            osc.frequency.exponentialRampToValueAtTime(520, t + 0.06);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.2, t + 0.02);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.09);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_CORACAO") {
-            const batidas = [
-                { atraso: 0, f1: 110, f2: 50, dur: 0.15, vol: 0.95 },
-                { atraso: 0.22, f1: 120, f2: 55, dur: 0.12, vol: 0.78 }
-            ];
-            batidas.forEach(c => {
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(c.f1, t + c.atraso);
-                osc.frequency.linearRampToValueAtTime(c.f2, t + c.atraso + c.dur);
-                g.gain.setValueAtTime(0.01, t + c.atraso);
-                g.gain.linearRampToValueAtTime(c.vol, t + c.atraso + 0.01);
-                g.gain.exponentialRampToValueAtTime(0.01, t + c.atraso + c.dur);
-                osc.connect(g); g.connect(bus);
-                osc.start(t + c.atraso); osc.stop(t + c.atraso + c.dur + 0.02);
-            });
-            return;
-        }
-
-        if (som === "SINTETIZADOR_FOME") {
-            const dur = 1.4;
-            const osc = ctx.createOscillator();
-            const mod = ctx.createOscillator();
-            const gMod = ctx.createGain();
-            const f = ctx.createBiquadFilter();
-            const gF = ctx.createGain();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(80, t);
-            osc.frequency.linearRampToValueAtTime(50, t + dur);
-            mod.type = 'sine';
-            mod.frequency.setValueAtTime(16, t);
-            gMod.gain.setValueAtTime(120, t);
-            mod.connect(gMod); gMod.connect(f.frequency);
-            f.type = 'lowpass'; f.frequency.setValueAtTime(140, t);
-            gF.gain.setValueAtTime(0.01, t);
-            gF.gain.linearRampToValueAtTime(0.9, t + 0.2);
-            gF.gain.exponentialRampToValueAtTime(0.01, t + dur);
-            osc.connect(f); f.connect(gF); gF.connect(bus);
-            mod.start(t); osc.start(t);
-            mod.stop(t + dur); osc.stop(t + dur);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_SWING") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(240, t);
-            osc.frequency.exponentialRampToValueAtTime(110, t + 0.08);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.10, t + 0.015);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.095);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_MADEIRA") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(190, t);
-            osc.frequency.exponentialRampToValueAtTime(75, t + 0.09);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.32, t + 0.008);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.11);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_ARVORE_CAIU") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            const f = ctx.createBiquadFilter();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(150, t);
-            osc.frequency.exponentialRampToValueAtTime(42, t + 0.28);
-            f.type = 'lowpass'; f.frequency.setValueAtTime(380, t);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.38, t + 0.02);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
-            osc.connect(f); f.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.32);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_PICARETA") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(1650 + Math.random() * 250, t);
-            osc.frequency.exponentialRampToValueAtTime(920, t + 0.08);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.24, t + 0.005);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.10);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_PEDRA_QUEBRA") {
-            [0, 0.04, 0.09].forEach((atraso, i) => {
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = 'square';
-                osc.frequency.setValueAtTime(340 - i * 80, t + atraso);
-                osc.frequency.exponentialRampToValueAtTime(95, t + atraso + 0.08);
-                g.gain.setValueAtTime(0.18, t + atraso);
-                g.gain.exponentialRampToValueAtTime(0.001, t + atraso + 0.09);
-                osc.connect(g); g.connect(bus);
-                osc.start(t + atraso); osc.stop(t + atraso + 0.10);
-            });
-            return;
-        }
-
-        if (som === "SINTETIZADOR_FRUTA" || som === "SINTETIZADOR_COMER") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sine';
-            const f1 = som === "SINTETIZADOR_FRUTA" ? 520 : 340;
-            const f2 = som === "SINTETIZADOR_FRUTA" ? 780 : 220;
-            osc.frequency.setValueAtTime(f1, t);
-            osc.frequency.exponentialRampToValueAtTime(f2, t + 0.06);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.22, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.09);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_ARCO") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(520, t);
-            osc.frequency.exponentialRampToValueAtTime(190, t + 0.11);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.24, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.13);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_ARCO_ESTICAR") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            const f = ctx.createBiquadFilter();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(160, t);
-            osc.frequency.linearRampToValueAtTime(245, t + 0.09);
-            f.type = 'bandpass'; f.frequency.setValueAtTime(600, t); f.Q.setValueAtTime(2.5, t);
-            g.gain.setValueAtTime(0.005, t);
-            g.gain.linearRampToValueAtTime(0.11, t + 0.03);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
-            osc.connect(f); f.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.11);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_ACERTO") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            const f = ctx.createBiquadFilter();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(210, t);
-            osc.frequency.exponentialRampToValueAtTime(75, t + 0.07);
-            f.type = 'lowpass'; f.frequency.setValueAtTime(600, t);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.22, t + 0.008);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-            osc.connect(f); f.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.09);
-            return;
-        }
-
-        // --- NOVOS EFEITOS: ZUMBIS / COMBATE ---
-        if (som === "SINTETIZADOR_CUSPE_DISPARO") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(480, t);
-            osc.frequency.exponentialRampToValueAtTime(150, t + 0.09);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.18, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.11);
-
-            const n = ctx.createBufferSource();
-            n.buffer = getNoiseBuffer(ctx);
-            const nf = ctx.createBiquadFilter();
-            nf.type = 'bandpass'; nf.frequency.setValueAtTime(1350, t); nf.Q.setValueAtTime(2.5, t);
-            const ng = ctx.createGain();
-            ng.gain.setValueAtTime(0.14, t);
-            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-            n.connect(nf); nf.connect(ng); ng.connect(bus);
-            n.start(t); n.stop(t + 0.09);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_CUSPE_ACERTO") {
-            const n = ctx.createBufferSource();
-            n.buffer = getNoiseBuffer(ctx);
-            const nf = ctx.createBiquadFilter();
-            nf.type = 'bandpass';
-            nf.frequency.setValueAtTime(2100, t);
-            nf.frequency.exponentialRampToValueAtTime(700, t + 0.22);
-            nf.Q.setValueAtTime(1.8, t);
-            const ng = ctx.createGain();
-            ng.gain.setValueAtTime(0.01, t);
-            ng.gain.linearRampToValueAtTime(0.28, t + 0.015);
-            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-            n.connect(nf); nf.connect(ng); ng.connect(bus);
-            n.start(t); n.stop(t + 0.25);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_RADIACAO_TICK") {
-            [0, 0.055].forEach(atraso => {
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = 'square';
-                osc.frequency.setValueAtTime(1450 + Math.random() * 400, t + atraso);
-                g.gain.setValueAtTime(0.09, t + atraso);
-                g.gain.exponentialRampToValueAtTime(0.001, t + atraso + 0.025);
-                osc.connect(g); g.connect(bus);
-                osc.start(t + atraso); osc.stop(t + atraso + 0.03);
-            });
-            return;
-        }
-
-        if (som === "SINTETIZADOR_DANO_JOGADOR") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(155, t);
-            osc.frequency.exponentialRampToValueAtTime(48, t + 0.13);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.36, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.16);
-            return;
-        }
-
-        // --- NOVOS EFEITOS: SOBREVIVÊNCIA & BASE ---
-        if (som === "SINTETIZADOR_OFEGANTE") {
-            const n = ctx.createBufferSource();
-            n.buffer = getNoiseBuffer(ctx);
-            const nf = ctx.createBiquadFilter();
-            nf.type = 'bandpass';
-            nf.frequency.setValueAtTime(700, t);
-            nf.frequency.exponentialRampToValueAtTime(420, t + 0.34);
-            nf.Q.setValueAtTime(2.2, t);
-            const ng = ctx.createGain();
-            ng.gain.setValueAtTime(0.005, t);
-            ng.gain.linearRampToValueAtTime(0.18, t + 0.07);
-            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
-            n.connect(nf); nf.connect(ng); ng.connect(bus);
-            n.start(t); n.stop(t + 0.38);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_TOCHA_EQUIPAR") {
-            const n = ctx.createBufferSource();
-            n.buffer = getNoiseBuffer(ctx);
-            const nf = ctx.createBiquadFilter();
-            nf.type = 'bandpass';
-            nf.frequency.setValueAtTime(450, t);
-            nf.frequency.exponentialRampToValueAtTime(1750, t + 0.16);
-            nf.Q.setValueAtTime(1.5, t);
-            const ng = ctx.createGain();
-            ng.gain.setValueAtTime(0.01, t);
-            ng.gain.linearRampToValueAtTime(0.28, t + 0.03);
-            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-            n.connect(nf); nf.connect(ng); ng.connect(bus);
-            n.start(t); n.stop(t + 0.24);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_PLANTAR") {
-            const n = ctx.createBufferSource();
-            n.buffer = getNoiseBuffer(ctx);
-            const nf = ctx.createBiquadFilter();
-            nf.type = 'lowpass'; nf.frequency.setValueAtTime(520, t);
-            const ng = ctx.createGain();
-            ng.gain.setValueAtTime(0.24, t);
-            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-            n.connect(nf); nf.connect(ng); ng.connect(bus);
-            n.start(t); n.stop(t + 0.13);
-
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(135, t);
-            osc.frequency.exponentialRampToValueAtTime(70, t + 0.09);
-            g.gain.setValueAtTime(0.18, t);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.11);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_BAU_ABRIR" || som === "SINTETIZADOR_BAU_FECHAR") {
-            const abrindo = som === "SINTETIZADOR_BAU_ABRIR";
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(abrindo ? 230 : 320, t);
-            osc.frequency.exponentialRampToValueAtTime(abrindo ? 350 : 170, t + 0.11);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.18, t + 0.015);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.14);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_SACOLA_ABRIR") {
-            const n = ctx.createBufferSource();
-            n.buffer = getNoiseBuffer(ctx);
-            const nf = ctx.createBiquadFilter();
-            nf.type = 'bandpass'; nf.frequency.setValueAtTime(1200, t); nf.Q.setValueAtTime(1.4, t);
-            const ng = ctx.createGain();
-            ng.gain.setValueAtTime(0.18, t);
-            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
-            n.connect(nf); nf.connect(ng); ng.connect(bus);
-            n.start(t); n.stop(t + 0.12);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_PORTAO") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(210, t);
-            osc.frequency.exponentialRampToValueAtTime(145, t + 0.09);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.16, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.11);
-            return;
-        }
-
-        // --- NOVOS EFEITOS: PESCA & UI MULTIPLAYER ---
-        if (som === "SINTETIZADOR_PESCA_SUCESSO") {
-            [523.25, 659.25, 783.99].forEach((freq, i) => {
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(freq, t + i * 0.07);
-                g.gain.setValueAtTime(0.005, t + i * 0.07);
-                g.gain.linearRampToValueAtTime(0.20, t + i * 0.07 + 0.015);
-                g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.07 + 0.22);
-                osc.connect(g); g.connect(bus);
-                osc.start(t + i * 0.07); osc.stop(t + i * 0.07 + 0.24);
-            });
-            return;
-        }
-
-        if (som === "SINTETIZADOR_PESCA_FALHA") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(640, t);
-            osc.frequency.exponentialRampToValueAtTime(170, t + 0.09);
-            g.gain.setValueAtTime(0.22, t);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.11);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_CLA_PEDIDO") {
-            [587.33, 880.0].forEach((freq, i) => {
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(freq, t + i * 0.085);
-                g.gain.setValueAtTime(0.005, t + i * 0.085);
-                g.gain.linearRampToValueAtTime(0.16, t + i * 0.085 + 0.015);
-                g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.085 + 0.24);
-                osc.connect(g); g.connect(bus);
-                osc.start(t + i * 0.085); osc.stop(t + i * 0.085 + 0.25);
-            });
-            return;
-        }
-
-        if (som === "SINTETIZADOR_CLA_ACEITO") {
-            [523.25, 659.25, 1046.5].forEach((freq, i) => {
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(freq, t + i * 0.065);
-                g.gain.setValueAtTime(0.005, t + i * 0.065);
-                g.gain.linearRampToValueAtTime(0.15, t + i * 0.065 + 0.015);
-                g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.065 + 0.22);
-                osc.connect(g); g.connect(bus);
-                osc.start(t + i * 0.065); osc.stop(t + i * 0.065 + 0.24);
-            });
-            return;
-        }
-
-        if (som === "SINTETIZADOR_CHAT_MSG") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(660, t);
-            osc.frequency.exponentialRampToValueAtTime(920, t + 0.035);
-            g.gain.setValueAtTime(0.005, t);
-            g.gain.linearRampToValueAtTime(0.07, t + 0.008);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.055);
-            return;
-        }
-
-        if (som === "SINTETIZADOR_COELHO") {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(950, t);
-            osc.frequency.exponentialRampToValueAtTime(1350, t + 0.06);
-            g.gain.setValueAtTime(0.005, t);
-            g.gain.linearRampToValueAtTime(0.10, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-            osc.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.09);
-            return;
-        }
-    } catch (e) {}
+    // posicional: { x, y } do som no mundo (esquerda/direita + distância em relação ao jogador)
+    let pos = { vol: 1, pan: opcoes?.pan ?? 0, lp: 0 };
+    if (opcoes && Number.isFinite(opcoes.x) && Number.isFinite(opcoes.y)) {
+        pos = calcularPosicional(opcoes.x, opcoes.y, opcoes.alcance);
+        if (!pos || pos.vol < 0.015) return;
+    }
+    const ctx = getAudioContext();
+    comPosicao({ vol: (opcoes?.vol ?? 1) * pos.vol, pan: pos.pan, lp: pos.lp }, () => {
+        try {
+            fn(ctx, ctx.currentTime + 0.005);
+        } catch (e) {}
+    });
 }
 
 // 💣 PAVIO & EXPLOSÃO PRÓPRIA DO ZUMBI BOMBER
 let ultimoPavioAt = 0;
-export function tocarSomPavio(progresso = 0, fatorDist = 1) {
+// x, y opcionais: posição da bomba (posicional). Sem x/y mantém o comportamento por fatorDist.
+export function tocarSomPavio(progresso = 0, fatorDist = 1, x, y) {
     if (!sfxAtivo()) return;
     const agora = Date.now();
     if (agora - ultimoPavioAt < 70) return;
     ultimoPavioAt = agora;
-    const { ctx, bus } = getSfxBus();
-    try {
-        const t = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(950 + progresso * 850, t);
-        g.gain.setValueAtTime(0.005, t);
-        g.gain.linearRampToValueAtTime(0.14 * fatorDist, t + 0.006);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
-        osc.connect(g); g.connect(bus);
-        osc.start(t); osc.stop(t + 0.05);
-    } catch (e) {}
+    const pos = Number.isFinite(x) && Number.isFinite(y) ? calcularPosicional(x, y, 800) : { vol: 1, pan: 0, lp: 0 };
+    if (!pos) return;
+    const ctx = getAudioContext();
+    comPosicao(pos, () => {
+        try {
+            const t = ctx.currentTime;
+            tom(ctx, { t, tipo: 'triangle', f0: 950 + progresso * 850, dur: 0.05, vol: 0.14 * fatorDist, atk: 0.006 });
+            ruido(ctx, { t, branco: true, dur: 0.05, vol: 0.06 * fatorDist, filtro: { tipo: 'highpass', f: 5500 } });
+        } catch (e) {}
+    });
 }
 
-export function tocarSomExplosao(isToxic = false) {
+// x, y opcionais: posição da explosão (alcance maior que sons comuns)
+export function tocarSomExplosao(isToxic = false, x, y) {
     if (!sfxAtivo()) return;
-    const { ctx, bus } = getSfxBus();
+    const pos = Number.isFinite(x) && Number.isFinite(y) ? calcularPosicional(x, y, 1500) : { vol: 1, pan: 0, lp: 0 };
+    if (!pos || pos.vol < 0.015) return;
+    const ctx = getAudioContext();
+    comPosicao(pos, () => explosaoInterna(ctx, isToxic));
+}
+
+function explosaoInterna(ctx, isToxic) {
     try {
-        const t = ctx.currentTime;
-
-        // 1. Sub-grave da onda de choque
-        const sub = ctx.createOscillator();
-        const subG = ctx.createGain();
-        sub.type = 'sine';
-        sub.frequency.setValueAtTime(125, t);
-        sub.frequency.exponentialRampToValueAtTime(26, t + 0.45);
-        subG.gain.setValueAtTime(0.01, t);
-        subG.gain.linearRampToValueAtTime(0.75, t + 0.015);
-        subG.gain.exponentialRampToValueAtTime(0.001, t + 0.50);
-        sub.connect(subG); subG.connect(bus);
-        sub.start(t); sub.stop(t + 0.52);
-
-        // 2. Explosão + estilhaços
-        const n = ctx.createBufferSource();
-        n.buffer = getNoiseBuffer(ctx);
-        const f = ctx.createBiquadFilter();
-        f.type = 'lowpass';
-        f.frequency.setValueAtTime(1600, t);
-        f.frequency.exponentialRampToValueAtTime(140, t + 0.72);
-        const ng = ctx.createGain();
-        ng.gain.setValueAtTime(0.01, t);
-        ng.gain.linearRampToValueAtTime(0.68, t + 0.02);
-        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
-        n.connect(f); f.connect(ng); ng.connect(bus);
-        n.start(t); n.stop(t + 0.78);
-
-        // 3. Chiado ácido se for mutante tóxico
+        const t = ctx.currentTime + 0.003;
+        // 1. Onda de choque sub-grave
+        tom(ctx, { t, f0: 140, f1: 24, glide: 0.5, dur: 0.62, vol: 0.85, atk: 0.012, rev: 0.2 });
+        // 2. Estalo inicial
+        ruido(ctx, { t, branco: true, dur: 0.09, vol: 0.5, atk: 0.002, rev: 0.1, filtro: { tipo: 'highpass', f: 1800 } });
+        // 3. Corpo da explosão
+        ruido(ctx, { t, dur: 0.85, vol: 0.7, atk: 0.015, rev: 0.35, filtro: { tipo: 'lowpass', f: 1800, f1: 120, q: 0.8 } });
+        // 4. Estilhaços
+        ruido(ctx, { t: t + 0.05, branco: true, dur: 0.5, vol: 0.3, atk: 0.01, rev: 0.3, filtro: { tipo: 'bandpass', f: 3200, f1: 900, q: 0.7 } });
+        // 5. Detritos caindo
+        for (let i = 0; i < 6; i++) {
+            tom(ctx, { t: t + 0.12 + Math.random() * 0.5, tipo: 'triangle', f0: rnd(900, 2600), f1: rnd(300, 600), dur: 0.05, vol: 0.05, rev: 0.2 });
+        }
+        // 6. Chiado ácido (mutante tóxico)
         if (isToxic) {
-            const nt = ctx.createBufferSource();
-            nt.buffer = getNoiseBuffer(ctx);
-            const ft = ctx.createBiquadFilter();
-            ft.type = 'bandpass';
-            ft.frequency.setValueAtTime(2100, t + 0.05);
-            ft.frequency.exponentialRampToValueAtTime(800, t + 0.85);
-            ft.Q.setValueAtTime(2.0, t);
-            const gt = ctx.createGain();
-            gt.gain.setValueAtTime(0.005, t + 0.05);
-            gt.gain.linearRampToValueAtTime(0.26, t + 0.14);
-            gt.gain.exponentialRampToValueAtTime(0.001, t + 0.90);
-            nt.connect(ft); ft.connect(gt); gt.connect(bus);
-            nt.start(t + 0.05); nt.stop(t + 0.92);
+            ruido(ctx, { t: t + 0.05, branco: true, dur: 0.9, vol: 0.26, atk: 0.1, rev: 0.25, filtro: { tipo: 'bandpass', f: 2100, f1: 800, q: 2 } });
+            for (let i = 0; i < 7; i++) {
+                tom(ctx, { t: t + 0.2 + Math.random() * 0.6, f0: rnd(300, 500), f1: rnd(600, 900), dur: 0.07, vol: 0.06, rev: 0.2 });
+            }
         }
     } catch (e) {}
 }
@@ -795,142 +807,351 @@ export function tocarSomMolinete(tensao = 0.5, forcar = false) {
     const intervalo = forcar ? 45 : Math.max(95, 220 - tensao * 110);
     if (agora - ultimoMolineteAt < intervalo) return;
     ultimoMolineteAt = agora;
-    const { ctx, bus } = getSfxBus();
+    const ctx = getAudioContext();
     try {
         const t = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(850 + Math.max(0, Math.min(1, tensao)) * 750, t);
-        g.gain.setValueAtTime(0.005, t);
-        g.gain.linearRampToValueAtTime(forcar ? 0.09 : 0.045, t + 0.005);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.028);
-        osc.connect(g); g.connect(bus);
-        osc.start(t); osc.stop(t + 0.035);
+        const ten = Math.max(0, Math.min(1, tensao));
+        tom(ctx, { t, tipo: 'triangle', f0: 850 + ten * 750, dur: 0.03, vol: forcar ? 0.09 : 0.045, atk: 0.003 });
+        ruido(ctx, { t, branco: true, dur: 0.02, vol: forcar ? 0.05 : 0.025, filtro: { tipo: 'bandpass', f: 3200, q: 2 } });
     } catch (e) {}
 }
 
-// 👣 PASSOS E ÁGUA
-let stepCooldown = 0;
+// 👣 PASSOS E ÁGUA (alternando esquerda/direita, com variação)
+let stepCooldown = 0, ladoPasso = 1, bolhaCooldown = 0;
+
+// 🫧 Bolhas de quem nada (várias bolhinhas subindo)
+export function tocarSomBolhas(intens = 1) {
+    if (!sfxAtivo()) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime + 0.003;
+        const n = 2 + ((Math.random() * 3) | 0);
+        let a = t;
+        for (let i = 0; i < n; i++) {
+            const f = rnd(380, 720);
+            tom(ctx, { t: a, f0: f, f1: f * rnd(1.8, 2.6), glide: 0.07, dur: 0.1, vol: 0.07 * intens, atk: 0.004, pan: rnd(-0.3, 0.3), rev: 0.12 });
+            a += rnd(0.04, 0.11);
+        }
+        ruido(ctx, { t, branco: true, dur: 0.18, vol: 0.03 * intens, atk: 0.01, rev: 0.1, filtro: { tipo: 'bandpass', f: 2500, f1: 1400, q: 1.5 } });
+    } catch (e) {}
+}
+
 export function atualizarSomPassos(andando, naAgua, correndo, naAreia, dt = 1) {
     if (!andando || !sfxAtivo()) {
         stepCooldown = Math.min(stepCooldown, 8);
         return;
     }
+    if (naAgua) {
+        bolhaCooldown -= dt;
+        if (bolhaCooldown <= 0) {
+            bolhaCooldown = rnd(35, 85);
+            if (Math.random() < 0.7) tocarSomBolhas(correndo ? 1.2 : 1);
+        }
+    }
     stepCooldown -= dt;
     if (stepCooldown > 0) return;
     stepCooldown = naAgua ? (correndo ? 14 : 20) : (correndo ? 11 : 17);
 
-    const { ctx, bus } = getSfxBus();
+    const ctx = getAudioContext();
     try {
-        const t = ctx.currentTime;
-        const n = ctx.createBufferSource();
-        n.buffer = getNoiseBuffer(ctx);
-        const f = ctx.createBiquadFilter();
-        const g = ctx.createGain();
-
+        const t = ctx.currentTime + 0.003;
+        ladoPasso *= -1;
+        const pan = ladoPasso * 0.07;
+        const v = rnd(0.85, 1.15);
         if (naAgua) {
-            f.type = 'bandpass';
-            f.frequency.setValueAtTime(780 + Math.random() * 180, t);
-            f.frequency.exponentialRampToValueAtTime(420, t + 0.12);
-            f.Q.setValueAtTime(1.5, t);
-            g.gain.setValueAtTime(0.005, t);
-            g.gain.linearRampToValueAtTime(0.14, t + 0.015);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-            n.connect(f); f.connect(g); g.connect(bus);
-            n.start(t); n.stop(t + 0.14);
+            ruido(ctx, { t, branco: true, dur: 0.16, vol: 0.12 * v, atk: 0.01, pan, rev: 0.12, filtro: { tipo: 'bandpass', f: rnd(800, 1100), f1: 420, q: 1.3 } });
+            tom(ctx, { t: t + 0.01, f0: rnd(300, 420), f1: rnd(120, 160), dur: 0.07, vol: 0.05, pan });
         } else if (naAreia) {
-            f.type = 'bandpass';
-            f.frequency.setValueAtTime(1350 + Math.random() * 250, t);
-            f.Q.setValueAtTime(1.2, t);
-            g.gain.setValueAtTime(0.005, t);
-            g.gain.linearRampToValueAtTime(0.075, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
-            n.connect(f); f.connect(g); g.connect(bus);
-            n.start(t); n.stop(t + 0.07);
+            ruido(ctx, { t, branco: true, dur: 0.09, vol: 0.07 * v, atk: 0.008, pan, filtro: { tipo: 'bandpass', f: rnd(1500, 2000), q: 0.9 } });
+            ruido(ctx, { t, dur: 0.05, vol: 0.05 * v, pan, filtro: { tipo: 'lowpass', f: 380 } });
         } else {
-            f.type = 'lowpass';
-            f.frequency.setValueAtTime(340 + Math.random() * 90, t);
-            g.gain.setValueAtTime(0.005, t);
-            g.gain.linearRampToValueAtTime(0.085, t + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
-            n.connect(f); f.connect(g); g.connect(bus);
-            n.start(t); n.stop(t + 0.065);
+            ruido(ctx, { t, dur: 0.06, vol: 0.11 * v, pan, filtro: { tipo: 'lowpass', f: rnd(320, 460) } });
+            ruido(ctx, { t: t + 0.01, branco: true, dur: 0.05, vol: 0.025 * v, pan, filtro: { tipo: 'bandpass', f: rnd(2400, 3400), q: 0.8 } });
+            tom(ctx, { t, f0: rnd(95, 120), f1: 55, dur: 0.06, vol: 0.06 * v, pan });
         }
     } catch (e) {}
 }
 
 // 🔥 FOGUEIRA CREPITANDO POR PROXIMIDADE
-let fireNode = null, fireGain = null, fireFilter = null, firePopTimer = 0;
+let fireNode = null, fireGain = null, fireFilter = null;
+let fireNode2 = null, fireGain2 = null, fireFilter2 = null;
+let fireParando = false, fireToken = 0, firePopTimer = 0, firePan = null;
 
-export function atualizarSomFogueira(ativo, distMaisPerto = Infinity) {
+function limparFogueira(nos) {
+    for (const n of nos) {
+        try { n.stop?.(); } catch (e) {}
+        try { n.disconnect(); } catch (e) {}
+    }
+}
+
+// dx (opcional): diferença de X entre a fogueira mais próxima e o jogador, para o som vir do lado certo
+export function atualizarSomFogueira(ativo, distMaisPerto = Infinity, dx = 0) {
     const alcance = 420;
     const intensidade = (ativo && sfxAtivo() && distMaisPerto < alcance)
         ? Math.pow(1 - distMaisPerto / alcance, 1.3)
         : 0;
 
     if (intensidade <= 0.01) {
-        if (fireGain && ctxAudio) {
+        if (fireGain && ctxAudio && !fireParando) {
+            fireParando = true;
+            const meuToken = ++fireToken;
+            const nos = [fireNode, fireFilter, fireGain, fireNode2, fireFilter2, fireGain2, firePan];
             try {
                 const t = ctxAudio.currentTime;
                 fireGain.gain.setTargetAtTime(0.0001, t, 0.15);
-                if (fireGain.gain.value < 0.002) {
-                    try { fireNode?.stop(); } catch (e) {}
-                    try { fireNode?.disconnect(); } catch (e) {}
-                    fireNode = null; fireGain = null; fireFilter = null;
-                }
+                fireGain2.gain.setTargetAtTime(0.0001, t, 0.15);
             } catch (e) {}
+            setTimeout(() => {
+                if (meuToken !== fireToken) return;
+                limparFogueira(nos);
+                fireNode = fireGain = fireFilter = null;
+                fireNode2 = fireGain2 = fireFilter2 = null;
+                firePan = null;
+                fireParando = false;
+            }, 800);
         }
         return;
     }
 
-    const { ctx, bus } = getSfxBus();
+    const ctx = getAudioContext();
     try {
         const t = ctx.currentTime;
+        if (fireParando) { fireToken++; fireParando = false; }
         if (!fireNode) {
+            // Camada 1: corpo grave da chama
             fireNode = ctx.createBufferSource();
             fireNode.buffer = getNoiseBuffer(ctx);
             fireNode.loop = true;
-
             fireFilter = ctx.createBiquadFilter();
             fireFilter.type = 'bandpass';
-            fireFilter.frequency.setValueAtTime(920, t);
+            fireFilter.frequency.setValueAtTime(700, t);
             fireFilter.Q.setValueAtTime(0.8, t);
-
             fireGain = ctx.createGain();
             fireGain.gain.setValueAtTime(0.0001, t);
+            fireNode.connect(fireFilter); fireFilter.connect(fireGain);
+            firePan = ctx.createStereoPanner();
+            fireGain.connect(firePan);
+            saida(ctx, firePan, 'sfx', 0);
 
-            fireNode.connect(fireFilter);
-            fireFilter.connect(fireGain);
-            fireGain.connect(bus);
+            // Camada 2: chiado agudo da lenha
+            fireNode2 = ctx.createBufferSource();
+            fireNode2.buffer = getWhiteBuffer(ctx);
+            fireNode2.loop = true;
+            fireFilter2 = ctx.createBiquadFilter();
+            fireFilter2.type = 'highpass';
+            fireFilter2.frequency.setValueAtTime(3800, t);
+            fireGain2 = ctx.createGain();
+            fireGain2.gain.setValueAtTime(0.0001, t);
+            fireNode2.connect(fireFilter2); fireFilter2.connect(fireGain2);
+            fireGain2.connect(firePan);
+
             fireNode.start();
+            fireNode2.start(0, 0.3);
         }
-        fireGain.gain.setTargetAtTime(0.08 * intensidade, t, 0.12);
+        fireGain.gain.setTargetAtTime(0.085 * intensidade, t, 0.12);
+        fireGain2.gain.setTargetAtTime(0.012 * intensidade, t, 0.12);
+        fireFilter.frequency.setTargetAtTime(560 + Math.random() * 380, t, 0.08);
+        firePan.pan.setTargetAtTime(Math.max(-1, Math.min(1, (Number(dx) || 0) / LARGURA_PAN)) * 0.8, t, 0.1);
 
-        // Estalinhos aleatórios de madeira queimando
+        // Estalos de madeira queimando
         firePopTimer++;
-        if (firePopTimer > 12 && Math.random() < 0.14) {
+        if (firePopTimer > 8 && Math.random() < 0.2) {
             firePopTimer = 0;
-            const pop = ctx.createOscillator();
-            const pg = ctx.createGain();
-            pop.type = 'triangle';
-            pop.frequency.setValueAtTime(1600 + Math.random() * 1400, t);
-            pop.frequency.exponentialRampToValueAtTime(550, t + 0.02);
-            pg.gain.setValueAtTime(0.045 * intensidade, t);
-            pg.gain.exponentialRampToValueAtTime(0.001, t + 0.025);
-            pop.connect(pg); pg.connect(bus);
-            pop.start(t); pop.stop(t + 0.03);
+            tom(ctx, { t, tipo: 'triangle', f0: rnd(1400, 3200), f1: 500, dur: 0.028, vol: 0.05 * intensidade, atk: 0.001, pan: rnd(-0.3, 0.3) });
+            ruido(ctx, { t, branco: true, dur: 0.02, vol: 0.05 * intensidade, filtro: { tipo: 'bandpass', f: rnd(2500, 5000), q: 1 } });
         }
     } catch (e) {}
 }
 
-// 🌧️ CHUVA PROCEDURAL SUAVIZADA
-let rainAudioNode = null, rainGainNode = null, rainFilterNode = null;
+// ───────────── LOOPS AMBIENTE GENÉRICOS (rio e tocha) ─────────────
+function pararLoop(l, aoLimpar) {
+    if (!l || l.parando) return;
+    if (!ctxAudio || ctxAudio.state !== 'running') {
+        for (const n of l.nos) { try { n.stop?.(); } catch (e) {} try { n.disconnect(); } catch (e) {} }
+        aoLimpar();
+        return;
+    }
+    l.parando = true;
+    const tk = ++l.token;
+    try {
+        const t = ctxAudio.currentTime;
+        l.gains.forEach(g => g.gain.setTargetAtTime(0.0001, t, 0.18));
+    } catch (e) {}
+    setTimeout(() => {
+        if (tk !== l.token) return;
+        for (const n of l.nos) {
+            try { n.stop?.(); } catch (e) {}
+            try { n.disconnect(); } catch (e) {}
+        }
+        aoLimpar();
+    }, 1000);
+}
+
+function retomarLoop(l) {
+    if (l.parando) { l.token++; l.parando = false; }
+}
+
+function fonteLoop(ctx, l, branco, offset, ...filtros) {
+    const src = ctx.createBufferSource();
+    src.buffer = branco ? getWhiteBuffer(ctx) : getNoiseBuffer(ctx);
+    src.loop = true;
+    let ult = src;
+    l.nos.push(src);
+    for (const fl of filtros) {
+        const f = ctx.createBiquadFilter();
+        f.type = fl.tipo;
+        f.frequency.value = fl.f;
+        f.Q.value = fl.q ?? 0.7;
+        ult.connect(f);
+        ult = f;
+        l.nos.push(f);
+    }
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    ult.connect(g);
+    l.nos.push(g);
+    l.gains.push(g);
+    src.start(0, offset);
+    return g;
+}
+
+function lfoLoop(ctx, l, freq, alvoGain) {
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = freq;
+    const lg = ctx.createGain();
+    lg.gain.value = 0;
+    lfo.connect(lg);
+    lg.connect(alvoGain.gain);
+    lfo.start();
+    l.nos.push(lfo, lg);
+    return lg;
+}
+
+// 🌊 RIO / ONDAS POR PROXIMIDADE (igual à fogueira)
+// Chame todo frame: atualizarSomRio(true, distanciaAteAAguaMaisPerto, dxOpcional)
+let rio = null, rioMarolaAt = 0;
+
+export function atualizarSomRio(ativo, distMaisPerto = Infinity, dx = 0) {
+    const alcance = 520;
+    const I = (ativo && sfxAtivo() && distMaisPerto < alcance) ? Math.pow(1 - distMaisPerto / alcance, 1.2) : 0;
+    if (I <= 0.01) {
+        pararLoop(rio, () => { rio = null; });
+        return;
+    }
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        if (!rio) {
+            const l = { nos: [], gains: [], parando: false, token: 0 };
+            l.pan = ctx.createStereoPanner();
+            l.nos.push(l.pan);
+            l.corpo = fonteLoop(ctx, l, false, 0, { tipo: 'lowpass', f: 650, q: 0.7 });
+            l.corr = fonteLoop(ctx, l, true, 0.2, { tipo: 'bandpass', f: 1900, q: 0.5 });
+            l.onda = fonteLoop(ctx, l, false, 0.9, { tipo: 'bandpass', f: 520, q: 0.9 });
+            for (const g of [l.corpo, l.corr, l.onda]) g.connect(l.pan);
+            saida(ctx, l.pan, 'sfx', 0.06);
+            l.lfoCorr = lfoLoop(ctx, l, 0.17, l.corr);
+            l.lfoOnda = lfoLoop(ctx, l, 0.11, l.onda);
+            rio = l;
+        }
+        retomarLoop(rio);
+        rio.corpo.gain.setTargetAtTime(0.075 * I, t, 0.15);
+        rio.corr.gain.setTargetAtTime(0.03 * I, t, 0.15);
+        rio.lfoCorr.gain.setTargetAtTime(0.015 * I, t, 0.15);
+        rio.onda.gain.setTargetAtTime(0.03 * I, t, 0.15);
+        rio.lfoOnda.gain.setTargetAtTime(0.03 * I, t, 0.15);
+        rio.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, (Number(dx) || 0) / LARGURA_PAN)) * 0.8, t, 0.1);
+
+        // marolas ocasionais batendo na margem
+        const agora = Date.now();
+        if (agora > rioMarolaAt) {
+            rioMarolaAt = agora + rnd(1800, 4200);
+            ruido(ctx, { t, dur: 1.2, vol: 0.06 * I, atk: 0.45, rev: 0.2, pan: Math.max(-1, Math.min(1, (Number(dx) || 0) / LARGURA_PAN)) * 0.8, filtro: { tipo: 'bandpass', f: 700, f1: 1500, q: 0.8 } });
+            if (Math.random() < 0.5) tom(ctx, { t: t + rnd(0.2, 0.9), f0: rnd(320, 520), f1: rnd(700, 1000), glide: 0.05, dur: 0.07, vol: 0.03 * I, rev: 0.2 });
+        }
+    } catch (e) {}
+}
+
+// 🔦 CHIADO SUTIL DE CHAMA AO SEGURAR A TOCHA
+let tocha = null, tochaPopAt = 0;
+
+export function atualizarSomTocha(ativo) {
+    if (!(ativo && sfxAtivo())) {
+        pararLoop(tocha, () => { tocha = null; });
+        return;
+    }
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        if (!tocha) {
+            const l = { nos: [], gains: [], parando: false, token: 0 };
+            l.chiado = fonteLoop(ctx, l, true, 0.1, { tipo: 'highpass', f: 2800 }, { tipo: 'bandpass', f: 4200, q: 0.7 });
+            l.corpo = fonteLoop(ctx, l, false, 0.5, { tipo: 'bandpass', f: 600, q: 1 });
+            for (const g of [l.chiado, l.corpo]) saida(ctx, g, 'sfx', 0.02);
+            l.tremulo = lfoLoop(ctx, l, 6.5, l.corpo);
+            tocha = l;
+        }
+        retomarLoop(tocha);
+        tocha.chiado.gain.setTargetAtTime(0.011, t, 0.15);
+        tocha.corpo.gain.setTargetAtTime(0.016, t, 0.15);
+        tocha.tremulo.gain.setTargetAtTime(0.005, t, 0.15);
+
+        const agora = Date.now();
+        if (agora > tochaPopAt) {
+            tochaPopAt = agora + rnd(700, 2300);
+            tom(ctx, { t, tipo: 'triangle', f0: rnd(1500, 3000), f1: 600, dur: 0.025, vol: 0.03, atk: 0.001 });
+            ruido(ctx, { t, branco: true, dur: 0.02, vol: 0.03, filtro: { tipo: 'bandpass', f: rnd(2500, 5000), q: 1 } });
+        }
+    } catch (e) {}
+}
+
+// 🧟 VOZES DE ZUMBI (posicionais). tipo: normal | brute | spitter | radioativo | bomber. evento: voz | morte
+export function tocarSomZumbi(tipo = 'normal', x, y, evento = 'voz') {
+    const grupo = tipo === 'brute' ? 'BRUTE' : (tipo === 'spitter' || tipo === 'radioativo') ? 'ACIDO' : 'NORMAL';
+    const id = evento === 'morte'
+        ? (grupo === 'NORMAL' ? 'ZUMBI_MORTE' : 'ZUMBI_MORTE_' + grupo)
+        : 'ZUMBI_VOZ_' + grupo;
+    tocarSom(id, { x, y, alcance: grupo === 'BRUTE' ? 900 : 700 });
+}
+
+// 🪈 FLAUTA SUAVE (usada nos stingers e como instrumento)
+function flauta(ctx, t, f, vol, dur, rev = 0.5, canal = 'music') {
+    const atk = Math.min(0.14, dur * 0.3);
+    tom(ctx, { t, canal, f0: f, dur, vol, atk, rel: dur * 0.5, vib: { f: 5, p: f * 0.004 }, rev, filtro: { tipo: 'lowpass', f: 3600 } });
+    tom(ctx, { t, canal, tipo: 'triangle', f0: f * 2, dur: dur * 0.8, vol: vol * 0.1, atk, rev });
+    ruido(ctx, { t, canal, dur: dur * 0.6, vol: vol * 0.07, atk: 0.1, rev, filtro: { tipo: 'bandpass', f: f * 2, q: 6 } });
+}
+
+// 🌅🌆 STINGER DE TRANSIÇÃO: acorde suave de flauta + sino marcando amanhecer/anoitecer
+export function tocarStinger(tipo = 'amanhecer') {
+    if (!musicAtivo()) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime + 0.05;
+        if (tipo === 'amanhecer') {
+            // Ré maior com sétima: sobe luminoso
+            [587.33, 739.99, 880.0, 1108.73].forEach((f, i) => flauta(ctx, t + i * 0.11, f, 0.09, 2.8 - i * 0.15, 0.55));
+            sino(ctx, t + 0.5, 1174.66, 0.07, 2.4, 0.6, 'music');
+            sino(ctx, t + 0.62, 1480.0, 0.05, 2.2, 0.6, 'music');
+            tom(ctx, { t, canal: 'music', f0: 146.83, dur: 3.0, vol: 0.05, atk: 0.5, rel: 1.5, rev: 0.4 });
+        } else {
+            // Lá menor com nona: desce misterioso
+            [880.0, 659.25, 523.25, 440.0].forEach((f, i) => flauta(ctx, t + i * 0.2, f, 0.09, 2.8 - i * 0.2, 0.6));
+            sino(ctx, t + 0.7, 987.77, 0.06, 2.6, 0.65, 'music');
+            sino(ctx, t + 0.9, 659.25, 0.05, 2.4, 0.65, 'music');
+            tom(ctx, { t, canal: 'music', f0: 110.0, dur: 3.2, vol: 0.06, atk: 0.6, rel: 1.6, rev: 0.4 });
+            tom(ctx, { t, canal: 'music', f0: 164.81, dur: 3.2, vol: 0.03, atk: 0.7, rel: 1.6, rev: 0.4 });
+        }
+    } catch (e) {}
+}
+
+// 🌧️ CHUVA EM CAMADAS (corpo grave + chiado médio + gotas agudas)
+let rainAudioNode = null, rainGainNode = null, rainFilterNode = null, rainExtras = [];
 let rainStopping = false, rainStopToken = 0;
 
 export function iniciarSomChuva() {
     if (!sfxAtivo()) return;
-    const { ctx, bus } = getSfxBus();
+    const ctx = getAudioContext();
     if (rainAudioNode) {
         if (rainStopping) {
             rainStopToken++;
@@ -945,41 +1166,71 @@ export function iniciarSomChuva() {
         return;
     }
 
+    const t = ctx.currentTime;
+    rainGainNode = ctx.createGain();
+    rainGainNode.gain.setValueAtTime(0.001, t);
+    rainGainNode.gain.linearRampToValueAtTime(0.24, t + 1.5);
+
     rainAudioNode = ctx.createBufferSource();
     rainAudioNode.buffer = getNoiseBuffer(ctx);
     rainAudioNode.loop = true;
-
     rainFilterNode = ctx.createBiquadFilter();
     rainFilterNode.type = 'lowpass';
-    rainFilterNode.frequency.setValueAtTime(1150, ctx.currentTime);
-
-    rainGainNode = ctx.createGain();
-    rainGainNode.gain.setValueAtTime(0.001, ctx.currentTime);
-    rainGainNode.gain.linearRampToValueAtTime(0.24, ctx.currentTime + 1.5);
-
+    rainFilterNode.frequency.setValueAtTime(1150, t);
     rainAudioNode.connect(rainFilterNode);
     rainFilterNode.connect(rainGainNode);
-    rainGainNode.connect(bus);
+
+    const mid = ctx.createBufferSource();
+    mid.buffer = getWhiteBuffer(ctx);
+    mid.loop = true;
+    const midF = ctx.createBiquadFilter();
+    midF.type = 'bandpass';
+    midF.frequency.setValueAtTime(2400, t);
+    midF.Q.setValueAtTime(0.5, t);
+    const midG = ctx.createGain();
+    midG.gain.setValueAtTime(0.07, t);
+    mid.connect(midF); midF.connect(midG); midG.connect(rainGainNode);
+
+    const hi = ctx.createBufferSource();
+    hi.buffer = getWhiteBuffer(ctx);
+    hi.loop = true;
+    hi.playbackRate.setValueAtTime(1.07, t);
+    const hiF = ctx.createBiquadFilter();
+    hiF.type = 'highpass';
+    hiF.frequency.setValueAtTime(5200, t);
+    const hiG = ctx.createGain();
+    hiG.gain.setValueAtTime(0.03, t);
+    hi.connect(hiF); hiF.connect(hiG); hiG.connect(rainGainNode);
+
+    rainExtras = [mid, midF, midG, hi, hiF, hiG];
+    saida(ctx, rainGainNode, 'sfx', 0.08);
     rainAudioNode.start();
+    mid.start(0, 0.4);
+    hi.start(0, 0.7);
 }
 
-function limparNosChuva(src, gain, filt) {
+function limparNosChuva(src, gain, filt, extras) {
     try { if (src) src.stop(); } catch (e) {}
     try { if (src) src.disconnect(); } catch (e) {}
     try { if (filt) filt.disconnect(); } catch (e) {}
     try { if (gain) gain.disconnect(); } catch (e) {}
+    for (const n of extras || []) {
+        try { n.stop?.(); } catch (e) {}
+        try { n.disconnect(); } catch (e) {}
+    }
     if (rainAudioNode === src) {
         rainAudioNode = null;
         rainGainNode = null;
         rainFilterNode = null;
+        rainExtras = [];
     }
 }
 
 export function pararSomChuva() {
     if (!rainAudioNode || rainStopping) return;
-    const src = rainAudioNode, gain = rainGainNode, filt = rainFilterNode;
+    const src = rainAudioNode, gain = rainGainNode, filt = rainFilterNode, extras = rainExtras;
     if (!ctxAudio || ctxAudio.state !== 'running') {
-        limparNosChuva(src, gain, filt);
+        limparNosChuva(src, gain, filt, extras);
         return;
     }
 
@@ -994,32 +1245,40 @@ export function pararSomChuva() {
 
     setTimeout(() => {
         if (meuToken !== rainStopToken) return;
-        limparNosChuva(src, gain, filt);
+        limparNosChuva(src, gain, filt, extras);
         rainStopping = false;
     }, 1900);
 }
 
-// ⚡ TROVÃO REALISTA (Estalo supersônico + Onda sub-grave + Eco rolando no céu)
+// ⚡ TROVÃO (estalo + onda sub-grave + estrondo rolando no céu, com reverb)
+function getThunderBuffer(ctx) {
+    if (sharedThunderBuf && sharedThunderBuf.sampleRate === ctx.sampleRate) return sharedThunderBuf;
+    const dur = 3.8;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const out = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.992 * b0 + white * 0.065;
+        b1 = 0.960 * b1 + white * 0.140;
+        b2 = 0.820 * b2 + white * 0.300;
+        out[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2) * 1.15));
+    }
+    sharedThunderBuf = buf;
+    return buf;
+}
+
 export function tocarSomTrovao() {
     if (!sfxAtivo()) return;
-    const { ctx, bus } = getSfxBus();
+    const ctx = getAudioContext();
     try {
         const t = ctx.currentTime;
         const dur = 3.8;
-        const bufSize = Math.floor(ctx.sampleRate * dur);
-        const noiseBuf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-        const out = noiseBuf.getChannelData(0);
-        let b0 = 0, b1 = 0, b2 = 0;
+        const noiseBuf = getThunderBuffer(ctx);
+        const pan = rnd(-0.4, 0.4);
 
-        for (let i = 0; i < bufSize; i++) {
-            const white = Math.random() * 2 - 1;
-            b0 = 0.992 * b0 + white * 0.065;
-            b1 = 0.960 * b1 + white * 0.140;
-            b2 = 0.820 * b2 + white * 0.300;
-            out[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2) * 1.15));
-        }
-
-        // 1. Estalo elétrico seco (Crack inicial)
+        // 1. Estalo elétrico
         const crackSrc = ctx.createBufferSource();
         crackSrc.buffer = noiseBuf;
         const crackFilter = ctx.createBiquadFilter();
@@ -1027,28 +1286,18 @@ export function tocarSomTrovao() {
         crackFilter.frequency.setValueAtTime(1950, t);
         crackFilter.frequency.exponentialRampToValueAtTime(260, t + 0.28);
         crackFilter.Q.setValueAtTime(1.1, t);
-
         const crackGain = ctx.createGain();
         crackGain.gain.setValueAtTime(0.001, t);
         crackGain.gain.linearRampToValueAtTime(0.95, t + 0.01);
         crackGain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
-
-        crackSrc.connect(crackFilter); crackFilter.connect(crackGain); crackGain.connect(bus);
+        crackSrc.connect(crackFilter); crackFilter.connect(crackGain);
+        saida(ctx, crackGain, 'sfx', 0.25, pan);
         crackSrc.start(t); crackSrc.stop(t + 0.4);
 
-        // 2. Onda de choque sub-grave (impacto no peito)
-        const sub = ctx.createOscillator();
-        const subG = ctx.createGain();
-        sub.type = 'sine';
-        sub.frequency.setValueAtTime(84, t);
-        sub.frequency.exponentialRampToValueAtTime(29, t + 0.55);
-        subG.gain.setValueAtTime(0.001, t);
-        subG.gain.linearRampToValueAtTime(0.75, t + 0.025);
-        subG.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
-        sub.connect(subG); subG.connect(bus);
-        sub.start(t); sub.stop(t + 0.7);
+        // 2. Onda de choque sub-grave
+        tom(ctx, { t, f0: 84, f1: 29, glide: 0.55, dur: 0.7, vol: 0.75, atk: 0.025, rev: 0.2 });
 
-        // 3. Estrondo longo com ecos irregulares nas nuvens
+        // 3. Estrondo longo com ecos irregulares
         const rumbleSrc = ctx.createBufferSource();
         rumbleSrc.buffer = noiseBuf;
         const filter = ctx.createBiquadFilter();
@@ -1057,7 +1306,6 @@ export function tocarSomTrovao() {
         filter.frequency.exponentialRampToValueAtTime(280, t + 0.55);
         filter.frequency.exponentialRampToValueAtTime(105, t + dur);
         filter.Q.setValueAtTime(1.3, t);
-
         const gain = ctx.createGain();
         gain.gain.setValueAtTime(0.001, t);
         gain.gain.linearRampToValueAtTime(1.15, t + 0.045);
@@ -1067,40 +1315,35 @@ export function tocarSomTrovao() {
         gain.gain.linearRampToValueAtTime(0.58, t + 1.55);
         gain.gain.exponentialRampToValueAtTime(0.20, t + 2.35);
         gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
-        rumbleSrc.connect(filter); filter.connect(gain); gain.connect(bus);
-        rumbleSrc.start(t); rumbleSrc.stop(t + dur);
+        rumbleSrc.connect(filter); filter.connect(gain);
+        saida(ctx, gain, 'sfx', 0.35, pan);
+        rumbleSrc.start(t, 0); rumbleSrc.stop(t + dur);
     } catch (e) {}
 }
 
 // 🌙 SOM ATMOSFÉRICO DE ANÚNCIO DA LUA / LUA DE SANGUE
 export function tocarSomLua(moonId, isBloodMoon = false) {
     if (!sfxAtivo()) return;
-    const { ctx, bus } = getSfxBus();
+    const ctx = getAudioContext();
     try {
-        const t = ctx.currentTime;
+        const t = ctx.currentTime + 0.005;
         if (isBloodMoon) {
             [110.0, 116.54, 164.81].forEach(freq => {
-                const osc = ctx.createOscillator();
-                const f = ctx.createBiquadFilter();
-                const g = ctx.createGain();
-                osc.type = 'sawtooth';
-                osc.frequency.setValueAtTime(freq, t);
-                f.type = 'lowpass';
-                f.frequency.setValueAtTime(480, t);
-                f.frequency.exponentialRampToValueAtTime(160, t + 1.9);
-                g.gain.setValueAtTime(0.001, t);
-                g.gain.linearRampToValueAtTime(0.14, t + 0.25);
-                g.gain.exponentialRampToValueAtTime(0.001, t + 2.0);
-                osc.connect(f); f.connect(g); g.connect(bus);
-                osc.start(t); osc.stop(t + 2.05);
+                tom(ctx, { t, tipo: 'sawtooth', f0: freq, dur: 2.4, vol: 0.12, atk: 0.5, rel: 1.0, rev: 0.5, filtro: { tipo: 'lowpass', f: 480, f1: 160 } });
             });
+            tom(ctx, { t, f0: 55, dur: 2.4, vol: 0.3, atk: 0.8, rel: 1.0, rev: 0.3 });
+            SFX["SINTETIZADOR_CORACAO"](ctx, t + 0.5);
+            SFX["SINTETIZADOR_CORACAO"](ctx, t + 1.3);
             return;
         }
 
         if (moonId === "wolf") {
-            // Uivo distante na madrugada
+            // Uivo distante: glissando longo + vibrato + formantes + respiração
+            const dur = 2.0;
             const osc = ctx.createOscillator();
+            const harm = ctx.createOscillator();
+            const lfo = ctx.createOscillator();
+            const lfoG = ctx.createGain();
             const f = ctx.createBiquadFilter();
             const g = ctx.createGain();
             osc.type = 'triangle';
@@ -1108,323 +1351,423 @@ export function tocarSomLua(moonId, isBloodMoon = false) {
             osc.frequency.linearRampToValueAtTime(465, t + 0.45);
             osc.frequency.linearRampToValueAtTime(420, t + 0.95);
             osc.frequency.exponentialRampToValueAtTime(220, t + 1.85);
-            f.type = 'lowpass'; f.frequency.setValueAtTime(950, t);
+            harm.type = 'sine';
+            harm.frequency.setValueAtTime(560, t);
+            harm.frequency.linearRampToValueAtTime(930, t + 0.45);
+            harm.frequency.linearRampToValueAtTime(840, t + 0.95);
+            harm.frequency.exponentialRampToValueAtTime(440, t + 1.85);
+            lfo.frequency.setValueAtTime(5.5, t);
+            lfoG.gain.setValueAtTime(7, t);
+            lfo.connect(lfoG); lfoG.connect(osc.frequency);
+            f.type = 'bandpass'; f.frequency.setValueAtTime(900, t); f.Q.setValueAtTime(1.4, t);
             g.gain.setValueAtTime(0.001, t);
-            g.gain.linearRampToValueAtTime(0.18, t + 0.35);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 1.9);
-            osc.connect(f); f.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 1.95);
+            g.gain.linearRampToValueAtTime(0.2 * volMul, t + 0.4);
+            g.gain.setValueAtTime(0.2 * volMul, t + 1.2);
+            g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            const hg = ctx.createGain();
+            hg.gain.setValueAtTime(0.35, t);
+            osc.connect(f); harm.connect(hg); hg.connect(f); f.connect(g);
+            saida(ctx, g, 'sfx', 0.6, rnd(-0.4, 0.4));
+            osc.start(t); harm.start(t); lfo.start(t);
+            osc.stop(t + dur + 0.05); harm.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+            ruido(ctx, { t, dur, vol: 0.03, atk: 0.5, rev: 0.5, filtro: { tipo: 'bandpass', f: 1200, q: 1 } });
             return;
         }
 
-        const notas = (moonId === "black" || moonId === "cold")
-            ? [130.81, 155.56, 196.0]
-            : [293.66, 440.0, 523.25];
-        notas.forEach((freq, i) => {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, t + i * 0.12);
-            g.gain.setValueAtTime(0.001, t + i * 0.12);
-            g.gain.linearRampToValueAtTime(0.11, t + i * 0.12 + 0.1);
-            g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.12 + 1.4);
-            osc.connect(g); g.connect(bus);
-            osc.start(t + i * 0.12); osc.stop(t + i * 0.12 + 1.45);
+        if (moonId === "black" || moonId === "cold") {
+            [130.81, 155.56, 196.0].forEach((freq, i) => {
+                tom(ctx, { t: t + i * 0.15, f0: freq, dur: 2.2, vol: 0.12, atk: 0.4, rel: 0.9, rev: 0.6, filtro: { tipo: 'lowpass', f: 900 } });
+                tom(ctx, { t: t + i * 0.15, tipo: 'triangle', f0: freq * 2, dur: 2.0, vol: 0.03, atk: 0.5, rev: 0.6 });
+            });
+            return;
+        }
+
+        [293.66, 440.0, 523.25].forEach((freq, i) => {
+            sino(ctx, t + i * 0.12, freq, 0.12, 1.5, 0.5);
         });
     } catch (e) {}
 }
 
-// 🐆 SONS DA ONÇA (Prontos para conectar após a Claude terminar a IA da onça)
-export function tocarSomOnca(evento = "cacando") {
+// 🐆 SONS DA ONÇA
+// x, y opcionais: posição da onça (posicional)
+export function tocarSomOnca(evento = "cacando", x, y) {
     if (!sfxAtivo()) return;
-    const { ctx, bus } = getSfxBus();
-    try {
-        const t = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const f = ctx.createBiquadFilter();
-        const g = ctx.createGain();
-        osc.type = 'sawtooth';
+    const pos = Number.isFinite(x) && Number.isFinite(y) ? calcularPosicional(x, y, 1100) : { vol: 1, pan: 0, lp: 0 };
+    if (!pos || pos.vol < 0.015) return;
+    const ctx = getAudioContext();
+    comPosicao(pos, () => oncaInterna(ctx, evento));
+}
 
+function oncaInterna(ctx, evento) {
+    try {
+        const t = ctx.currentTime + 0.005;
         if (evento === "mordida") {
-            osc.frequency.setValueAtTime(190, t);
-            osc.frequency.exponentialRampToValueAtTime(65, t + 0.14);
-            f.type = 'lowpass'; f.frequency.setValueAtTime(900, t);
-            g.gain.setValueAtTime(0.01, t);
-            g.gain.linearRampToValueAtTime(0.30, t + 0.015);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-            osc.connect(f); f.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.17);
+            tom(ctx, { t, tipo: 'sawtooth', f0: 190, f1: 65, dur: 0.17, vol: 0.3, atk: 0.008, filtro: { tipo: 'lowpass', f: 900 } });
+            tom(ctx, { t, f0: 120, f1: 48, dur: 0.14, vol: 0.4, atk: 0.003 });
+            ruido(ctx, { t, branco: true, dur: 0.12, vol: 0.22, atk: 0.003, filtro: { tipo: 'bandpass', f: 1800, f1: 600, q: 1 } });
+        } else if (evento === "dash") {
+            ruido(ctx, { t, dur: 0.4, vol: 0.22, atk: 0.12, filtro: { tipo: 'bandpass', f: 300, f1: 1400, q: 1 } });
+            tom(ctx, { t, tipo: 'sawtooth', f0: 160, f1: 75, dur: 0.44, vol: 0.22, atk: 0.06, vib: { f: 24, p: 12 }, filtro: { tipo: 'lowpass', f: 650 } });
+        } else if (evento === "rugido") {
+            tom(ctx, { t, tipo: 'sawtooth', f0: 135, f1: 70, dur: 0.9, vol: 0.28, atk: 0.1, rel: 0.4, vib: { f: 26, p: 20 }, rev: 0.3, filtro: { tipo: 'lowpass', f: 800, f1: 400 } });
+            tom(ctx, { t, tipo: 'square', f0: 68, f1: 45, dur: 0.9, vol: 0.12, atk: 0.1, filtro: { tipo: 'lowpass', f: 300 } });
+            ruido(ctx, { t, dur: 0.9, vol: 0.12, atk: 0.15, rev: 0.3, filtro: { tipo: 'bandpass', f: 500, q: 1 } });
         } else {
-            osc.frequency.setValueAtTime(evento === "dash" ? 160 : 120, t);
-            osc.frequency.exponentialRampToValueAtTime(75, t + 0.42);
-            f.type = 'lowpass'; f.frequency.setValueAtTime(650, t);
-            g.gain.setValueAtTime(0.005, t);
-            g.gain.linearRampToValueAtTime(0.24, t + 0.06);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.46);
-            osc.connect(f); f.connect(g); g.connect(bus);
-            osc.start(t); osc.stop(t + 0.48);
+            // rosnado
+            tom(ctx, { t, tipo: 'sawtooth', f0: 118, f1: 80, dur: 0.55, vol: 0.22, atk: 0.08, rel: 0.2, vib: { f: 26, p: 18 }, filtro: { tipo: 'lowpass', f: 700 } });
+            ruido(ctx, { t, dur: 0.5, vol: 0.08, atk: 0.1, filtro: { tipo: 'bandpass', f: 400, q: 1 } });
         }
     } catch (e) {}
 }
 
-// 🌬️ DRONE AMBIENTE DE FUNDO (Dia/Noite - gerenciado por music.js)
-let droneNode = null, droneGain = null, droneFilter = null, droneLfo = null, droneLfoGain = null;
-let dronePadOsc = null, dronePadGain = null;
+// 🌬️ DRONE AMBIENTE (Dia: vento leve + quinta suave | Noite: vento grave + pad sombrio)
+let droneMaster = null, droneNos = [];
 
 export function iniciarDroneAmbiente(modo = "day") {
     if (!musicAtivo()) return;
-    const { ctx, bus } = getMusicBus();
+    const ctx = getAudioContext();
     try {
         pararDroneAmbiente();
         const t = ctx.currentTime;
+        const noite = modo === "night";
+        const nos = [];
 
-        droneNode = ctx.createBufferSource();
-        droneNode.buffer = getNoiseBuffer(ctx);
-        droneNode.loop = true;
+        droneMaster = ctx.createGain();
+        droneMaster.gain.setValueAtTime(0.0001, t);
+        droneMaster.gain.linearRampToValueAtTime(1, t + 2.4);
+        droneMaster.connect(musicBus);
 
-        droneFilter = ctx.createBiquadFilter();
-        droneFilter.type = modo === "night" ? 'lowpass' : 'bandpass';
-        droneFilter.frequency.setValueAtTime(modo === "night" ? 230 : 440, t);
-        if (modo !== "night") droneFilter.Q.setValueAtTime(0.9, t);
+        // Vento
+        const vento = ctx.createBufferSource();
+        vento.buffer = getNoiseBuffer(ctx);
+        vento.loop = true;
+        const ventoF = ctx.createBiquadFilter();
+        ventoF.type = noite ? 'lowpass' : 'bandpass';
+        ventoF.frequency.setValueAtTime(noite ? 230 : 440, t);
+        if (!noite) ventoF.Q.setValueAtTime(0.9, t);
+        const lfo = ctx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(0.11, t);
+        const lfoG = ctx.createGain();
+        lfoG.gain.setValueAtTime(noite ? 65 : 130, t);
+        lfo.connect(lfoG); lfoG.connect(ventoF.frequency);
+        const ventoG = ctx.createGain();
+        ventoG.gain.setValueAtTime(noite ? 0.05 : 0.035, t);
+        vento.connect(ventoF); ventoF.connect(ventoG); ventoG.connect(droneMaster);
+        vento.start(t); lfo.start(t);
+        nos.push(vento, ventoF, lfo, lfoG, ventoG);
 
-        droneLfo = ctx.createOscillator();
-        droneLfo.type = 'sine';
-        droneLfo.frequency.setValueAtTime(0.11, t);
-        droneLfoGain = ctx.createGain();
-        droneLfoGain.gain.setValueAtTime(modo === "night" ? 65 : 130, t);
-        droneLfo.connect(droneLfoGain);
-        droneLfoGain.connect(droneFilter.frequency);
+        // Camadas tonais
+        const tonais = noite
+            ? [{ f: 73.42, v: 0.024 }, { f: 110.0, v: 0.01 }, { f: 36.71, v: 0.02 }]
+            : [{ f: 261.63, v: 0.005 }, { f: 392.0, v: 0.004 }];
+        tonais.forEach((c, i) => {
+            const o = ctx.createOscillator();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(c.f, t);
+            const og = ctx.createGain();
+            og.gain.setValueAtTime(c.v, t);
+            // respiração lenta
+            const tl = ctx.createOscillator();
+            tl.frequency.setValueAtTime(0.06 + i * 0.037, t);
+            const tg = ctx.createGain();
+            tg.gain.setValueAtTime(c.v * 0.45, t);
+            tl.connect(tg); tg.connect(og.gain);
+            o.connect(og); og.connect(droneMaster);
+            o.start(t); tl.start(t);
+            nos.push(o, og, tl, tg);
+        });
 
-        droneGain = ctx.createGain();
-        droneGain.gain.setValueAtTime(0.0001, t);
-        droneGain.gain.linearRampToValueAtTime(modo === "night" ? 0.045 : 0.032, t + 2.2);
-
-        droneNode.connect(droneFilter);
-        droneFilter.connect(droneGain);
-        droneGain.connect(bus);
-        droneNode.start(t);
-        droneLfo.start(t);
-
-        if (modo === "night") {
-            dronePadOsc = ctx.createOscillator();
-            dronePadOsc.type = 'sine';
-            dronePadOsc.frequency.setValueAtTime(73.42, t); // D2 suave
-            dronePadGain = ctx.createGain();
-            dronePadGain.gain.setValueAtTime(0.0001, t);
-            dronePadGain.gain.linearRampToValueAtTime(0.022, t + 2.5);
-            dronePadOsc.connect(dronePadGain);
-            dronePadGain.connect(bus);
-            dronePadOsc.start(t);
+        // Brilho fantasma agudo na noite
+        if (noite) {
+            const o = ctx.createOscillator();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(1174.66, t);
+            const og = ctx.createGain();
+            og.gain.setValueAtTime(0.0015, t);
+            const tl = ctx.createOscillator();
+            tl.frequency.setValueAtTime(0.07, t);
+            const tg = ctx.createGain();
+            tg.gain.setValueAtTime(0.0015, t);
+            tl.connect(tg); tg.connect(og.gain);
+            o.connect(og); og.connect(droneMaster);
+            o.start(t); tl.start(t);
+            nos.push(o, og, tl, tg);
         }
+
+        droneNos = nos;
     } catch (e) {}
 }
 
 export function pararDroneAmbiente() {
-    const n = droneNode, g = droneGain, f = droneFilter, l = droneLfo, lg = droneLfoGain, p = dronePadOsc, pg = dronePadGain;
-    droneNode = null; droneGain = null; droneFilter = null; droneLfo = null; droneLfoGain = null;
-    dronePadOsc = null; dronePadGain = null;
-    if (!n && !p) return;
+    const m = droneMaster, nos = droneNos;
+    droneMaster = null;
+    droneNos = [];
+    if (!m) return;
     try {
         if (ctxAudio && ctxAudio.state === 'running') {
             const t = ctxAudio.currentTime;
-            if (g) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t); g.gain.linearRampToValueAtTime(0.0001, t + 1.2); }
-            if (pg) { pg.gain.cancelScheduledValues(t); pg.gain.setValueAtTime(Math.max(0.0001, pg.gain.value), t); pg.gain.linearRampToValueAtTime(0.0001, t + 1.2); }
+            m.gain.cancelScheduledValues(t);
+            m.gain.setValueAtTime(Math.max(0.0001, m.gain.value), t);
+            m.gain.linearRampToValueAtTime(0.0001, t + 1.2);
         }
     } catch (e) {}
     setTimeout(() => {
-        try { n?.stop(); n?.disconnect(); } catch (e) {}
-        try { l?.stop(); l?.disconnect(); } catch (e) {}
-        try { p?.stop(); p?.disconnect(); } catch (e) {}
-        try { f?.disconnect(); g?.disconnect(); lg?.disconnect(); pg?.disconnect(); } catch (e) {}
+        for (const n of nos) {
+            try { n.stop?.(); } catch (e) {}
+            try { n.disconnect(); } catch (e) {}
+        }
+        try { m.disconnect(); } catch (e) {}
     }, 1300);
 }
 
-// 🦗 GRILOS
+// 🦗 GRILOS (dois grilos em estéreo, com pulsos de canto)
 export function tocarCantoDeGrilo() {
     if (!sfxAtivo()) return;
-    const { ctx, bus } = getSfxBus();
+    const ctx = getAudioContext();
     try {
         const tempo = ctx.currentTime;
-        const duracaoBurst = 1.0 + Math.random() * 0.8;
-        const freqBase = 4100 + Math.random() * 600;
+        const grilo = (atraso, volume, pan) => {
+            const t0 = tempo + atraso;
+            const duracaoBurst = 1.0 + Math.random() * 0.8;
+            const freqBase = 4100 + Math.random() * 600;
 
-        const osc = ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freqBase, tempo);
+            const osc = ctx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freqBase, t0);
 
-        const filtro = ctx.createBiquadFilter();
-        filtro.type = 'bandpass';
-        filtro.frequency.setValueAtTime(freqBase, tempo);
-        filtro.Q.setValueAtTime(12, tempo);
+            const filtro = ctx.createBiquadFilter();
+            filtro.type = 'bandpass';
+            filtro.frequency.setValueAtTime(freqBase, t0);
+            filtro.Q.setValueAtTime(12, t0);
 
-        const ganhoBurst = ctx.createGain();
-        ganhoBurst.gain.setValueAtTime(0, tempo);
-        ganhoBurst.gain.linearRampToValueAtTime(0.014, tempo + 0.1);
-        ganhoBurst.gain.setValueAtTime(0.014, tempo + duracaoBurst - 0.1);
-        ganhoBurst.gain.linearRampToValueAtTime(0, tempo + duracaoBurst);
+            const ganhoBurst = ctx.createGain();
+            ganhoBurst.gain.setValueAtTime(0, t0);
+            ganhoBurst.gain.linearRampToValueAtTime(volume, t0 + 0.1);
+            ganhoBurst.gain.setValueAtTime(volume, t0 + duracaoBurst - 0.1);
+            ganhoBurst.gain.linearRampToValueAtTime(0, t0 + duracaoBurst);
 
-        const modulador = ctx.createOscillator();
-        modulador.type = 'sawtooth';
-        modulador.frequency.setValueAtTime(32 + Math.random() * 12, tempo);
+            const modulador = ctx.createOscillator();
+            modulador.type = 'sawtooth';
+            modulador.frequency.setValueAtTime(32 + Math.random() * 12, t0);
+            const ganhoMod = ctx.createGain();
+            ganhoMod.gain.setValueAtTime(0.5, t0);
+            const ganhoPulso = ctx.createGain();
+            ganhoPulso.gain.setValueAtTime(0.5, t0);
+            modulador.connect(ganhoMod);
+            ganhoMod.connect(ganhoPulso.gain);
 
-        const ganhoMod = ctx.createGain();
-        ganhoMod.gain.setValueAtTime(0.5, tempo);
+            osc.connect(filtro);
+            filtro.connect(ganhoPulso);
+            ganhoPulso.connect(ganhoBurst);
+            saida(ctx, ganhoBurst, 'sfx', 0.12, pan);
 
-        const ganhoPulso = ctx.createGain();
-        ganhoPulso.gain.setValueAtTime(0.5, tempo);
-
-        modulador.connect(ganhoMod);
-        ganhoMod.connect(ganhoPulso.gain);
-
-        osc.connect(filtro);
-        filtro.connect(ganhoPulso);
-        ganhoPulso.connect(ganhoBurst);
-        ganhoBurst.connect(bus);
-
-        osc.start(tempo);
-        modulador.start(tempo);
-        osc.stop(tempo + duracaoBurst);
-        modulador.stop(tempo + duracaoBurst);
+            osc.start(t0); modulador.start(t0);
+            osc.stop(t0 + duracaoBurst); modulador.stop(t0 + duracaoBurst);
+        };
+        const p = rnd(-0.8, 0.8);
+        grilo(0, 0.02, p);
+        if (Math.random() < 0.6) grilo(0.25 + Math.random() * 0.4, 0.012, -p);
     } catch (e) {}
 }
 
-// 🐦 PÁSSAROS
+// 🐦 PÁSSAROS (três cantos diferentes: pio, trinado e "bem-te-vi")
 export function tocarPioPassaro() {
     if (!sfxAtivo()) return;
-    const { ctx, bus } = getSfxBus();
+    const ctx = getAudioContext();
     try {
-        const t = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const ganho = ctx.createGain();
-        const filtro = ctx.createBiquadFilter();
+        const t = ctx.currentTime + 0.01;
+        const pan = rnd(-0.8, 0.8);
+        const base = 2300 + Math.random() * 900;
+        const tipo = Math.random();
+        const nota = (atraso, f0, f1, dur, vol = 0.03) =>
+            tom(ctx, { t: t + atraso, f0, f1, dur, vol, atk: 0.012, pan, rev: 0.25, filtro: { tipo: 'lowpass', f: 4200 } });
 
-        osc.type = 'sine';
-        const baseFreq = 2600 + Math.random() * 600;
-        osc.frequency.setValueAtTime(baseFreq, t);
-        osc.frequency.linearRampToValueAtTime(baseFreq + 450, t + 0.06);
-        osc.frequency.exponentialRampToValueAtTime(baseFreq - 300, t + 0.16);
-
-        filtro.type = 'lowpass';
-        filtro.frequency.setValueAtTime(3200, t);
-
-        ganho.gain.setValueAtTime(0.0001, t);
-        ganho.gain.linearRampToValueAtTime(0.025, t + 0.03);
-        ganho.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
-
-        osc.connect(filtro);
-        filtro.connect(ganho);
-        ganho.connect(bus);
-
-        osc.start(t);
-        osc.stop(t + 0.18);
-    } catch (e) {}
-}
-
-// 🥁 INSTRUMENTOS PROCEDURAIS (MÚSICAS DO DIA, NOITE E ONÇA)
-export function tocarTambor(freq, vol = 0.25, musicEnabled = true) {
-    if (!musicEnabled || !musicAtivo()) return;
-    const { ctx, bus } = getMusicBus();
-    try {
-        const t = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const ganho = ctx.createGain();
-
-        osc.frequency.setValueAtTime(freq, t);
-        osc.frequency.exponentialRampToValueAtTime(35, t + 0.16);
-
-        ganho.gain.setValueAtTime(vol, t);
-        ganho.gain.exponentialRampToValueAtTime(0.001, t + 0.20);
-
-        osc.connect(ganho);
-        ganho.connect(bus);
-        osc.start(t);
-        osc.stop(t + 0.21);
-    } catch (e) {}
-}
-
-export function tocarInstrumento(tipo, freq, vol, duracao, musicEnabled = true, corteFiltro = 1400) {
-    if (!musicEnabled || !musicAtivo()) return;
-    const { ctx, bus } = getMusicBus();
-    try {
-        const t = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const ganho = ctx.createGain();
-        const filtro = ctx.createBiquadFilter();
-
-        if (tipo === 'kalimba') {
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(freq, t);
-            filtro.type = 'lowpass';
-            filtro.frequency.setValueAtTime(corteFiltro || 2000, t);
-
-            ganho.gain.setValueAtTime(0.001, t);
-            ganho.gain.linearRampToValueAtTime(vol, t + 0.018);
-            ganho.gain.exponentialRampToValueAtTime(0.001, t + duracao);
-
-            // Harmônico agudo curto de madeira/lâmina
-            const harm = ctx.createOscillator();
-            const hg = ctx.createGain();
-            harm.type = 'sine';
-            harm.frequency.setValueAtTime(freq * 2, t);
-            hg.gain.setValueAtTime(0.001, t);
-            hg.gain.linearRampToValueAtTime(vol * 0.28, t + 0.01);
-            hg.gain.exponentialRampToValueAtTime(0.001, t + Math.min(0.22, duracao * 0.45));
-            harm.connect(hg); hg.connect(bus);
-            harm.start(t); harm.stop(t + Math.min(0.25, duracao));
-
-        } else if (tipo === 'violoncelo') {
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(freq, t);
-            filtro.type = 'lowpass';
-            filtro.frequency.setValueAtTime(corteFiltro || 650, t);
-
-            ganho.gain.setValueAtTime(0.0001, t);
-            ganho.gain.linearRampToValueAtTime(vol, t + 0.30);
-            ganho.gain.exponentialRampToValueAtTime(0.0001, t + duracao);
-
-        } else if (tipo === 'violao') {
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(freq, t);
-            filtro.type = 'lowpass';
-            filtro.frequency.setValueAtTime(Math.max(900, corteFiltro || 1800), t);
-            filtro.frequency.exponentialRampToValueAtTime(520, t + duracao);
-
-            ganho.gain.setValueAtTime(0.001, t);
-            ganho.gain.linearRampToValueAtTime(vol, t + 0.022);
-            ganho.gain.exponentialRampToValueAtTime(0.001, t + duracao);
-
-        } else if (tipo === 'triangle' || tipo === 'sine') {
-            osc.type = tipo;
-            osc.frequency.setValueAtTime(freq, t);
-            filtro.type = 'lowpass';
-            filtro.frequency.setValueAtTime(corteFiltro || 1400, t);
-
-            const atk = Math.min(0.08, duracao * 0.15);
-            ganho.gain.setValueAtTime(0.0005, t);
-            ganho.gain.linearRampToValueAtTime(vol, t + atk);
-            ganho.gain.exponentialRampToValueAtTime(0.0008, t + duracao);
-
+        if (tipo < 0.4) {
+            nota(0, base, base * 1.25, 0.07);
+            nota(0.09, base * 1.25, base * 0.85, 0.1);
+        } else if (tipo < 0.7) {
+            for (let i = 0; i < 6; i++) {
+                nota(i * 0.05, i % 2 ? base * 1.12 : base, i % 2 ? base : base * 1.12, 0.04, 0.022);
+            }
         } else {
-            // 'sawtooth' (ritmo tenso da onça) usando freq real com lowpass controlado
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(freq, t);
-            filtro.type = 'lowpass';
-            filtro.frequency.setValueAtTime(corteFiltro || 800, t);
-
-            ganho.gain.setValueAtTime(0.001, t);
-            ganho.gain.linearRampToValueAtTime(vol, t + 0.012);
-            ganho.gain.exponentialRampToValueAtTime(0.001, t + duracao);
+            nota(0, base * 0.9, base * 0.8, 0.13, 0.035);
+            nota(0.17, base * 1.0, base * 0.95, 0.09, 0.03);
+            nota(0.3, base * 0.95, base * 1.35, 0.2, 0.035);
         }
-
-        osc.connect(filtro);
-        filtro.connect(ganho);
-        ganho.connect(bus);
-
-        osc.start(t);
-        osc.stop(t + duracao + 0.06);
     } catch (e) {}
 }
 
-export function tocarNotaMelodia(freq, vol = 0.20, duracao = 1.2, tipo = 'triangle', corteFiltro = 1400, musicEnabled = true) {
-    tocarInstrumento(tipo, freq, vol, duracao, musicEnabled, corteFiltro);
+// 🦉 CORUJA (dois "hu-uu" distantes à noite)
+let ultimaCoruja = 0;
+const COOLDOWN_CORUJA_MS = 45000; // intervalo mínimo entre pios de coruja
+export function tocarCoruja() {
+    if (!sfxAtivo()) return;
+    const agora = Date.now();
+    if (agora - ultimaCoruja < COOLDOWN_CORUJA_MS) return;
+    ultimaCoruja = agora;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime + 0.01;
+        const pan = rnd(-0.7, 0.7);
+        const f = rnd(380, 450);
+        tom(ctx, { t, f0: f, f1: f * 0.9, dur: 0.35, vol: 0.06, atk: 0.07, pan, rev: 0.55, filtro: { tipo: 'lowpass', f: 900 } });
+        tom(ctx, { t, tipo: 'triangle', f0: f * 2, f1: f * 1.8, dur: 0.3, vol: 0.012, atk: 0.07, pan, rev: 0.55 });
+        tom(ctx, { t: t + 0.55, f0: f * 0.95, f1: f * 0.78, dur: 0.55, vol: 0.06, atk: 0.08, pan, rev: 0.55, filtro: { tipo: 'lowpass', f: 850 } });
+    } catch (e) {}
+}
+
+// 🥁 PERCUSSÃO PROCEDURAL (usada pelo music.js, agendável com `quando`)
+export function tocarPercussao(tipo = 'kick', vol = 0.2, quando) {
+    if (!musicAtivo()) return;
+    const ctx = getAudioContext();
+    const t = quando ?? ctx.currentTime;
+    const c = 'music';
+    try {
+        switch (tipo) {
+            case 'kick':
+                tom(ctx, { t, canal: c, f0: 160, f1: 42, glide: 0.12, dur: 0.26, vol: vol * 1.2, atk: 0.002 });
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.015, vol: vol * 0.25, filtro: { tipo: 'highpass', f: 2500 } });
+                break;
+            case 'kickSuave':
+                tom(ctx, { t, canal: c, f0: 95, f1: 40, glide: 0.18, dur: 0.34, vol: vol * 1.1, atk: 0.006 });
+                break;
+            case 'snare':
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.13, vol, atk: 0.002, rev: 0.12, filtro: { tipo: 'bandpass', f: 1900, q: 0.9 } });
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: 200, f1: 120, dur: 0.09, vol: vol * 0.8, atk: 0.002 });
+                break;
+            case 'clap':
+                [0, 0.012, 0.024].forEach(a => {
+                    ruido(ctx, { t: t + a, canal: c, branco: true, dur: 0.05, vol: vol * 0.8, atk: 0.001, rev: 0.15, filtro: { tipo: 'bandpass', f: 1500, q: 1.1 } });
+                });
+                break;
+            case 'hat':
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.045, vol, atk: 0.001, filtro: { tipo: 'highpass', f: 7000 } });
+                break;
+            case 'hatAberto':
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.16, vol, atk: 0.002, filtro: { tipo: 'highpass', f: 6500 } });
+                break;
+            case 'shaker':
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.06, vol, atk: 0.012, filtro: { tipo: 'bandpass', f: 6000, q: 0.8 } });
+                break;
+            case 'madeira':
+                tom(ctx, { t, canal: c, f0: 1200, f1: 820, dur: 0.07, vol, atk: 0.001, rev: 0.15 });
+                tom(ctx, { t, canal: c, f0: 2400, dur: 0.03, vol: vol * 0.3, atk: 0.001 });
+                break;
+            case 'tom':
+                tom(ctx, { t, canal: c, f0: 220, f1: 100, dur: 0.22, vol, atk: 0.003, rev: 0.15 });
+                break;
+            default:
+                break;
+        }
+    } catch (e) {}
+}
+
+export function tocarTambor(freq, vol = 0.25, musicEnabled = true, quando) {
+    if (!musicEnabled || !musicAtivo()) return;
+    const ctx = getAudioContext();
+    try {
+        const t = quando ?? ctx.currentTime;
+        tom(ctx, { t, canal: 'music', f0: freq, f1: 35, glide: 0.16, dur: 0.22, vol, atk: 0.003, rev: 0.1 });
+        ruido(ctx, { t, canal: 'music', dur: 0.04, vol: vol * 0.3, filtro: { tipo: 'lowpass', f: 600 } });
+    } catch (e) {}
+}
+
+// 🎹 INSTRUMENTOS PROCEDURAIS
+// tipos: kalimba, marimba, pluck, violoncelo, violao, triangle/sine, baixo, pad, sino, stab, sawtooth (padrão)
+export function tocarInstrumento(tipo, freq, vol, duracao, musicEnabled = true, corteFiltro = 1400, quando) {
+    if (!musicEnabled || !musicAtivo()) return;
+    const ctx = getAudioContext();
+    const t = quando ?? ctx.currentTime;
+    const c = 'music';
+    const d = Math.max(0.05, duracao);
+    try {
+        switch (tipo) {
+            case 'kalimba': {
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq, dur: Math.min(d, 1.6), vol, atk: 0.004, rev: 0.25, filtro: { tipo: 'lowpass', f: corteFiltro || 2000 } });
+                tom(ctx, { t, canal: c, f0: freq * 2.76, dur: Math.min(0.22, d * 0.45), vol: vol * 0.3, atk: 0.002, rev: 0.2 });
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.012, vol: vol * 0.12, filtro: { tipo: 'highpass', f: 4500 } });
+                break;
+            }
+            case 'marimba': {
+                tom(ctx, { t, canal: c, f0: freq, dur: Math.min(d, 0.9), vol, atk: 0.003, rev: 0.2 });
+                tom(ctx, { t, canal: c, f0: freq * 4, dur: 0.09, vol: vol * 0.35, atk: 0.002, rev: 0.15 });
+                tom(ctx, { t, canal: c, f0: freq * 10, dur: 0.03, vol: vol * 0.15, atk: 0.001 });
+                ruido(ctx, { t, canal: c, dur: 0.015, vol: vol * 0.15, filtro: { tipo: 'bandpass', f: 2500, q: 1 } });
+                break;
+            }
+            case 'pluck': {
+                const dd = Math.min(d, 0.55);
+                const fl = { tipo: 'lowpass', f: (corteFiltro || 1600) * 2.6, f1: (corteFiltro || 1600) * 0.5, q: 3 };
+                tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, dur: dd, vol: vol * 0.55, atk: 0.004, rev: 0.2, filtro: fl });
+                tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, detune: 9, dur: dd, vol: vol * 0.4, atk: 0.004, rev: 0.2, filtro: fl });
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq * 0.5, dur: dd, vol: vol * 0.4, atk: 0.004 });
+                break;
+            }
+            case 'violoncelo': {
+                [-7, 7].forEach(det => {
+                    tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, detune: det, dur: d, vol: vol * 0.6, atk: 0.3, rel: Math.min(0.5, d * 0.4), rev: 0.3, vib: { f: 5.2, p: freq * 0.007 }, filtro: { tipo: 'lowpass', f: corteFiltro || 650 } });
+                });
+                break;
+            }
+            case 'violao': {
+                const fl = { tipo: 'lowpass', f: Math.max(900, corteFiltro || 1800), f1: 520 };
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq, dur: d, vol, atk: 0.006, rev: 0.2, filtro: fl });
+                tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, detune: 3, dur: d * 0.8, vol: vol * 0.3, atk: 0.004, rev: 0.2, filtro: fl });
+                tom(ctx, { t, canal: c, f0: freq * 2, dur: Math.min(0.4, d * 0.4), vol: vol * 0.22, atk: 0.003 });
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.015, vol: vol * 0.12, filtro: { tipo: 'bandpass', f: 3000, q: 1 } });
+                break;
+            }
+            case 'triangle':
+            case 'sine': {
+                const atk = Math.min(0.08, d * 0.15);
+                [-6, 6].forEach(det => {
+                    tom(ctx, { t, canal: c, tipo, f0: freq, detune: det, dur: d, vol: vol * 0.55, atk, rel: d * 0.5, rev: 0.3, filtro: { tipo: 'lowpass', f: corteFiltro || 1400 } });
+                });
+                break;
+            }
+            case 'baixo': {
+                const dd = Math.min(d, 0.6);
+                tom(ctx, { t, canal: c, f0: freq * 1.06, f1: freq, glide: 0.03, dur: dd, vol, atk: 0.008, filtro: { tipo: 'lowpass', f: Math.min(corteFiltro || 900, 1100) } });
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq * 2, dur: dd * 0.7, vol: vol * 0.3, atk: 0.006, filtro: { tipo: 'lowpass', f: 900 } });
+                break;
+            }
+            case 'pad': {
+                const atk = Math.min(0.5, d * 0.3);
+                const rel = Math.min(0.6, d * 0.4);
+                const fl = { tipo: 'lowpass', f: corteFiltro || 700 };
+                [-9, 9].forEach(det => {
+                    tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, detune: det, dur: d, vol: vol * 0.5, atk, rel, rev: 0.45, filtro: fl });
+                });
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq * 0.5, dur: d, vol: vol * 0.5, atk, rel, rev: 0.2, filtro: fl });
+                break;
+            }
+            case 'sino': {
+                sino(ctx, t, freq, vol, Math.min(d, 2.4), 0.5, c);
+                tom(ctx, { t, canal: c, f0: freq * 0.5, dur: Math.min(d, 1.6), vol: vol * 0.2, atk: 0.01, rev: 0.4 });
+                break;
+            }
+            case 'flauta': {
+                flauta(ctx, t, freq, vol, d, 0.4, c);
+                break;
+            }
+            case 'stab': {
+                const dd = Math.min(d, 0.4);
+                const fl = { tipo: 'lowpass', f: Math.max(1200, corteFiltro || 2200), f1: 500, q: 2 };
+                tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, dur: dd, vol: vol * 0.6, atk: 0.006, rev: 0.15, filtro: fl });
+                tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq * 1.0595, dur: dd, vol: vol * 0.5, atk: 0.006, rev: 0.15, filtro: fl });
+                break;
+            }
+            default: {
+                // 'sawtooth' (ritmo tenso)
+                tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, dur: d, vol, atk: 0.01, filtro: { tipo: 'lowpass', f: corteFiltro || 800 } });
+                tom(ctx, { t, canal: c, f0: freq * 0.5, dur: d, vol: vol * 0.6, atk: 0.01 });
+                break;
+            }
+        }
+    } catch (e) {}
+}
+
+export function tocarNotaMelodia(freq, vol = 0.20, duracao = 1.2, tipo = 'triangle', corteFiltro = 1400, musicEnabled = true, quando) {
+    tocarInstrumento(tipo, freq, vol, duracao, musicEnabled, corteFiltro, quando);
 }

@@ -17,6 +17,7 @@ import { entrarFullscreen, hintSystem } from './ui/hud.js';
 import { validarENormalizarNome } from './net/nameFilter.js';
 import { aplicarEstruturaRede, aplicarEstadoMundo, aplicarExtrasMundo, avisarMorteServidor, conectarMultiplayer, criarCla, desconectarMultiplayer, enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla, sincronizarEntidadesRede } from './net/multiplayer.js';
 import { iniciarLocalSim } from './core/localSim.js';
+import { prepararTelaDeMorte } from './ui/menus.js';
 
 function loop(timestamp) {
   if (!state.running) return;
@@ -32,19 +33,6 @@ function loop(timestamp) {
   draw();
 
   requestAnimationFrame(loop);
-}
-
-function acharSpawnPerto(cx, cy) {
-  for (let t = 0; t < 40; t++) {
-    const ang = Math.random() * Math.PI * 2;
-    const dist = t === 0 ? 45 : 45 + t * 18;
-    const tx = cx + Math.cos(ang) * dist;
-    const ty = cy + Math.sin(ang) * dist;
-    if (isInRiver(tx, ty)) continue;
-    const bloqueado = state.resources.some(r => r.alive && r.type !== "stick" && Math.hypot(tx - r.x, ty - r.y) < (r.r || 25) + 30);
-    if (!bloqueado) return { x: tx, y: ty };
-  }
-  return findSafeSpawn();
 }
 function acharSpawnAleatorioMapa() {
   const etapasZombie = [1200, 700, 0];
@@ -78,6 +66,7 @@ setInterval(() => {
 
   if (player.food <= 0) {
     player.hp -= 0.075 * dtSec;
+    player.lastDamageCause = "🍖 Você morreu de fome!";
   } else if (player.food > player.maxFood * 0.75 && player.hp < player.maxHp) {
     player.hp = Math.min(player.maxHp, player.hp + 0.04 * dtSec);
   }
@@ -94,8 +83,11 @@ setInterval(() => {
     player.hp = 0;
     player.dead = true;
     avisarMorteServidor();
+    const causeEl = document.getElementById("deathCause");
+    if (causeEl) causeEl.textContent = player.lastDamageCause || "💀 Você não resistiu aos perigos da floresta!";
     const deathEl = document.getElementById("deathMsg");
     if (deathEl) deathEl.innerHTML = `Você sobreviveu por ${state.dayCount} dias!`;
+    prepararTelaDeMorte();
     const goEl = document.getElementById("gameOver");
     if (goEl) goEl.style.display = "flex";
   }
@@ -213,6 +205,7 @@ function iniciarPartida(worldData = null) {
       iniciarMusicaProcedural();
     }
   }, 3000);
+  player.lastDamageCause = null;
 }
 
 // === CHAT RÁPIDO ===
@@ -428,9 +421,9 @@ export function inicializarMundo(seed = null) {
 
   gerarAmbienteEstatico(rng);
 
-  for (let i = 0; i < 200; i++) spawnBird();
-  for (let i = 0; i < 10; i++) spawnJaguar();
-  spawnFishes(90);
+  for (let i = 0; i < 260; i++) spawnBird();
+  for (let i = 0; i < 14; i++) spawnJaguar();
+  spawnFishes(120);
 
   mountains.forEach(m => {
     m.goldRocks.forEach(r => {
@@ -517,10 +510,10 @@ export function inicializarMundo(seed = null) {
     state.bushesByIdx[idx] = b;
   });
 
-  for (let i = 0; i < 30; i++) spawnAnimal();
+  for (let i = 0; i < 40; i++) spawnAnimal();
   semearFlores(rng);
 
-  for (let i = 0; i < 4500; i++) {
+  for (let i = 0; i < 6000; i++) {
     groundDetails.push({
       x: rng() * MAP,
       y: rng() * MAP,
