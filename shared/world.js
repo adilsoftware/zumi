@@ -93,9 +93,11 @@ export function gerarAlgas(rng, quantidade = 200) {
     return algas;
 }
 
-// Árvores, arbustos, palmeiras e gravetos. Precisa de "montanhas" só pela posição e raio.
+const CORES_FLORES = ["#ff5252", "#a29bfe", "#fdcb6e", "#ff7eb6", "#74b9ff", "#ffffff"];
+
+// Árvores, arbustos, palmeiras, gravetos e flores. Precisa de "montanhas" só pela posição e raio.
 export function gerarFlora(rng, montanhas) {
-    const arvores = [], arbustos = [], palmeiras = [], gravetos = [];
+    const arvores = [], arbustos = [], palmeiras = [], gravetos = [], flores = [];
     const dentroMontanha = (x, y) => montanhas.some(m => Math.hypot(x - m.x, y - m.y) < m.r);
     const gridPerto = new Map();   // árvores (lim 160) e arbustos (lim 140)
     const gridArvores = new Map(); // só árvores (para os gravetos)
@@ -111,16 +113,57 @@ export function gerarFlora(rng, montanhas) {
         if (!isInRiver(x, y) && !isInSand(x, y) && !inM && !tooClose) {
             if (rng() < 0.50) {
                 const grande = rng() > 0.7;
-                const arv = { type: "tree", x, y, r: grande ? 75 : 54, grande };
+                const tipoRoll = rng();
+                const hasHive = !grande && tipoRoll < 0.06;
+                const hasFlowers = !hasHive && tipoRoll < 0.18;
+                const arv = { type: "tree", x, y, r: grande ? 75 : 54, grande, hasHive, hasFlowers };
                 arvores.push(arv);
                 gridInsert(gridPerto, { x, y, lim: 160 });
                 gridInsert(gridArvores, arv);
+
+                // Sempre nascem de 5 a 16 flores ao redor da árvore com colmeia
+                if (hasHive) {
+                    const qtdFlores = 5 + Math.floor(rng() * 12);
+                    for (let f = 0; f < qtdFlores; f++) {
+                        const a = rng() * Math.PI * 2;
+                        const d = arv.r + 14 + rng() * 78;
+                        const fx = Math.max(40, Math.min(MAP - 40, x + Math.cos(a) * d));
+                        const fy = Math.max(40, Math.min(MAP - 40, y + Math.sin(a) * d));
+                        if (!isInRiver(fx, fy) && !dentroMontanha(fx, fy)) {
+                            flores.push({
+                                x: fx, y: fy,
+                                color: CORES_FLORES[Math.floor(rng() * CORES_FLORES.length)],
+                                size: 3.5 + rng() * 2.8,
+                                nearHive: true
+                            });
+                        }
+                    }
+                } else if (hasFlowers) {
+                    // Algumas florzinhas caídas perto da árvore florida
+                    const qtdF = 2 + Math.floor(rng() * 4);
+                    for (let f = 0; f < qtdF; f++) {
+                        const a = rng() * Math.PI * 2;
+                        const d = arv.r + 10 + rng() * 42;
+                        const fx = Math.max(40, Math.min(MAP - 40, x + Math.cos(a) * d));
+                        const fy = Math.max(40, Math.min(MAP - 40, y + Math.sin(a) * d));
+                        if (!isInRiver(fx, fy) && !dentroMontanha(fx, fy)) {
+                            flores.push({
+                                x: fx, y: fy,
+                                color: CORES_FLORES[Math.floor(rng() * CORES_FLORES.length)],
+                                size: 3 + rng() * 2.5
+                            });
+                        }
+                    }
+                }
             } else {
                 const rand = rng();
                 let variante = "red";
-                if (rand < 0.65) variante = "none";
-                else if (rand < 0.72) variante = "grape";
-                else if (rand < 0.79) variante = "pepper";
+                if (rand < 0.30) variante = "none";
+                else if (rand < 0.44) variante = "leafy";     // visual novo sem fruta
+                else if (rand < 0.56) variante = "mossy";     // visual novo sem fruta
+                else if (rand < 0.66) variante = "flowered";  // arbusto cheio de flores (atrai pássaros/abelhas)
+                else if (rand < 0.73) variante = "grape";
+                else if (rand < 0.80) variante = "pepper";
                 arbustos.push({ x, y, r: 40, variante });
                 gridInsert(gridPerto, { x, y, lim: 140 });
             }
@@ -134,7 +177,6 @@ export function gerarFlora(rng, montanhas) {
         if (isInSand(x, y)) {
             const pertoP = gridNearby(gridPalmas, x, y);
             if (!pertoP.some(p => Math.hypot(x - p.x, y - p.y) < 80)) {
-                // r = raio de golpe/colheita; colR = raio de colisão (o tronco)
                 const palma = { type: "palm", x, y, r: 35, colR: 20 };
                 palmeiras.push(palma);
                 gridInsert(gridPalmas, palma);
@@ -155,7 +197,22 @@ export function gerarFlora(rng, montanhas) {
         if (!naAgua && !inM && !sobArvore) gravetos.push({ type: "stick", x, y, r: 10 });
     }
 
-    return { arvores, arbustos, palmeiras, gravetos };
+    // Flores gerais pelo campo (compartilhadas entre servidor/simulação e cliente)
+    for (let i = 0; i < 1100; i++) {
+        const x = rng() * MAP;
+        const y = rng() * MAP;
+        if (isInRiver(x, y) || isInSand(x, y) || dentroMontanha(x, y)) continue;
+        const sobArv = gridNearby(gridArvores, x, y).some(a => Math.hypot(x - a.x, y - a.y) < 80);
+        if (!sobArv) {
+            flores.push({
+                x, y,
+                color: CORES_FLORES[Math.floor(rng() * CORES_FLORES.length)],
+                size: 3 + rng() * 3
+            });
+        }
+    }
+
+    return { arvores, arbustos, palmeiras, gravetos, flores };
 }
 
 // Mundo completo. "recursos" vem na ordem que define o mapIdx de cada recurso:
@@ -176,5 +233,5 @@ export function gerarMundo(rng) {
     flora.gravetos.forEach(p => recursos.push(p));
     recursos.forEach((r, i) => { r.mapIdx = i; });
 
-    return { montanhas, algas, arbustos: flora.arbustos, recursos };
+    return { montanhas, algas, arbustos: flora.arbustos, recursos, flores: flora.flores };
 }

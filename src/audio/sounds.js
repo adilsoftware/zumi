@@ -7,7 +7,8 @@ let posLP = 0; // low-pass de distância aplicado ao som posicional atual
 let ctxAudio = null;
 let masterGain = null, compressor = null;
 let musicBus = null, sfxBus = null, musicRevIn = null, sfxRevIn = null;
-let sharedNoiseBuf = null, sharedWhiteBuf = null, sharedIR = null, sharedThunderBuf = null;
+let sharedNoiseBuf = null, sharedWhiteBuf = null, sharedIR = null;
+const trovoesCache = [null, null, null];
 let volMul = 1, panGlobal = 0;
 let ultimoVolM = -1, ultimoVolS = -1;
 
@@ -133,6 +134,8 @@ export function atualizarVolumesAudio() {
         atualizarSomFogueira(false, Infinity);
         atualizarSomRio(false);
         atualizarSomTocha(false);
+        atualizarAmbienteFrio(false);
+        atualizarSomLava(false);
     }
 }
 
@@ -336,7 +339,38 @@ export const SONS = {
     zumbi_acido: "ZUMBI_VOZ_ACIDO",
     zumbi_morte: "ZUMBI_MORTE",
     zumbi_morte_brute: "ZUMBI_MORTE_BRUTE",
-    zumbi_morte_acido: "ZUMBI_MORTE_ACIDO"
+    zumbi_morte_acido: "ZUMBI_MORTE_ACIDO",
+    peixe_mordida: "SINTETIZADOR_PEIXE_MORDIDA",
+    porta_cabana: "SINTETIZADOR_PORTA_CABANA",
+    flecha_pedra: "SINTETIZADOR_FLECHA_PEDRA",
+    flecha_arvore: "SINTETIZADOR_FLECHA_ARVORE",
+    flecha_carne: "SINTETIZADOR_FLECHA_CARNE",
+    // lápide, itens e onça
+    lapide_abrir: "SINTETIZADOR_LAPIDE_ABRIR",
+    item_dropar: "SINTETIZADOR_ITEM_DROPAR",
+    item_pegar: "SINTETIZADOR_ITEM_PEGAR",
+    mordida_comer: "SINTETIZADOR_ONCA_COMER",
+    rosnado_arbusto: "SINTETIZADOR_ONCA_ROSNADO_ARBUSTO",
+    // bioma de frio
+    gelo_estalo: "SINTETIZADOR_GELO_ESTALO",
+    // chefe zumbi de lava (fire_boss)
+    boss_lava_chegada: "BOSS_LAVA_CHEGADA",
+    boss_lava_voz: "BOSS_LAVA_VOZ",
+    boss_lava_passo: "BOSS_LAVA_PASSO",
+    boss_lava_ataque: "BOSS_LAVA_ATAQUE",
+    boss_lava_dor: "BOSS_LAVA_DOR",
+    boss_lava_furia: "BOSS_LAVA_FURIA",
+    boss_lava_invocar: "BOSS_LAVA_INVOCAR",
+    boss_lava_vapor: "BOSS_LAVA_VAPOR",
+    boss_lava_morte: "BOSS_LAVA_MORTE",
+    // chefe da Lua de Sangue (blood)
+    boss_sangue_chegada: "BOSS_SANGUE_CHEGADA",
+    boss_sangue_voz: "BOSS_SANGUE_VOZ",
+    boss_sangue_passo: "BOSS_SANGUE_PASSO",
+    boss_sangue_ataque: "BOSS_SANGUE_ATAQUE",
+    boss_sangue_dor: "BOSS_SANGUE_DOR",
+    boss_sangue_furia: "BOSS_SANGUE_FURIA",
+    boss_sangue_morte: "BOSS_SANGUE_MORTE"
 };
 
 const SFX = {
@@ -722,6 +756,393 @@ const LIMITE_SOM_MS = {
 };
 const ultimoTocado = {};
 
+// 🐟 Mordida de peixe predador (fromFish): respingo + plop + estalo seco de dentes. Bem diferente do soco de zumbi.
+SFX["SINTETIZADOR_PEIXE_MORDIDA"] = (ctx, t) => {
+    // respingo d'água
+    ruido(ctx, { t, branco: true, dur: 0.34, vol: 0.3, atk: 0.006, rev: 0.22, filtro: { tipo: 'bandpass', f: 2800, f1: 650, q: 1.1 } });
+    ruido(ctx, { t, dur: 0.24, vol: 0.22, atk: 0.004, rev: 0.1, filtro: { tipo: 'lowpass', f: 950, f1: 240 } });
+    // plop do corpo rompendo a superfície
+    tom(ctx, { t, f0: 640, f1: 130, glide: 0.09, dur: 0.15, vol: 0.32, atk: 0.003, rev: 0.25 });
+    tom(ctx, { t: t + 0.03, f0: 125, f1: 52, dur: 0.14, vol: 0.28, atk: 0.003 });
+    // estalo seco da mandíbula (duas fechadas rápidas)
+    [0.035, 0.105].forEach((a, i) => {
+        tom(ctx, { t: t + a, tipo: 'square', f0: 1900 - i * 350, f1: 700, dur: 0.03, vol: 0.13, atk: 0.001, filtro: { tipo: 'highpass', f: 900 } });
+        ruido(ctx, { t: t + a, branco: true, dur: 0.018, vol: 0.2, atk: 0.001, filtro: { tipo: 'bandpass', f: 3800, q: 1.4 } });
+    });
+    // gotas caindo de volta
+    for (let i = 0; i < 5; i++) {
+        tom(ctx, { t: t + 0.15 + Math.random() * 0.4, f0: rnd(900, 1600), f1: rnd(300, 520), glide: 0.05, dur: 0.07, vol: 0.05, rev: 0.3 });
+    }
+};
+
+// 🚪 Porta da cabana: rangido de madeira + baque + trava
+SFX["SINTETIZADOR_PORTA_CABANA"] = (ctx, t) => {
+    tom(ctx, { t, tipo: 'sawtooth', f0: 180, f1: 330, dur: 0.34, vol: 0.06, atk: 0.05, vib: { f: 18, p: 16 }, filtro: { tipo: 'bandpass', f: 480, q: 4 } });
+    tom(ctx, { t: t + 0.3, tipo: 'triangle', f0: 190, f1: 70, dur: 0.14, vol: 0.3, atk: 0.003 });
+    ruido(ctx, { t: t + 0.3, dur: 0.07, vol: 0.18, filtro: { tipo: 'lowpass', f: 1300 } });
+    ruido(ctx, { t: t + 0.36, branco: true, dur: 0.02, vol: 0.08, filtro: { tipo: 'bandpass', f: 3600, q: 1 } });
+};
+LIMITE_SOM_MS["SINTETIZADOR_PEIXE_MORDIDA"] = 150;
+LIMITE_SOM_MS["SINTETIZADOR_PORTA_CABANA"] = 400;
+
+// 🏹 Flecha acertando PEDRA: estalo agudo de impacto duro + faíscas de lascas
+SFX["SINTETIZADOR_FLECHA_PEDRA"] = (ctx, t) => {
+    tom(ctx, { t, tipo: 'triangle', f0: 2400, f1: 1500, dur: 0.11, vol: 0.22, atk: 0.001, rev: 0.12 });
+    tom(ctx, { t, f0: 3700, dur: 0.07, vol: 0.09, atk: 0.001 });
+    tom(ctx, { t, f0: 210, f1: 100, dur: 0.07, vol: 0.2, atk: 0.002 });
+    ruido(ctx, { t, branco: true, dur: 0.03, vol: 0.2, atk: 0.001, filtro: { tipo: 'highpass', f: 3500 } });
+    for (let i = 0; i < 3; i++) {
+        tom(ctx, { t: t + 0.04 + Math.random() * 0.15, tipo: 'triangle', f0: rnd(1800, 3200), f1: 700, dur: 0.03, vol: 0.04 });
+    }
+};
+
+// 🏹 Flecha acertando ÁRVORE/MADEIRA: "toc" oco + haste vibrando (twang curto)
+SFX["SINTETIZADOR_FLECHA_ARVORE"] = (ctx, t) => {
+    tom(ctx, { t, tipo: 'triangle', f0: 175, f1: 72, dur: 0.13, vol: 0.4, atk: 0.002 });
+    tom(ctx, { t, f0: 520, f1: 250, dur: 0.05, vol: 0.14, atk: 0.001 });
+    ruido(ctx, { t, dur: 0.05, vol: 0.2, atk: 0.001, filtro: { tipo: 'lowpass', f: 2200 } });
+    tom(ctx, { t: t + 0.02, tipo: 'triangle', f0: 430, f1: 380, dur: 0.38, vol: 0.06, atk: 0.004, vib: { f: 32, p: 9 }, rev: 0.12, filtro: { tipo: 'bandpass', f: 460, q: 4 } });
+};
+
+// 🏹 Flecha acertando CARNE (zumbi/animal): baque úmido e abafado, sem estalo duro
+SFX["SINTETIZADOR_FLECHA_CARNE"] = (ctx, t) => {
+    tom(ctx, { t, f0: 125, f1: 52, dur: 0.15, vol: 0.4, atk: 0.003 });
+    ruido(ctx, { t, branco: true, dur: 0.1, vol: 0.2, atk: 0.004, filtro: { tipo: 'bandpass', f: 1300, f1: 420, q: 1.2 } });
+    tom(ctx, { t: t + 0.02, tipo: 'sawtooth', f0: 320, f1: 150, dur: 0.07, vol: 0.07, filtro: { tipo: 'lowpass', f: 700 } });
+    ruido(ctx, { t: t + 0.04, dur: 0.12, vol: 0.08, filtro: { tipo: 'lowpass', f: 500 } });
+};
+LIMITE_SOM_MS["SINTETIZADOR_FLECHA_PEDRA"] = 40;
+LIMITE_SOM_MS["SINTETIZADOR_FLECHA_ARVORE"] = 40;
+LIMITE_SOM_MS["SINTETIZADOR_FLECHA_CARNE"] = 40;
+
+// 🪦 Lápide abrindo: trava cedendo + laje pesada raspando (grão irregular) + baque final + ar sombrio saindo
+SFX["SINTETIZADOR_LAPIDE_ABRIR"] = (ctx, t) => {
+    // trava de pedra cedendo
+    tom(ctx, { t, f0: 95, f1: 38, dur: 0.22, vol: 0.45, atk: 0.003, rev: 0.25 });
+    ruido(ctx, { t, branco: true, dur: 0.04, vol: 0.16, atk: 0.001, rev: 0.2, filtro: { tipo: 'bandpass', f: 1700, q: 1.2 } });
+    // raspagem: corpo contínuo grave + muitos grãos curtos (pedra "agarrando" em pedra)
+    ruido(ctx, { t: t + 0.1, dur: 1.15, vol: 0.3, atk: 0.18, rel: 0.35, rate: 0.55, rev: 0.22, filtro: { tipo: 'lowpass', f: 420, f1: 300, q: 1.4 } });
+    ruido(ctx, { t: t + 0.12, dur: 1.1, vol: 0.09, atk: 0.2, rel: 0.35, rev: 0.2, filtro: { tipo: 'bandpass', f: 950, f1: 700, q: 2.2 } });
+    for (let a = 0.12; a < 1.15; a += rnd(0.025, 0.065)) {
+        const forca = Math.sin(Math.PI * Math.min(1, a / 1.25));
+        ruido(ctx, { t: t + a, dur: rnd(0.03, 0.07), vol: 0.2 * forca * rnd(0.4, 1.1), atk: 0.003, rate: rnd(0.5, 0.9), rev: 0.15, filtro: { tipo: 'bandpass', f: rnd(260, 1400), q: rnd(1.5, 4) } });
+        if (Math.random() < 0.3) tom(ctx, { t: t + a, tipo: 'square', f0: rnd(55, 85), f1: 40, dur: 0.05, vol: 0.09 * forca, atk: 0.002, filtro: { tipo: 'lowpass', f: 240 } });
+    }
+    // laje parando
+    tom(ctx, { t: t + 1.25, f0: 80, f1: 30, glide: 0.25, dur: 0.45, vol: 0.55, atk: 0.004, rev: 0.35 });
+    ruido(ctx, { t: t + 1.25, dur: 0.25, vol: 0.22, atk: 0.003, rev: 0.35, filtro: { tipo: 'lowpass', f: 600, f1: 130 } });
+    // pedrinhas e poeira
+    for (let i = 0; i < 5; i++) tom(ctx, { t: t + 1.3 + Math.random() * 0.35, tipo: 'triangle', f0: rnd(900, 2200), f1: 420, dur: 0.03, vol: 0.035, atk: 0.001, rev: 0.3 });
+    // ar frio e sombrio escapando
+    ruido(ctx, { t: t + 0.55, dur: 2.1, vol: 0.075, atk: 0.8, rel: 0.9, rev: 0.7, filtro: { tipo: 'bandpass', f: 520, f1: 230, q: 3 } });
+    [110, 116.54].forEach(f => tom(ctx, { t: t + 0.5, f0: f, f1: f * 0.96, dur: 2.3, vol: 0.045, atk: 0.9, rel: 1.0, rev: 0.65 }));
+    tom(ctx, { t: t + 0.9, tipo: 'triangle', f0: 622.25, f1: 587.33, dur: 1.7, vol: 0.011, atk: 0.7, rel: 0.7, rev: 0.8, vib: { f: 5, p: 5 } });
+};
+
+// 🫳 Dropar item (G / SOLTAR): whoosh macio do arremesso + baque abafado no chão
+SFX["SINTETIZADOR_ITEM_DROPAR"] = (ctx, t) => {
+    ruido(ctx, { t, dur: 0.2, vol: 0.14, atk: 0.07, filtro: { tipo: 'bandpass', f: 1300, f1: 380, q: 0.9 } });
+    tom(ctx, { t, f0: 330, f1: 170, dur: 0.12, vol: 0.05, atk: 0.03 });
+    const q = t + 0.17;
+    tom(ctx, { t: q, f0: 140 * rnd(0.92, 1.08), f1: 55, glide: 0.1, dur: 0.15, vol: 0.34, atk: 0.006, rev: 0.06 });
+    ruido(ctx, { t: q, dur: 0.1, vol: 0.2, atk: 0.005, filtro: { tipo: 'lowpass', f: 750, f1: 220 } });
+    ruido(ctx, { t: q + 0.07, dur: 0.07, vol: 0.05, atk: 0.008, filtro: { tipo: 'bandpass', f: 1100, q: 1 } }); // quicadinha
+};
+
+// ✨ Coletar item: "pop" limpo. Coletas em sequência sobem de tom (combo gostoso de recolher loot)
+let comboPegar = 0, ultimoPegar = 0;
+SFX["SINTETIZADOR_ITEM_PEGAR"] = (ctx, t) => {
+    const agora = performance.now();
+    comboPegar = agora - ultimoPegar < 900 ? Math.min(7, comboPegar + 1) : 0;
+    ultimoPegar = agora;
+    const k = Math.pow(2, [0, 2, 4, 5, 7, 9, 11, 12][comboPegar] / 12) * rnd(0.99, 1.01);
+    tom(ctx, { t, f0: 430 * k, f1: 980 * k, glide: 0.055, dur: 0.1, vol: 0.32, atk: 0.003, rev: 0.08 });
+    tom(ctx, { t: t + 0.045, tipo: 'triangle', f0: 1318.5 * k, dur: 0.11, vol: 0.1, atk: 0.002, rev: 0.18 });
+    ruido(ctx, { t, branco: true, dur: 0.012, vol: 0.05, atk: 0.001, filtro: { tipo: 'highpass', f: 4200 } });
+};
+
+// 🐆 Rosnado felino: som grave "pulsado" (a garganta vibrando ~25-30 vezes por segundo) + sopro pelos dentes
+function rosnar(ctx, t, { dur = 0.8, f = 92, vol = 0.25, corte = 900, pulso = 27, rev = 0.15 } = {}) {
+    const src = ctx.createOscillator(), src2 = ctx.createOscillator(), sopro = ctx.createBufferSource();
+    src.type = 'sawtooth'; src2.type = 'sawtooth';
+    sopro.buffer = getNoiseBuffer(ctx); sopro.loop = true;
+    [[src, 1], [src2, 1.013]].forEach(([o, m]) => {
+        o.frequency.setValueAtTime(f * m * 0.85, t);
+        o.frequency.linearRampToValueAtTime(f * m * 1.18, t + dur * 0.35);
+        o.frequency.exponentialRampToValueAtTime(f * m * 0.68, t + dur);
+    });
+    const soproG = ctx.createGain(); soproG.gain.value = 0.9;
+    const mix = ctx.createGain(); mix.gain.value = 0.5;
+    src.connect(mix); src2.connect(mix); sopro.connect(soproG); soproG.connect(mix);
+    // pulsação da garganta, levemente irregular
+    const am = ctx.createGain(); am.gain.value = 0.55;
+    const lfo = ctx.createOscillator(); lfo.type = 'triangle';
+    lfo.frequency.setValueAtTime(pulso * 0.85, t);
+    lfo.frequency.linearRampToValueAtTime(pulso * 1.15, t + dur * 0.5);
+    lfo.frequency.linearRampToValueAtTime(pulso * 0.7, t + dur);
+    const lg = ctx.createGain(); lg.gain.value = 0.45;
+    lfo.connect(lg); lg.connect(am.gain);
+    mix.connect(am);
+    const env = ctx.createGain();
+    const v = Math.max(0.0002, vol * volMul);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(v, t + dur * 0.22);
+    env.gain.setValueAtTime(v, t + dur * 0.65);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    // dois formantes (boca/peito) + low-pass geral
+    [[230, 2.2, 1.5], [620, 3, 1.0], [1500, 4, 0.35]].forEach(([ff, q, g]) => {
+        if (ff > corte * 1.5) return;
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = ff; bp.Q.value = q;
+        const bg = ctx.createGain(); bg.gain.value = g;
+        am.connect(bp); bp.connect(bg); bg.connect(env);
+    });
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = corte;
+    env.connect(lp);
+    saida(ctx, lp, 'sfx', rev, panGlobal);
+    [src, src2, lfo].forEach(o => { o.start(t); o.stop(t + dur + 0.05); });
+    sopro.start(t, Math.random()); sopro.stop(t + dur + 0.05);
+}
+
+// 🐆🐇 Onça comendo coelho (Etapas E2/E3): bote nas folhas + mordidas úmidas com estalos + mastigada + rosnadinho satisfeito
+SFX["SINTETIZADOR_ONCA_COMER"] = (ctx, t) => {
+    ruido(ctx, { t, branco: true, dur: 0.18, vol: 0.09, atk: 0.02, filtro: { tipo: 'bandpass', f: 2600, f1: 1300, q: 0.8 } });
+    let a = t + 0.04;
+    for (let i = 0; i < 4; i++) {
+        const v = i === 0 ? 1.15 : rnd(0.65, 0.95);
+        // mandíbula fechando
+        tom(ctx, { t: a, f0: 130 * rnd(0.9, 1.1), f1: 55, dur: 0.11, vol: 0.34 * v, atk: 0.003 });
+        // úmido
+        ruido(ctx, { t: a, branco: true, dur: 0.13, vol: 0.19 * v, atk: 0.012, filtro: { tipo: 'bandpass', f: rnd(900, 1500), f1: 380, q: 2.4 } });
+        tom(ctx, { t: a + 0.05, f0: rnd(210, 290), f1: rnd(480, 640), glide: 0.04, dur: 0.06, vol: 0.06 * v });
+        // estalos secos
+        for (let k = 0; k < 3; k++) ruido(ctx, { t: a + 0.012 + k * rnd(0.012, 0.025), branco: true, dur: 0.012, vol: 0.12 * v * rnd(0.4, 1), atk: 0.001, filtro: { tipo: 'bandpass', f: rnd(2000, 4200), q: 3 } });
+        a += rnd(0.24, 0.36);
+    }
+    rosnar(ctx, a - 0.08, { dur: 0.65, f: 74, vol: 0.2, corte: 700, pulso: 24 });
+};
+
+// 🌿🐆 Rosnado abafado vindo de dentro do arbusto: aviso de emboscada
+SFX["SINTETIZADOR_ONCA_ROSNADO_ARBUSTO"] = (ctx, t) => {
+    // folhas mexendo antes e durante
+    for (let i = 0; i < 9; i++) {
+        ruido(ctx, { t: t + Math.random() * 1.2, branco: true, dur: rnd(0.07, 0.15), vol: 0.028 * rnd(0.5, 1.2), atk: 0.02, pan: rnd(-0.15, 0.15), filtro: { tipo: 'bandpass', f: rnd(2000, 3600), f1: rnd(1100, 1800), q: 0.8 } });
+    }
+    rosnar(ctx, t + 0.18, { dur: 1.35, f: 78, vol: 0.34, corte: 460, pulso: 26, rev: 0.1 });
+    tom(ctx, { t: t + 0.2, f0: 52, f1: 40, dur: 1.2, vol: 0.12, atk: 0.35, rel: 0.5 });
+};
+
+// 🧊 Gelo estalando (bioma de frio): trinca seca + ressonância cristalina
+SFX["SINTETIZADOR_GELO_ESTALO"] = (ctx, t) => {
+    let a = t;
+    const n = 3 + ((Math.random() * 4) | 0);
+    for (let i = 0; i < n; i++) {
+        ruido(ctx, { t: a, branco: true, dur: 0.016, vol: 0.14 * rnd(0.5, 1.1), atk: 0.001, rev: 0.35, filtro: { tipo: 'bandpass', f: rnd(2500, 6500), q: 2.5 } });
+        tom(ctx, { t: a, f0: rnd(2800, 5200), f1: rnd(900, 1500), dur: 0.05, vol: 0.05, atk: 0.001, rev: 0.45 });
+        a += rnd(0.015, 0.09);
+    }
+    tom(ctx, { t, f0: 190, f1: 70, dur: 0.25, vol: 0.14, atk: 0.003, rev: 0.4 });
+};
+
+LIMITE_SOM_MS["SINTETIZADOR_LAPIDE_ABRIR"] = 900;
+LIMITE_SOM_MS["SINTETIZADOR_ITEM_DROPAR"] = 90;
+LIMITE_SOM_MS["SINTETIZADOR_ITEM_PEGAR"] = 55;
+LIMITE_SOM_MS["SINTETIZADOR_ONCA_COMER"] = 1300;
+LIMITE_SOM_MS["SINTETIZADOR_ONCA_ROSNADO_ARBUSTO"] = 1600;
+LIMITE_SOM_MS["SINTETIZADOR_GELO_ESTALO"] = 400;
+
+// 🐆 Atalhos posicionais para as Etapas E2/E3 (x, y = posição da onça / do arbusto)
+export function tocarOncaComendo(x, y) {
+    tocarSom(SONS.mordida_comer, { x, y, alcance: 850 });
+}
+export function tocarRosnadoArbusto(x, y) {
+    tocarSom(SONS.rosnado_arbusto, { x, y, alcance: 750 });
+}
+
+// ═════════════════════ CHEFES ═════════════════════
+// Bolhas de magma estourando (usadas em vários sons do chefe de lava)
+function bolhasLava(ctx, t, dur, qtd, vol) {
+    for (let i = 0; i < qtd; i++) {
+        const a = t + Math.random() * dur, f = rnd(70, 190);
+        tom(ctx, { t: a, f0: f, f1: f * rnd(2, 3.2), glide: 0.08, dur: 0.1, vol: vol * rnd(0.5, 1.1), atk: 0.012, rev: 0.1 });
+        ruido(ctx, { t: a + 0.07, dur: 0.05, vol: vol * 0.6, atk: 0.002, filtro: { tipo: 'lowpass', f: rnd(600, 1500) } });
+    }
+}
+const chiado = (ctx, t, dur, vol, f = 5200) =>
+    ruido(ctx, { t, branco: true, dur, vol, atk: Math.min(0.08, dur * 0.2), rev: 0.2, filtro: { tipo: 'bandpass', f, f1: f * 0.55, q: 0.8 } });
+const pancada = (ctx, t, vol, f = 95) => {
+    tom(ctx, { t, f0: f, f1: f * 0.3, glide: 0.2, dur: 0.38, vol, atk: 0.004, rev: 0.2 });
+    ruido(ctx, { t, dur: 0.18, vol: vol * 0.55, atk: 0.002, rev: 0.15, filtro: { tipo: 'lowpass', f: 520, f1: 120 } });
+};
+
+// 🌋 LAVA: chegada junto do raio: chão rachando, erupção e urro
+SFX["BOSS_LAVA_CHEGADA"] = (ctx, t) => {
+    for (let i = 0; i < 14; i++) ruido(ctx, { t: t + Math.random() * 0.7, branco: true, dur: 0.025, vol: 0.2 * rnd(0.4, 1), atk: 0.001, rev: 0.25, filtro: { tipo: 'bandpass', f: rnd(500, 2600), q: 2 } });
+    ruido(ctx, { t, dur: 1.2, vol: 0.28, atk: 0.8, filtro: { tipo: 'lowpass', f: 90, f1: 400 } });
+    pancada(ctx, t + 0.75, 0.75, 120);
+    ruido(ctx, { t: t + 0.75, dur: 1.7, vol: 0.45, atk: 0.03, rel: 0.7, rev: 0.4, filtro: { tipo: 'lowpass', f: 2600, f1: 180 } });
+    chiado(ctx, t + 0.8, 1.9, 0.13);
+    bolhasLava(ctx, t + 0.9, 1.8, 22, 0.09);
+    rosnar(ctx, t + 1.35, { dur: 1.9, f: 68, vol: 0.6, corte: 1700, pulso: 21, rev: 0.45 });
+    tom(ctx, { t: t + 1.35, tipo: 'sawtooth', f0: 150, f1: 62, dur: 1.8, vol: 0.14, atk: 0.2, rel: 0.7, vib: { f: 13, p: 12 }, rev: 0.4, filtro: { tipo: 'bandpass', f: 700, f1: 340, q: 2.5 } });
+};
+SFX["BOSS_LAVA_VOZ"] = (ctx, t) => {
+    rosnar(ctx, t, { dur: rnd(0.9, 1.3), f: rnd(58, 72), vol: 0.34, corte: 1100, pulso: 19, rev: 0.3 });
+    chiado(ctx, t + 0.1, 0.8, 0.045);
+    bolhasLava(ctx, t, 0.9, 6, 0.06);
+};
+SFX["BOSS_LAVA_PASSO"] = (ctx, t) => {
+    pancada(ctx, t, 0.36, 82 * rnd(0.9, 1.1));
+    chiado(ctx, t + 0.03, 0.32, 0.055, 4200);
+    if (Math.random() < 0.5) bolhasLava(ctx, t + 0.05, 0.2, 2, 0.05);
+};
+SFX["BOSS_LAVA_ATAQUE"] = (ctx, t) => {
+    ruido(ctx, { t, dur: 0.22, vol: 0.26, atk: 0.1, filtro: { tipo: 'bandpass', f: 250, f1: 1500, q: 1 } });
+    rosnar(ctx, t, { dur: 0.45, f: 96, vol: 0.34, corte: 1500, pulso: 30 });
+    pancada(ctx, t + 0.17, 0.62, 130);
+    ruido(ctx, { t: t + 0.17, dur: 0.4, vol: 0.26, atk: 0.005, rev: 0.2, filtro: { tipo: 'bandpass', f: 1600, f1: 350, q: 0.8 } });
+    chiado(ctx, t + 0.2, 0.6, 0.1);
+};
+SFX["BOSS_LAVA_DOR"] = (ctx, t) => {
+    ruido(ctx, { t, branco: true, dur: 0.06, vol: 0.14, atk: 0.001, filtro: { tipo: 'bandpass', f: 1500, q: 1.5 } }); // lasca de rocha
+    rosnar(ctx, t + 0.02, { dur: 0.35, f: 105, vol: 0.2, corte: 1200, pulso: 34 });
+    chiado(ctx, t, 0.28, 0.06);
+};
+SFX["BOSS_LAVA_FURIA"] = (ctx, t) => {
+    pancada(ctx, t, 0.7, 140);
+    rosnar(ctx, t, { dur: 2.2, f: 92, vol: 0.62, corte: 2400, pulso: 33, rev: 0.5 });
+    glide(ctx, { t: t + 0.1, tipo: 'sawtooth', pontos: [[0, 140], [0.5, 330], [1.9, 90]], dur: 2.0, vol: 0.11, atk: 0.15, rel: 0.7, vib: { f: 17, p: 22 }, rev: 0.45, filtro: { tipo: 'bandpass', f: 900, q: 2 } });
+    ruido(ctx, { t, dur: 2.0, vol: 0.24, atk: 0.2, rel: 0.8, rev: 0.4, filtro: { tipo: 'lowpass', f: 1800, f1: 300 } });
+    bolhasLava(ctx, t, 1.8, 18, 0.08);
+};
+SFX["BOSS_LAVA_INVOCAR"] = (ctx, t) => {
+    ruido(ctx, { t, dur: 1.0, vol: 0.2, atk: 0.55, rev: 0.4, filtro: { tipo: 'bandpass', f: 130, f1: 900, q: 1.5 } });
+    [73.42, 77.78].forEach(f => tom(ctx, { t, tipo: 'sawtooth', f0: f, f1: f * 2, dur: 1.0, vol: 0.075, atk: 0.5, rev: 0.45, filtro: { tipo: 'lowpass', f: 700 } }));
+    bolhasLava(ctx, t + 0.4, 0.8, 12, 0.08);
+    pancada(ctx, t + 0.95, 0.34, 100);
+};
+SFX["BOSS_LAVA_VAPOR"] = (ctx, t) => {
+    chiado(ctx, t, rnd(0.8, 1.3), 0.15, 6200);
+    ruido(ctx, { t, branco: true, dur: 0.6, vol: 0.05, atk: 0.02, filtro: { tipo: 'highpass', f: 3500 } });
+    for (let i = 0; i < 7; i++) ruido(ctx, { t: t + Math.random() * 0.7, branco: true, dur: 0.015, vol: 0.09, atk: 0.001, filtro: { tipo: 'bandpass', f: rnd(1800, 5000), q: 2 } });
+};
+// morte: urro falhando, a lava esfria, vira pedra e desmorona
+SFX["BOSS_LAVA_MORTE"] = (ctx, t) => {
+    rosnar(ctx, t, { dur: 2.0, f: 82, vol: 0.55, corte: 1500, pulso: 15, rev: 0.45 });
+    chiado(ctx, t + 0.3, 3.2, 0.17, 5600);
+    bolhasLava(ctx, t, 1.4, 12, 0.07);
+    for (let i = 0; i < 16; i++) ruido(ctx, { t: t + 1.5 + Math.random() * 0.9, branco: true, dur: 0.02, vol: 0.16 * rnd(0.4, 1), atk: 0.001, rev: 0.3, filtro: { tipo: 'bandpass', f: rnd(900, 3800), q: 3 } });
+    [2.35, 2.55, 2.72, 3.0].forEach((a, i) => pancada(ctx, t + a, 0.6 - i * 0.11, 110 - i * 14));
+    ruido(ctx, { t: t + 2.35, dur: 1.5, vol: 0.3, atk: 0.05, rel: 0.8, rev: 0.45, filtro: { tipo: 'lowpass', f: 800, f1: 110 } });
+};
+
+// 🩸 SANGUE: sino fúnebre
+function sinoFunebre(ctx, t, vol) {
+    [[1, 1, 3.4], [2.0, 0.45, 2.4], [2.4, 0.35, 2.0], [3.01, 0.2, 1.4], [0.5, 0.5, 3.6]].forEach(([m, g, d]) => {
+        tom(ctx, { t, f0: 146.83 * m, dur: d, vol: vol * g, atk: 0.005, rev: 0.7 });
+    });
+    ruido(ctx, { t, branco: true, dur: 0.05, vol: vol * 0.3, atk: 0.001, rev: 0.5, filtro: { tipo: 'bandpass', f: 2200, q: 2 } });
+}
+function coracaoChefe(ctx, t, vol) {
+    tom(ctx, { t, f0: 72, f1: 36, dur: 0.22, vol, atk: 0.006 });
+    tom(ctx, { t: t + 0.22, f0: 62, f1: 32, dur: 0.2, vol: vol * 0.75, atk: 0.006 });
+}
+// chegada: três badaladas, silêncio curto com o coração e o rugido
+SFX["BOSS_SANGUE_CHEGADA"] = (ctx, t) => {
+    [0, 0.85, 1.7].forEach(a => sinoFunebre(ctx, t + a, 0.2));
+    coracaoChefe(ctx, t + 2.45, 0.55);
+    rosnar(ctx, t + 3.05, { dur: 2.0, f: 52, vol: 0.62, corte: 1300, pulso: 17, rev: 0.55 });
+    glide(ctx, { t: t + 3.1, tipo: 'sawtooth', pontos: [[0, 110], [0.45, 196], [1.8, 58]], dur: 1.9, vol: 0.13, atk: 0.25, rel: 0.7, vib: { f: 9, p: 8 }, rev: 0.55, filtro: { tipo: 'bandpass', f: 520, q: 2.5 } });
+};
+SFX["BOSS_SANGUE_VOZ"] = (ctx, t) => {
+    rosnar(ctx, t, { dur: rnd(1.1, 1.5), f: rnd(44, 54), vol: 0.38, corte: 800, pulso: 14, rev: 0.4 });
+    ruido(ctx, { t, dur: 1.0, vol: 0.07, atk: 0.4, rev: 0.4, filtro: { tipo: 'bandpass', f: 380, f1: 230, q: 2 } });
+    if (Math.random() < 0.4) tom(ctx, { t: t + 0.3, tipo: 'triangle', f0: 311, f1: 233, dur: 0.9, vol: 0.025, atk: 0.3, vib: { f: 6, p: 7 }, rev: 0.8 }); // lamento
+};
+SFX["BOSS_SANGUE_PASSO"] = (ctx, t) => {
+    pancada(ctx, t, 0.48, 66 * rnd(0.9, 1.1));
+    tom(ctx, { t, f0: 38, f1: 24, dur: 0.4, vol: 0.28, atk: 0.008 });
+    ruido(ctx, { t: t + 0.04, branco: true, dur: 0.12, vol: 0.025, filtro: { tipo: 'bandpass', f: 1400, q: 1 } });
+};
+SFX["BOSS_SANGUE_ATAQUE"] = (ctx, t) => {
+    ruido(ctx, { t, dur: 0.3, vol: 0.3, atk: 0.17, filtro: { tipo: 'bandpass', f: 160, f1: 900, q: 1.1 } });
+    rosnar(ctx, t, { dur: 0.55, f: 74, vol: 0.36, corte: 1100, pulso: 23 });
+    pancada(ctx, t + 0.24, 0.72, 100);
+    ruido(ctx, { t: t + 0.24, branco: true, dur: 0.14, vol: 0.2, atk: 0.004, filtro: { tipo: 'bandpass', f: 1100, f1: 380, q: 1.8 } });
+};
+SFX["BOSS_SANGUE_DOR"] = (ctx, t) => {
+    tom(ctx, { t, f0: 120, f1: 55, dur: 0.14, vol: 0.28, atk: 0.003 });
+    rosnar(ctx, t + 0.02, { dur: 0.42, f: 80, vol: 0.24, corte: 900, pulso: 25 });
+};
+SFX["BOSS_SANGUE_FURIA"] = (ctx, t) => {
+    sinoFunebre(ctx, t, 0.16);
+    rosnar(ctx, t + 0.15, { dur: 2.1, f: 70, vol: 0.64, corte: 2100, pulso: 28, rev: 0.55 });
+    [233.08, 246.94, 349.23].forEach(f => glide(ctx, { t: t + 0.15, tipo: 'sawtooth', pontos: [[0, f * 0.7], [0.4, f * 1.25], [1.9, f * 0.55]], dur: 2.0, vol: 0.045, atk: 0.2, rel: 0.8, vib: { f: 8, p: f * 0.04 }, rev: 0.6, filtro: { tipo: 'lowpass', f: 1500 } }));
+    [0.2, 0.75, 1.25, 1.7].forEach(a => coracaoChefe(ctx, t + a, 0.34));
+};
+SFX["BOSS_SANGUE_MORTE"] = (ctx, t) => {
+    rosnar(ctx, t, { dur: 2.6, f: 66, vol: 0.55, corte: 1200, pulso: 12, rev: 0.55 });
+    [0.3, 1.0, 1.9].forEach((a, i) => coracaoChefe(ctx, t + a, 0.42 - i * 0.12)); // o coração parando
+    pancada(ctx, t + 2.5, 0.8, 90);
+    ruido(ctx, { t: t + 2.5, dur: 1.4, vol: 0.24, atk: 0.02, rel: 0.8, rev: 0.5, filtro: { tipo: 'lowpass', f: 600, f1: 90 } });
+    sinoFunebre(ctx, t + 3.2, 0.13);
+};
+
+Object.assign(LIMITE_SOM_MS, {
+    BOSS_LAVA_CHEGADA: 4000, BOSS_LAVA_VOZ: 1500, BOSS_LAVA_PASSO: 220, BOSS_LAVA_ATAQUE: 400, BOSS_LAVA_DOR: 450,
+    BOSS_LAVA_FURIA: 3000, BOSS_LAVA_INVOCAR: 2000, BOSS_LAVA_VAPOR: 1100, BOSS_LAVA_MORTE: 3000,
+    BOSS_SANGUE_CHEGADA: 6000, BOSS_SANGUE_VOZ: 1200, BOSS_SANGUE_PASSO: 260, BOSS_SANGUE_ATAQUE: 400, BOSS_SANGUE_DOR: 450,
+    BOSS_SANGUE_FURIA: 2500, BOSS_SANGUE_MORTE: 900
+});
+
+// Toca um som de chefe. tipo: 'lava' | 'sangue'; evento: chegada, voz, passo, ataque, dor, furia, invocar, vapor, morte
+// Com x, y o som é posicional; sem eles toca "no mundo todo" no volume pedido.
+const REFORCO_CHEFE = { passo: 1.4, dor: 1.45, voz: 1.25 };
+export function tocarSomChefe(tipo, evento, x, y, vol = 1) {
+    const id = SONS[`boss_${tipo}_${evento}`];
+    if (!id) return;
+    vol *= REFORCO_CHEFE[evento] ?? 1;
+    tocarSom(id, Number.isFinite(x) && Number.isFinite(y) ? { x, y, vol, alcance: evento === 'passo' ? 800 : 1300 } : { vol });
+}
+
+// 🌋 Magma borbulhando em volta do chefe de lava (loop posicional)
+let lavaLoop = null, lavaBolhaAt = 0;
+export function atualizarSomLava(ativo, dist = Infinity, dx = 0) {
+    const alcance = 650;
+    const I = (ativo && sfxAtivo() && dist < alcance) ? Math.pow(1 - dist / alcance, 1.2) : 0;
+    if (I <= 0.01) {
+        pararLoop(lavaLoop, () => { lavaLoop = null; });
+        return;
+    }
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        if (!lavaLoop) {
+            const l = { nos: [], gains: [], parando: false, token: 0 };
+            l.pan = ctx.createStereoPanner();
+            l.nos.push(l.pan);
+            l.corpo = fonteLoop(ctx, l, false, 0.7, { tipo: 'lowpass', f: 190, q: 1.6 });
+            l.fritura = fonteLoop(ctx, l, true, 0.15, { tipo: 'bandpass', f: 4800, q: 0.7 });
+            l.corpo.connect(l.pan);
+            l.fritura.connect(l.pan);
+            l.ferve = lfoLoop(ctx, l, 3.1, l.corpo);
+            saida(ctx, l.pan, 'sfx', 0.05);
+            lavaLoop = l;
+        }
+        retomarLoop(lavaLoop);
+        const pan = Math.max(-1, Math.min(1, (Number(dx) || 0) / LARGURA_PAN)) * 0.8;
+        lavaLoop.corpo.gain.setTargetAtTime(0.12 * I, t, 0.2);
+        lavaLoop.ferve.gain.setTargetAtTime(0.05 * I, t, 0.2);
+        lavaLoop.fritura.gain.setTargetAtTime(0.008 * I, t, 0.2);
+        lavaLoop.pan.pan.setTargetAtTime(pan, t, 0.1);
+        const agora = Date.now();
+        if (agora > lavaBolhaAt) {
+            lavaBolhaAt = agora + rnd(160, 600);
+            const f = rnd(70, 180);
+            tom(ctx, { t, f0: f, f1: f * rnd(2, 3), glide: 0.08, dur: 0.1, vol: 0.09 * I, atk: 0.012, pan });
+        }
+    } catch (e) {}
+}
+
 // opcoes opcionais: { vol: 0..1.5, pan: -1..1 } (ex.: som posicional)
 export function tocarSom(som, opcoes) {
     if (!som || !sfxAtivo()) return;
@@ -836,7 +1257,9 @@ export function tocarSomBolhas(intens = 1) {
     } catch (e) {}
 }
 
-export function atualizarSomPassos(andando, naAgua, correndo, naAreia, dt = 1) {
+// naCabana (opcional): passe player.inCabin para passos de tábua de madeira
+// naNeve (opcional): true no bioma de frio, para passos rangendo na neve
+export function atualizarSomPassos(andando, naAgua, correndo, naAreia, dt = 1, naCabana = false, naNeve = false) {
     if (!andando || !sfxAtivo()) {
         stepCooldown = Math.min(stepCooldown, 8);
         return;
@@ -861,6 +1284,17 @@ export function atualizarSomPassos(andando, naAgua, correndo, naAreia, dt = 1) {
         if (naAgua) {
             ruido(ctx, { t, branco: true, dur: 0.16, vol: 0.12 * v, atk: 0.01, pan, rev: 0.12, filtro: { tipo: 'bandpass', f: rnd(800, 1100), f1: 420, q: 1.3 } });
             tom(ctx, { t: t + 0.01, f0: rnd(300, 420), f1: rnd(120, 160), dur: 0.07, vol: 0.05, pan });
+        } else if (naCabana) {
+            // 🪵 tábua de madeira: baque oco + rangido curto
+            tom(ctx, { t, tipo: 'triangle', f0: rnd(150, 190), f1: 80, dur: 0.09, vol: 0.12 * v, pan, rev: 0.08 });
+            ruido(ctx, { t, dur: 0.05, vol: 0.07 * v, pan, filtro: { tipo: 'lowpass', f: rnd(700, 950) } });
+            if (Math.random() < 0.18) tom(ctx, { t: t + 0.03, tipo: 'sawtooth', f0: rnd(280, 380), f1: rnd(200, 260), dur: 0.1, vol: 0.02, pan, filtro: { tipo: 'bandpass', f: 520, q: 4 } });
+        } else if (naNeve) {
+            // ❄️ neve compactando: "crunch" granulado + baque fofo
+            for (let i = 0; i < 4; i++) {
+                ruido(ctx, { t: t + i * rnd(0.012, 0.022), branco: true, dur: 0.028, vol: 0.1 * v * (1 - i * 0.15), atk: 0.003, pan, filtro: { tipo: 'bandpass', f: rnd(1300, 3200), q: 1.6 } });
+            }
+            ruido(ctx, { t, dur: 0.11, vol: 0.13 * v, atk: 0.012, pan, filtro: { tipo: 'lowpass', f: 620, f1: 260 } });
         } else if (naAreia) {
             ruido(ctx, { t, branco: true, dur: 0.09, vol: 0.07 * v, atk: 0.008, pan, filtro: { tipo: 'bandpass', f: rnd(1500, 2000), q: 0.9 } });
             ruido(ctx, { t, dur: 0.05, vol: 0.05 * v, pan, filtro: { tipo: 'lowpass', f: 380 } });
@@ -1128,6 +1562,61 @@ export function tocarStinger(tipo = 'amanhecer') {
     const ctx = getAudioContext();
     try {
         const t = ctx.currentTime + 0.05;
+        if (tipo === 'chuva_inicio') {
+            // harpa descendo: as primeiras gotas
+            [784, 659.25, 523.25, 440].forEach((f, i) => {
+                tom(ctx, { t: t + i * 0.25, canal: 'music', tipo: 'triangle', f0: f, dur: 1.4, vol: 0.07, atk: 0.004, rev: 0.6, filtro: { tipo: 'lowpass', f: 2400 } });
+                tom(ctx, { t: t + i * 0.25, canal: 'music', f0: f * 2, dur: 0.4, vol: 0.02, atk: 0.003, rev: 0.5 });
+            });
+            return;
+        }
+        if (tipo === 'chuva_fim') {
+            // flauta subindo: o céu abre
+            [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => flauta(ctx, t + i * 0.28, f, 0.07, 2.4 - i * 0.2, 0.6));
+            sino(ctx, t + 1.0, 1318.5, 0.045, 2.2, 0.65, 'music');
+            return;
+        }
+        if (tipo === 'boss_lava' || tipo === 'boss_sangue') {
+            const lava = tipo === 'boss_lava';
+            (lava ? [73.42, 77.78, 110] : [65.41, 92.5, 98]).forEach(f => tocarInstrumento('metais', f, 0.09, 1.6, true, 1800, t));
+            [0, 0.16, 0.32, 0.46, 0.58].forEach((a, i) => tocarPercussao('taiko', 0.07 + i * 0.025, t + a));
+            if (!lava) tocarInstrumento('coro', 261.63, 0.07, 2.2, true, 1500, t + 0.1);
+            return;
+        }
+        if (tipo === 'boss_vitoria') {
+            // fanfarra curta: o chefe caiu
+            [[0, 293.66], [0.18, 369.99], [0.36, 440], [0.6, 587.33]].forEach(([a, f], i) => tocarInstrumento('metais', f, i === 3 ? 0.1 : 0.075, i === 3 ? 2.2 : 0.3, true, 2600, t + a));
+            [146.83, 220, 369.99].forEach(f => tocarInstrumento('pad', f, 0.05, 3.2, true, 1200, t + 0.6));
+            tocarPercussao('taiko', 0.18, t + 0.6);
+            sino(ctx, t + 0.75, 1174.66, 0.06, 2.4, 0.6, 'music');
+            return;
+        }
+        if (tipo === 'frio_entrar') {
+            // cascata de cristais descendo + sopro gelado
+            [2093, 1760, 1567.98, 1318.5, 1174.66, 880].forEach((f, i) => tocarInstrumento('cristal', f, 0.055, 1.6, true, 3000, t + i * 0.13));
+            ruido(ctx, { t, canal: 'music', branco: true, dur: 3.0, vol: 0.025, atk: 1.1, rel: 1.3, rev: 0.6, filtro: { tipo: 'bandpass', f: 1800, f1: 700, q: 3 } });
+            tom(ctx, { t, canal: 'music', f0: 82.41, dur: 3.0, vol: 0.05, atk: 0.8, rel: 1.4, rev: 0.4 });
+            return;
+        }
+        if (tipo === 'frio_sair') {
+            [523.25, 659.25, 783.99].forEach((f, i) => flauta(ctx, t + i * 0.25, f, 0.07, 2.2, 0.55));
+            return;
+        }
+        if (tipo === 'amanhecer2') {
+            // arpejo de harpa subindo + motivo de flauta
+            [293.66, 440, 587.33, 739.99, 880, 1174.66].forEach((f, i) => {
+                tom(ctx, { t: t + i * 0.14, canal: 'music', tipo: 'triangle', f0: f, dur: 1.8, vol: 0.075, atk: 0.004, rev: 0.55, filtro: { tipo: 'lowpass', f: 3000 } });
+            });
+            [880, 987.77, 1174.66].forEach((f, i) => flauta(ctx, t + 0.9 + i * 0.45, f, 0.08, 2.0, 0.55));
+            tom(ctx, { t, canal: 'music', f0: 146.83, dur: 3.2, vol: 0.05, atk: 0.5, rel: 1.6, rev: 0.4 });
+            return;
+        }
+        if (tipo === 'anoitecer2') {
+            // sinos graves esparsos e um pad escuro
+            [220, 164.81, 130.81].forEach((f, i) => sino(ctx, t + i * 0.7, f * 2, 0.06, 3.0, 0.7, 'music'));
+            [110, 130.81, 164.81].forEach(f => tom(ctx, { t, canal: 'music', tipo: 'sawtooth', f0: f, dur: 3.6, vol: 0.02, atk: 0.8, rel: 1.8, rev: 0.5, filtro: { tipo: 'lowpass', f: 500 } }));
+            return;
+        }
         if (tipo === 'amanhecer') {
             // Ré maior com sétima: sobe luminoso
             [587.33, 739.99, 880.0, 1108.73].forEach((f, i) => flauta(ctx, t + i * 0.11, f, 0.09, 2.8 - i * 0.15, 0.55));
@@ -1149,9 +1638,38 @@ export function tocarStinger(tipo = 'amanhecer') {
 let rainAudioNode = null, rainGainNode = null, rainFilterNode = null, rainExtras = [];
 let rainStopping = false, rainStopToken = 0;
 
+// 🏠 CHUVA ABAFADA DENTRO DA CABANA: filtro mais fechado + volume menor (som aconchegante de abrigo)
+let chuvaDentro = false;
+const ganhoChuva = () => (chuvaDentro ? 0.095 : 0.24);
+
+function aplicarAbafoChuva(ctx, tc = 0.35) {
+    if (!rainAudioNode || rainStopping || !rainGainNode || !rainFilterNode) return;
+    try {
+        const t = ctx.currentTime;
+        rainGainNode.gain.cancelScheduledValues(t);
+        rainGainNode.gain.setValueAtTime(Math.max(0.001, rainGainNode.gain.value), t);
+        rainGainNode.gain.setTargetAtTime(ganhoChuva(), t, tc);
+        rainFilterNode.frequency.setTargetAtTime(chuvaDentro ? 380 : 1150, t, tc);
+        const [, midF, midG, , hiF, hiG] = rainExtras;
+        if (midG) midG.gain.setTargetAtTime(chuvaDentro ? 0.012 : 0.07, t, tc);
+        if (hiG) hiG.gain.setTargetAtTime(chuvaDentro ? 0.002 : 0.03, t, tc);
+        if (midF) midF.frequency.setTargetAtTime(chuvaDentro ? 900 : 2400, t, tc);
+        if (hiF) hiF.frequency.setTargetAtTime(chuvaDentro ? 2200 : 5200, t, tc);
+    } catch (e) {}
+}
+
+// Chame todo tick com player.inCabin. Só age quando o valor muda (transição suave).
+export function atualizarAbafoChuva(dentro) {
+    dentro = !!dentro;
+    if (dentro === chuvaDentro) return;
+    chuvaDentro = dentro;
+    if (ctxAudio) aplicarAbafoChuva(ctxAudio);
+}
+
 export function iniciarSomChuva() {
     if (!sfxAtivo()) return;
     const ctx = getAudioContext();
+    prepararTrovoes(); // deixa os trovões prontos antes do primeiro raio (evita engasgo)
     if (rainAudioNode) {
         if (rainStopping) {
             rainStopToken++;
@@ -1160,7 +1678,7 @@ export function iniciarSomChuva() {
                 const t = ctx.currentTime;
                 rainGainNode.gain.cancelScheduledValues(t);
                 rainGainNode.gain.setValueAtTime(Math.max(0.001, rainGainNode.gain.value), t);
-                rainGainNode.gain.linearRampToValueAtTime(0.24, t + 1.0);
+                rainGainNode.gain.linearRampToValueAtTime(ganhoChuva(), t + 1.0);
             } catch (e) {}
         }
         return;
@@ -1169,7 +1687,7 @@ export function iniciarSomChuva() {
     const t = ctx.currentTime;
     rainGainNode = ctx.createGain();
     rainGainNode.gain.setValueAtTime(0.001, t);
-    rainGainNode.gain.linearRampToValueAtTime(0.24, t + 1.5);
+    rainGainNode.gain.linearRampToValueAtTime(ganhoChuva(), t + 1.5);
 
     rainAudioNode = ctx.createBufferSource();
     rainAudioNode.buffer = getNoiseBuffer(ctx);
@@ -1207,6 +1725,7 @@ export function iniciarSomChuva() {
     rainAudioNode.start();
     mid.start(0, 0.4);
     hi.start(0, 0.7);
+    if (chuvaDentro) aplicarAbafoChuva(ctx, 0.05); // começou a chover com o jogador já dentro da cabana
 }
 
 function limparNosChuva(src, gain, filt, extras) {
@@ -1250,74 +1769,248 @@ export function pararSomChuva() {
     }, 1900);
 }
 
-// ⚡ TROVÃO (estalo + onda sub-grave + estrondo rolando no céu, com reverb)
-function getThunderBuffer(ctx) {
-    if (sharedThunderBuf && sharedThunderBuf.sampleRate === ctx.sampleRate) return sharedThunderBuf;
-    const dur = 3.8;
-    const bufSize = Math.floor(ctx.sampleRate * dur);
-    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-    const out = buf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < bufSize; i++) {
-        const white = Math.random() * 2 - 1;
-        b0 = 0.992 * b0 + white * 0.065;
-        b1 = 0.960 * b1 + white * 0.140;
-        b2 = 0.820 * b2 + white * 0.300;
-        out[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2) * 1.15));
+// ⚡ TROVÃO REALISTA (v3): simulação física do canal do raio, sintetizada amostra a amostra.
+// Um raio é um canal tortuoso de quilômetros. Cada pedacinho dele explode ao mesmo tempo, mas o som de cada um
+// chega em um instante diferente (343 m/s). A soma de milhares de ondas de choque ("ondas N") produz naturalmente
+// o rasgo, o ESTRONDO, os estouros secundários e o rolar que se afasta. Por cima: golpe sub-grave, eco no relevo
+// e o ar abafando os agudos conforme a distância.
+// dist: 0 = muito perto (estalo violento) … 1 = muito longe (só o rolar grave e abafado)
+function* etapasTrovao(ctx, dist) {
+    const sr = ctx.sampleRate, R = Math.random, DOIS_PI = Math.PI * 2, SOM = 343;
+    const perto = 1 - dist;
+    const dur = 7.5 + dist * 2.5;
+    const n = Math.floor(sr * dur);
+    const buf = ctx.createBuffer(2, n, sr);
+    const t0 = 0.2;                                   // instante em que a primeira frente de onda chega
+    const kLP = (hz) => 1 - Math.exp(-DOIS_PI * Math.min(hz, sr * 0.45) / sr);
+
+    // ---- 1. GEOMETRIA DO CANAL: tronco subindo, trecho dentro da nuvem e ramificações ----
+    const D = 55 + Math.pow(dist, 1.5) * 4200;        // distância horizontal do ponto de impacto (m)
+    const segs = [];                                   // [x, y, z, dx, dy, dz, força]
+    const caminhar = (p, rumo, passos, tam, forca, guardar) => {
+        let [x, y, z] = p, [vx, vy, vz] = rumo;
+        for (let i = 0; i < passos; i++) {
+            vx = vx * 0.72 + rumo[0] * 0.28 + (R() - 0.5) * 0.95;
+            vy = vy * 0.72 + rumo[1] * 0.28 + (R() - 0.5) * 0.95;
+            vz = vz * 0.72 + rumo[2] * 0.28 + (R() - 0.5) * 0.95;
+            const m = Math.hypot(vx, vy, vz) || 1, ux = vx / m, uy = vy / m, uz = vz / m;
+            segs.push([x + ux * tam / 2, y + uy * tam / 2, z + uz * tam / 2, ux, uy, uz, forca]);
+            x += ux * tam; y += uy * tam; z += uz * tam;
+            if (guardar && i % 37 === 20) guardar.push([x, y, z]);
+        }
+        return [x, y, z];
+    };
+    const nos = [];
+    const topo = caminhar([D, 0, (R() - 0.5) * 60], [0, 1, 0], 270, 7, 1, nos);
+    const ang = R() * DOIS_PI;
+    caminhar(topo, [Math.cos(ang), 0.12, Math.sin(ang)], 190, 12, 0.7);          // canal horizontal na nuvem
+    for (const p of nos) {
+        const a = R() * DOIS_PI;
+        caminhar(p, [Math.cos(a), R() * 0.9 - 0.35, Math.sin(a)], 18 + (R() * 45 | 0), 6, 0.28 + R() * 0.2);
     }
-    sharedThunderBuf = buf;
+
+    // ---- 2. ONDAS N somadas em 4 faixas de distância (cada faixa recebe um filtro de absorção do ar) ----
+    const LIMITES = [230, 750, 2000, Infinity];
+    const CORTES = [9500, 3200, 1150, 430];
+    // descargas de retorno: o mesmo canal "pisca" e estoura mais de uma vez
+    const golpes = [{ t: 0, a: 1 }];
+    let acum = 0;
+    for (let k = 0, q = 1 + (R() * 3 | 0); k < q; k++) { acum += 0.05 + R() * 0.13; golpes.push({ t: acum, a: 0.3 + R() * 0.45 }); }
+
+    const canais = [];
+    for (let c = 0; c < 2; c++) {
+        const faixas = LIMITES.map(() => new Float32Array(n));
+        const ouvidoZ = c ? 0.12 : -0.12;
+        let rMin = Infinity;
+        for (const s of segs) { const r = Math.hypot(s[0], s[1], s[2]); if (r < rMin) rMin = r; }
+        for (const s of segs) {
+            const [x, y, z, ux, uy, uz, forca] = s;
+            const r = Math.hypot(x, y - 1.7, z - ouvidoZ * 40);
+            const cos = Math.abs((x * ux + y * uy + z * uz) / (Math.hypot(x, y, z) || 1));
+            // o segmento visto "de lado" estoura muito mais forte que o visto "de ponta"
+            const amp = forca * (0.12 + Math.pow(1 - cos, 1.6)) * Math.pow(rMin / Math.max(rMin, r), 1.25) * (0.5 + R());
+            const atraso = Math.max(0, r - rMin) / SOM * 0.78;
+            const T = 0.0032 + r * 0.0000075 + R() * 0.0018; // a onda se alonga (fica mais grave) com a distância
+            const len = Math.max(4, Math.floor(T * sr));
+            let b = 0; while (r > LIMITES[b]) b++;
+            const saidaB = faixas[b];
+            for (const g of golpes) {
+                if (g.t > 0 && forca < 0.9) continue;          // só o tronco principal repete
+                const i0 = Math.floor((t0 + atraso + g.t) * sr);
+                for (let j = 0; j < len && i0 + j < n; j++) saidaB[i0 + j] += amp * g.a * (1 - 2 * j / len);
+            }
+        }
+        const mix = new Float32Array(n), longe = new Float32Array(n);
+        for (let b = 0; b < faixas.length; b++) {
+            const d = faixas[b], k = kLP(CORTES[b] * (0.35 + 0.65 * perto));
+            let a1 = 0, a2 = 0;
+            for (let i = 0; i < n; i++) {
+                a1 += k * (d[i] - a1); a2 += k * (a1 - a2);
+                mix[i] += a2 * (b === 3 ? 1.35 : 1);
+                if (b >= 2) longe[i] += Math.abs(a2); else longe[i] += Math.abs(a2) * 0.45;
+            }
+        }
+        canais.push({ mix, longe });
+        yield;
+    }
+
+    const picoDe = (d) => { let p = 1e-6; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > p) p = a; } return p; };
+    const escalaMix = 1 / Math.max(picoDe(canais[0].mix), picoDe(canais[1].mix));
+
+    // ---- 3. ESTALO INICIAL (somado igual nos dois ouvidos): chicotada + "KRA-KOOOM" ----
+    const nC = Math.floor(sr * 1.6);
+    const crk = new Float32Array(nC);
+    {
+        const kH = kLP(600), kT = kLP(95);
+        const estouros = [{ t: 0, a: 1 }, { t: 0.018 + R() * 0.02, a: 0.75 }, { t: 0.07 + R() * 0.06, a: 0.9 }, { t: 0.2 + R() * 0.15, a: 0.45 }];
+        let h = 0, l1 = 0, l2 = 0, fase = 0;
+        for (let i = 0; i < nC; i++) {
+            const t = i / sr, w = R() * 2 - 1;
+            h += kH * (w - h);
+            l1 += kT * (w - l1); l2 += kT * (l1 - l2);
+            let seco = 0, peso = 0;
+            for (const e of estouros) {
+                const te = t - e.t;
+                if (te < 0) continue;
+                seco += e.a * (Math.exp(-te / 0.012) * 1.5 + Math.exp(-te / 0.085) * 0.32);
+                peso += e.a * Math.min(1, te / 0.006) * Math.exp(-te / 0.28);
+            }
+            // golpe sub-grave que cai de ~75 Hz para ~28 Hz (o que se sente no peito)
+            const tb = Math.max(0, t - 0.012);
+            fase += DOIS_PI * (28 + 50 * Math.exp(-tb / 0.18)) / sr;
+            const sub = Math.sin(fase) * Math.min(1, tb / 0.015) * Math.exp(-tb / 0.42);
+            crk[i] = (w - h) * seco * 0.8 * perto + l2 / Math.sqrt(kT) * peso * 1.5 + sub * 0.75;
+        }
+    }
+    const ganhoCrack = Math.pow(perto, 1.8) * 1.25;
+    const iC = Math.floor(t0 * sr);
+
+    // ---- 4. MONTAGEM: canal + textura rasgada + retumbo que segue a geometria + ecos do relevo ----
+    for (let c = 0; c < 2; c++) {
+        const { mix, longe } = canais[c];
+        const out = buf.getChannelData(c);
+        const escalaLonge = 1 / picoDe(longe);
+        const kSeg = kLP(5), kR = kLP(75 + 70 * perto), kTx = kLP(900 + 2600 * perto), kTxB = kLP(180), kLead = kLP(1500);
+        let env1 = 0, env2 = 0, rap = 0, r1 = 0, r2 = 0, x1 = 0, x2 = 0, hl = 0, flut = 1, alvo = 1, prox = 0;
+        const seco = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+            const t = i / sr, w = R() * 2 - 1, m = mix[i] * escalaMix, e = longe[i] * escalaLonge;
+            env1 += kSeg * (e - env1); env2 += kSeg * (env1 - env2);
+            rap += (Math.abs(m) - rap) * (Math.abs(m) > rap ? 0.2 : 0.004);
+            if (t >= prox) { alvo = 0.45 + R() * 1.1; prox = t + 0.05 + R() * 0.16; }
+            flut += (alvo - flut) * 0.0009;
+            // retumbo grave
+            r1 += kR * (w - r1); r2 += kR * (r1 - r2);
+            const cauda = t > t0 ? Math.min(1, (t - t0) / 0.15) * Math.exp(-(t - t0) / (2.3 + dist * 1.3)) : 0;
+            const retumbo = r2 / Math.sqrt(kR) * (env2 * 3.2 + cauda * 0.55) * flut * 0.62;
+            // textura de ar rasgando, colada nas ondas
+            x1 += kTx * (w - x1); x2 += kTxB * (w - x2);
+            const rasgo = (x1 - x2) * rap * (1.1 + 1.6 * perto);
+            let v = m * 1.35 + rasgo + retumbo;
+            const ic = i - iC;
+            if (ic >= 0 && ic < nC) v += crk[ic] * ganhoCrack;
+            // chiado e cliques do líder logo antes do estalo (só quando é perto)
+            if (perto > 0.55 && i < iC) {
+                const p = i / iC;
+                hl += kLead * (w - hl);
+                v += (w - hl) * (p * p * p * 0.07 + (R() < 0.0012 ? 0.5 * p : 0)) * perto;
+            }
+            seco[i] = v;
+        }
+        yield;
+        // ecos em morros, árvores e nuvens: cópias atrasadas e escurecidas, diferentes em cada ouvido
+        out.set(seco);
+        for (let k = 0; k < 5; k++) {
+            const atraso = Math.floor((0.16 + k * 0.34 + R() * 0.3) * sr);
+            const g = (0.42 - k * 0.062) * (0.7 + R() * 0.6);
+            const kE = kLP(850 - k * 130);
+            let a1 = 0, a2 = 0;
+            for (let i = atraso; i < n; i++) { a1 += kE * (seco[i - atraso] - a1); a2 += kE * (a1 - a2); out[i] += a2 * g * 1.4; }
+        }
+        yield;
+    }
+
+    // ---- 5. acabamento: remove DC/infrassom, saturação suave (dá "peso") e normaliza ----
+    let pico = 1e-6;
+    for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c), a = Math.exp(-DOIS_PI * 22 / sr);
+        let xa = 0, ya = 0;
+        for (let i = 0; i < n; i++) { const x = d[i]; ya = a * (ya + x - xa); xa = x; d[i] = ya; const m = Math.abs(ya); if (m > pico) pico = m; }
+    }
+    const drive = (2.1 + perto * 0.9) / pico;
+    let pico2 = 1e-6;
+    for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c);
+        const kAr = kLP(650 + 17000 * perto * perto); // o ar abafa também os agudos criados pela saturação
+        let f1 = 0, f2 = 0;
+        for (let i = 0; i < n; i++) {
+            f1 += kAr * (Math.tanh(d[i] * drive) - f1); f2 += kAr * (f1 - f2);
+            d[i] = f2 * Math.min(1, i / (sr * 0.004), (n - i) / (sr * 1.4));
+            const m = Math.abs(d[i]); if (m > pico2) pico2 = m;
+        }
+    }
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) d[i] *= 0.98 / pico2; }
     return buf;
 }
 
-export function tocarSomTrovao() {
+const DIST_FAIXAS = [0.1, 0.42, 0.8];
+const trovaoPronto = (ctx, f) => trovoesCache[f] && trovoesCache[f].sampleRate === ctx.sampleRate;
+function trovaoDaFaixa(ctx, faixa) {
+    if (!trovaoPronto(ctx, faixa)) {
+        const it = etapasTrovao(ctx, DIST_FAIXAS[faixa]);
+        let r = it.next();
+        while (!r.done) r = it.next();
+        trovoesCache[faixa] = r.value;
+    }
+    return trovoesCache[faixa];
+}
+
+// ⚡ Pré-gera os trovões em pedacinhos (várias etapas curtas), para o primeiro raio não travar o jogo.
+// iniciarSomChuva() já chama sozinho; se quiser, chame também na tela de carregamento.
+let preparandoTrovoes = false;
+export function prepararTrovoes() {
+    if (preparandoTrovoes || !sfxAtivo()) return;
+    preparandoTrovoes = true;
+    let f = 0, it = null;
+    const passo = () => {
+        try {
+            const ctx = getAudioContext();
+            while (!it && f < DIST_FAIXAS.length && trovaoPronto(ctx, f)) f++;
+            if (f >= DIST_FAIXAS.length) { preparandoTrovoes = false; return; }
+            if (!it) it = etapasTrovao(ctx, DIST_FAIXAS[f]);
+            const r = it.next();
+            if (r.done) { if (!trovaoPronto(ctx, f)) trovoesCache[f] = r.value; it = null; f++; }
+        } catch (e) { preparandoTrovoes = false; return; }
+        setTimeout(passo, 60);
+    };
+    setTimeout(passo, 60);
+}
+
+// distancia: 0 (em cima de você) … 1 (muito longe). Sem argumento, sorteia (a maioria dos raios cai perto/médio).
+// volume: multiplicador extra (ex.: trovões distantes de ambiente tocam mais baixo).
+// atraso (opcional, segundos): tempo entre o clarão e o som, como na vida real. Padrão 0.
+export function tocarSomTrovao(distancia, volume = 1, atraso = 0) {
     if (!sfxAtivo()) return;
     const ctx = getAudioContext();
     try {
-        const t = ctx.currentTime;
-        const dur = 3.8;
-        const noiseBuf = getThunderBuffer(ctx);
-        const pan = rnd(-0.4, 0.4);
-
-        // 1. Estalo elétrico
-        const crackSrc = ctx.createBufferSource();
-        crackSrc.buffer = noiseBuf;
-        const crackFilter = ctx.createBiquadFilter();
-        crackFilter.type = 'bandpass';
-        crackFilter.frequency.setValueAtTime(1950, t);
-        crackFilter.frequency.exponentialRampToValueAtTime(260, t + 0.28);
-        crackFilter.Q.setValueAtTime(1.1, t);
-        const crackGain = ctx.createGain();
-        crackGain.gain.setValueAtTime(0.001, t);
-        crackGain.gain.linearRampToValueAtTime(0.95, t + 0.01);
-        crackGain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
-        crackSrc.connect(crackFilter); crackFilter.connect(crackGain);
-        saida(ctx, crackGain, 'sfx', 0.25, pan);
-        crackSrc.start(t); crackSrc.stop(t + 0.4);
-
-        // 2. Onda de choque sub-grave
-        tom(ctx, { t, f0: 84, f1: 29, glide: 0.55, dur: 0.7, vol: 0.75, atk: 0.025, rev: 0.2 });
-
-        // 3. Estrondo longo com ecos irregulares
-        const rumbleSrc = ctx.createBufferSource();
-        rumbleSrc.buffer = noiseBuf;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(780, t);
-        filter.frequency.exponentialRampToValueAtTime(280, t + 0.55);
-        filter.frequency.exponentialRampToValueAtTime(105, t + dur);
-        filter.Q.setValueAtTime(1.3, t);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.001, t);
-        gain.gain.linearRampToValueAtTime(1.15, t + 0.045);
-        gain.gain.exponentialRampToValueAtTime(0.42, t + 0.38);
-        gain.gain.linearRampToValueAtTime(0.85, t + 0.68);
-        gain.gain.exponentialRampToValueAtTime(0.32, t + 1.15);
-        gain.gain.linearRampToValueAtTime(0.58, t + 1.55);
-        gain.gain.exponentialRampToValueAtTime(0.20, t + 2.35);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-        rumbleSrc.connect(filter); filter.connect(gain);
-        saida(ctx, gain, 'sfx', 0.35, pan);
-        rumbleSrc.start(t, 0); rumbleSrc.stop(t + dur);
+        const dist = (typeof distancia === 'number')
+            ? Math.max(0, Math.min(1, distancia))
+            : 0.02 + Math.pow(Math.random(), 1.6) * 0.65;
+        const perto = 1 - dist;
+        const faixa = dist < 0.30 ? 0 : (dist < 0.65 ? 1 : 2);
+        const src = ctx.createBufferSource();
+        src.buffer = trovaoDaFaixa(ctx, faixa);
+        src.playbackRate.value = rnd(0.9, 1.08);
+        // o ar absorve os agudos com a distância (de perto o estalo passa inteiro)
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = (1800 + 18000 * perto * perto) * (chuvaDentro ? 0.22 : 1); // dentro da cabana o trovão chega abafado
+        const g = ctx.createGain();
+        g.gain.value = (0.7 + 0.65 * perto) * volume * volMul * (chuvaDentro ? 0.7 : 1);   // alto: o compressor do master segura os picos
+        src.connect(lp); lp.connect(g);
+        const pan = rnd(-0.35, 0.35);
+        saida(ctx, g, 'sfx', 0.12 + 0.28 * dist, pan);
+        src.start(ctx.currentTime + Math.max(0, Number(atraso) || 0));
     } catch (e) {}
 }
 
@@ -1396,12 +2089,17 @@ export function tocarSomOnca(evento = "cacando", x, y) {
     if (!pos || pos.vol < 0.015) return;
     const ctx = getAudioContext();
     comPosicao(pos, () => oncaInterna(ctx, evento));
+    // eventos aceitos: cacando, mordida, dash, rugido, mordida_comer, rosnado_arbusto
 }
 
 function oncaInterna(ctx, evento) {
     try {
         const t = ctx.currentTime + 0.005;
-        if (evento === "mordida") {
+        if (evento === "mordida_comer") {
+            if (livre('oncaComer', 1300)) SFX["SINTETIZADOR_ONCA_COMER"](ctx, t);
+        } else if (evento === "rosnado_arbusto") {
+            if (livre('oncaArbusto', 1600)) SFX["SINTETIZADOR_ONCA_ROSNADO_ARBUSTO"](ctx, t);
+        } else if (evento === "mordida") {
             tom(ctx, { t, tipo: 'sawtooth', f0: 190, f1: 65, dur: 0.17, vol: 0.3, atk: 0.008, filtro: { tipo: 'lowpass', f: 900 } });
             tom(ctx, { t, f0: 120, f1: 48, dur: 0.14, vol: 0.4, atk: 0.003 });
             ruido(ctx, { t, branco: true, dur: 0.12, vol: 0.22, atk: 0.003, filtro: { tipo: 'bandpass', f: 1800, f1: 600, q: 1 } });
@@ -1412,10 +2110,12 @@ function oncaInterna(ctx, evento) {
             tom(ctx, { t, tipo: 'sawtooth', f0: 135, f1: 70, dur: 0.9, vol: 0.28, atk: 0.1, rel: 0.4, vib: { f: 26, p: 20 }, rev: 0.3, filtro: { tipo: 'lowpass', f: 800, f1: 400 } });
             tom(ctx, { t, tipo: 'square', f0: 68, f1: 45, dur: 0.9, vol: 0.12, atk: 0.1, filtro: { tipo: 'lowpass', f: 300 } });
             ruido(ctx, { t, dur: 0.9, vol: 0.12, atk: 0.15, rev: 0.3, filtro: { tipo: 'bandpass', f: 500, q: 1 } });
+            rosnar(ctx, t, { dur: 1.0, f: 105, vol: 0.28, corte: 1900, pulso: 31, rev: 0.35 });
         } else {
             // rosnado
             tom(ctx, { t, tipo: 'sawtooth', f0: 118, f1: 80, dur: 0.55, vol: 0.22, atk: 0.08, rel: 0.2, vib: { f: 26, p: 18 }, filtro: { tipo: 'lowpass', f: 700 } });
             ruido(ctx, { t, dur: 0.5, vol: 0.08, atk: 0.1, filtro: { tipo: 'bandpass', f: 400, q: 1 } });
+            rosnar(ctx, t, { dur: 0.7, f: 88, vol: 0.2, corte: 1100, pulso: 28 });
         }
     } catch (e) {}
 }
@@ -1617,6 +2317,222 @@ export function tocarCoruja() {
     } catch (e) {}
 }
 
+// ───────────────────────── NOVOS SONS: AMBIENTE E CORPO ─────────────────────────
+const cdSons = {};
+function livre(nome, ms) {
+    const a = Date.now();
+    if (cdSons[nome] && a - cdSons[nome] < ms) return false;
+    cdSons[nome] = a;
+    return true;
+}
+// Oscilador com várias paradas de frequência: pontos [[segundos, Hz], ...] em ordem crescente
+function glide(ctx, o) {
+    const t = o.t ?? ctx.currentTime;
+    const dur = Math.max(0.05, o.dur);
+    const vol = Math.max(0.0002, (o.vol ?? 0.1) * volMul);
+    const atk = Math.min(o.atk ?? 0.02, dur * 0.6);
+    const src = ctx.createOscillator();
+    src.type = o.tipo ?? 'sine';
+    const pts = o.pontos;
+    src.frequency.setValueAtTime(Math.max(1, pts[0][1]), t + pts[0][0]);
+    for (let k = 1; k < pts.length; k++) src.frequency.exponentialRampToValueAtTime(Math.max(1, pts[k][1]), t + pts[k][0]);
+    if (o.vib) {
+        const l = ctx.createOscillator(), lg = ctx.createGain();
+        l.frequency.setValueAtTime(o.vib.f, t);
+        lg.gain.setValueAtTime(o.vib.p, t);
+        l.connect(lg); lg.connect(src.frequency);
+        l.start(t); l.stop(t + dur + 0.05);
+    }
+    const ult = aplicarFiltros(ctx, src, listaFiltros(o), t, dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + atk);
+    if (o.rel) g.gain.setValueAtTime(vol, Math.max(t + atk, t + dur - o.rel));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    ult.connect(g);
+    saida(ctx, g, o.canal ?? 'sfx', o.rev ?? 0, (o.pan ?? 0) + panGlobal);
+    src.start(t);
+    src.stop(t + dur + 0.05);
+}
+
+// 🌬️ Rajada de vento: sopro grave que cresce e some + folhas farfalhando
+export function tocarRajadaVento(intens = 1) {
+    if (!sfxAtivo() || !livre('vento', 9000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, d = rnd(2.2, 4.4), pan = rnd(-0.6, 0.6), f = rnd(260, 520);
+        ruido(ctx, { t, dur: d, vol: 0.05 * intens, atk: d * 0.45, rev: 0.3, pan, filtro: { tipo: 'bandpass', f, f1: f * rnd(1.5, 2.4), q: 0.7 } });
+        ruido(ctx, { t: t + 0.2, dur: d * 0.8, vol: 0.022 * intens, atk: d * 0.4, rev: 0.4, pan, branco: true, filtro: { tipo: 'highpass', f: 2200 } });
+    } catch (e) {}
+}
+
+// 🐸 Sapo: duas sequências de pulsos graves ("rrrib… rrrib")
+export function tocarSapo() {
+    if (!sfxAtivo() || !livre('sapo', 14000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, pan = rnd(-0.8, 0.8), base = rnd(170, 250);
+        for (let r = 0; r < 2; r++) {
+            const t1 = t + r * rnd(0.55, 0.8), n = 4 + Math.floor(rnd(0, 3));
+            for (let i = 0; i < n; i++) {
+                tom(ctx, { t: t1 + i * 0.058, tipo: 'sawtooth', f0: base * (1 + i * 0.05), f1: base * (0.95 + i * 0.05), dur: 0.05, vol: 0.05, atk: 0.004, pan, rev: 0.3, filtro: { tipo: 'lowpass', f: 900, q: 2 } });
+            }
+        }
+    } catch (e) {}
+}
+
+// 🦇 Morcego: chirros agudos curtos descendo
+export function tocarMorcego() {
+    if (!sfxAtivo() || !livre('morcego', 25000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, pan = rnd(-0.8, 0.8), n = 4 + Math.floor(rnd(0, 3));
+        for (let i = 0; i < n; i++) {
+            tom(ctx, { t: t + i * 0.09, f0: rnd(5200, 7000), f1: 3000, dur: 0.035, vol: 0.014, atk: 0.003, pan, rev: 0.3 });
+        }
+        ruido(ctx, { t, dur: 0.5, vol: 0.012, atk: 0.1, pan, rev: 0.2, filtro: { tipo: 'bandpass', f: 1500, q: 1 } });
+    } catch (e) {}
+}
+
+// 🐺 Uivo de lobo distante (com resposta mais longe)
+export function tocarUivoLobo() {
+    if (!sfxAtivo() || !livre('lobo', 60000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, pan = rnd(-0.7, 0.7), k = rnd(0.9, 1.15);
+        const uivo = (t0, esc, vol, p) => {
+            const pts = [[0, 300 * esc], [0.9, 520 * esc], [1.9, 500 * esc], [3.7, 290 * esc]];
+            glide(ctx, { t: t0, pontos: pts, dur: 3.8, vol, atk: 0.5, rel: 1.5, rev: 0.7, pan: p, vib: { f: 5.5, p: 3 * esc }, filtro: { tipo: 'lowpass', f: 1700 } });
+            glide(ctx, { t: t0, pontos: pts.map(([a, f]) => [a, f * 2]), dur: 3.8, vol: vol * 0.22, atk: 0.6, rel: 1.5, rev: 0.7, pan: p, filtro: { tipo: 'lowpass', f: 2400 } });
+            ruido(ctx, { t: t0, dur: 3.2, vol: vol * 0.15, atk: 0.6, rev: 0.6, pan: p, filtro: { tipo: 'bandpass', f: 900, q: 2 } });
+        };
+        uivo(t, k, 0.07, pan);
+        uivo(t + rnd(2.2, 4), k * 1.18, 0.035, -pan);
+    } catch (e) {}
+}
+
+// 🌿 Galho quebrando ao longe
+export function tocarGalhoQuebrando() {
+    if (!sfxAtivo() || !livre('galho', 20000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, pan = rnd(-0.9, 0.9);
+        ruido(ctx, { t, branco: true, dur: 0.05, vol: 0.07, atk: 0.001, pan, rev: 0.4, filtro: { tipo: 'bandpass', f: rnd(2000, 3200), q: 1.2 } });
+        tom(ctx, { t, tipo: 'triangle', f0: 900, f1: 380, dur: 0.06, vol: 0.05, atk: 0.001, pan, rev: 0.4 });
+        ruido(ctx, { t: t + 0.07, dur: 0.35, vol: 0.02, atk: 0.05, pan, rev: 0.4, filtro: { tipo: 'bandpass', f: 1200, q: 0.8 } });
+    } catch (e) {}
+}
+
+// 🦗 Cigarra: zumbido agudo com modulação rápida (dia)
+export function tocarCigarra() {
+    if (!sfxAtivo() || !livre('cigarra', 40000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, d = rnd(2.5, 4.2), f = rnd(4300, 5200), pan = rnd(-0.8, 0.8);
+        const src = ctx.createOscillator(); src.type = 'square'; src.frequency.value = f;
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 6;
+        const am = ctx.createGain(); am.gain.value = 0.5;
+        const lfo = ctx.createOscillator(); lfo.frequency.value = rnd(38, 52);
+        const lg = ctx.createGain(); lg.gain.value = 0.5;
+        lfo.connect(lg); lg.connect(am.gain);
+        const env = ctx.createGain();
+        const v = 0.02 * volMul;
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(v, t + 0.7);
+        env.gain.setValueAtTime(v, t + d - 0.8);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + d);
+        src.connect(bp); bp.connect(am); am.connect(env);
+        saida(ctx, env, 'sfx', 0.2, pan);
+        src.start(t); lfo.start(t); src.stop(t + d + 0.05); lfo.stop(t + d + 0.05);
+    } catch (e) {}
+}
+
+// 🐦 Sabiá: frase curta de assobios que sobem e descem (diferente do pio simples)
+export function tocarSabia(forcar = false) {
+    if (!sfxAtivo()) return;
+    if (!forcar && !livre('sabia', 25000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, pan = rnd(-0.8, 0.8), n = 3 + Math.floor(rnd(0, 4));
+        let f = rnd(1900, 2900), ti = t;
+        for (let i = 0; i < n; i++) {
+            const sobe = Math.random() < 0.5;
+            glide(ctx, { t: ti, pontos: [[0, f], [0.1, sobe ? f * 1.35 : f * 0.75]], dur: 0.12, vol: 0.03, atk: 0.01, pan, rev: 0.35 });
+            f = Math.max(1500, Math.min(3600, f * rnd(0.9, 1.12)));
+            ti += rnd(0.15, 0.22);
+        }
+    } catch (e) {}
+}
+
+// 🌅 Coro dos pássaros ao amanhecer
+export function tocarCoroDaManha() {
+    if (!sfxAtivo()) return;
+    for (let i = 0; i < 7; i++) {
+        setTimeout(() => {
+            if (Math.random() < 0.5) tocarSabia(true); else tocarPioPassaro();
+        }, i * rnd(300, 700) + Math.random() * 400);
+    }
+}
+
+// ❤️ Batimento cardíaco (vida baixa): "tum-tum" grave
+export function tocarBatimento(intens = 1) {
+    if (!sfxAtivo()) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        tom(ctx, { t, f0: 64, f1: 44, glide: 0.12, dur: 0.2, vol: 0.42 * intens, atk: 0.005 });
+        tom(ctx, { t: t + 0.19, f0: 56, f1: 40, glide: 0.1, dur: 0.16, vol: 0.3 * intens, atk: 0.005 });
+        ruido(ctx, { t, dur: 0.1, vol: 0.05 * intens, filtro: { tipo: 'lowpass', f: 200 } });
+    } catch (e) {}
+}
+
+// 😮‍💨 Respiração ofegante (exausto)
+export function tocarOfegar() {
+    if (!sfxAtivo() || !livre('ofegar', 1300)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        ruido(ctx, { t, dur: 0.55, vol: 0.045, atk: 0.2, rev: 0.1, filtro: { tipo: 'bandpass', f: 1000, f1: 1500, q: 0.8 } });
+        ruido(ctx, { t: t + 0.62, dur: 0.5, vol: 0.04, atk: 0.05, rev: 0.1, filtro: { tipo: 'bandpass', f: 1400, f1: 700, q: 0.8 } });
+    } catch (e) {}
+}
+
+// 🍖 Barriga roncando (fome)
+export function tocarBarriga() {
+    if (!sfxAtivo() || !livre('barriga', 25000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        glide(ctx, { t, pontos: [[0, 95], [0.35, 70], [0.7, 110], [1.1, 60]], tipo: 'sawtooth', dur: 1.2, vol: 0.04, atk: 0.1, vib: { f: 9, p: 6 }, rev: 0.1, filtro: { tipo: 'lowpass', f: 260, q: 2 } });
+        ruido(ctx, { t, dur: 1.0, vol: 0.03, atk: 0.2, filtro: { tipo: 'lowpass', f: 300 } });
+    } catch (e) {}
+}
+
+// 🥶 Dentes batendo de frio
+export function tocarTiritar() {
+    if (!sfxAtivo() || !livre('tiritar', 9000)) return;
+    const ctx = getAudioContext();
+    try {
+        let t = ctx.currentTime;
+        const n = 9 + Math.floor(rnd(0, 5));
+        for (let i = 0; i < n; i++) {
+            ruido(ctx, { t, branco: true, dur: 0.02, vol: 0.035, atk: 0.001, filtro: { tipo: 'bandpass', f: 2600, q: 3 } });
+            t += rnd(0.04, 0.07);
+        }
+    } catch (e) {}
+}
+
+// 🚨 Alerta sutil quando um zumbi encosta em você
+export function tocarAlertaProximidade() {
+    if (!sfxAtivo() || !livre('alertaProx', 9000)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        tom(ctx, { t, f0: 98, f1: 82, dur: 0.7, vol: 0.1, atk: 0.15, rel: 0.4, rev: 0.2 });
+        tom(ctx, { t, tipo: 'sawtooth', f0: 155, f1: 146, dur: 0.6, vol: 0.035, atk: 0.12, rev: 0.2, filtro: { tipo: 'lowpass', f: 500 } });
+    } catch (e) {}
+}
+
 // 🥁 PERCUSSÃO PROCEDURAL (usada pelo music.js, agendável com `quando`)
 export function tocarPercussao(tipo = 'kick', vol = 0.2, quando) {
     if (!musicAtivo()) return;
@@ -1650,9 +2566,58 @@ export function tocarPercussao(tipo = 'kick', vol = 0.2, quando) {
             case 'shaker':
                 ruido(ctx, { t, canal: c, branco: true, dur: 0.06, vol, atk: 0.012, filtro: { tipo: 'bandpass', f: 6000, q: 0.8 } });
                 break;
+            case 'guizo':
+                [6200, 7400, 8800].forEach((f, k) => tom(ctx, { t: t + k * 0.004, canal: c, f0: f, dur: 0.09, vol: vol * 0.25, atk: 0.001 }));
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.08, vol: vol * 0.5, atk: 0.001, filtro: { tipo: 'highpass', f: 8000 } });
+                break;
+            case 'clave':
+                tom(ctx, { t, canal: c, f0: 2500, f1: 2200, dur: 0.05, vol, atk: 0.001, rev: 0.2 });
+                tom(ctx, { t, canal: c, f0: 3700, dur: 0.025, vol: vol * 0.4, atk: 0.001 });
+                break;
+            case 'tribal':
+                tom(ctx, { t, canal: c, f0: 150, f1: 85, glide: 0.18, dur: 0.34, vol: vol * 1.1, atk: 0.003, rev: 0.3 });
+                ruido(ctx, { t, canal: c, dur: 0.05, vol: vol * 0.3, filtro: { tipo: 'lowpass', f: 900 } });
+                break;
+            case 'bongo':
+                tom(ctx, { t, canal: c, f0: 330, f1: 250, glide: 0.07, dur: 0.11, vol, atk: 0.001, rev: 0.12 });
+                tom(ctx, { t, canal: c, f0: 660, f1: 500, dur: 0.05, vol: vol * 0.4, atk: 0.001 });
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.012, vol: vol * 0.2, filtro: { tipo: 'bandpass', f: 3000, q: 1 } });
+                break;
+            case 'conga':
+                tom(ctx, { t, canal: c, f0: 210, f1: 150, glide: 0.1, dur: 0.18, vol, atk: 0.002, rev: 0.15 });
+                tom(ctx, { t, canal: c, f0: 420, f1: 300, dur: 0.07, vol: vol * 0.35, atk: 0.001 });
+                break;
+            case 'taiko':
+                tom(ctx, { t, canal: c, f0: 125, f1: 46, glide: 0.2, dur: 0.55, vol: vol * 1.3, atk: 0.003, rev: 0.3 });
+                ruido(ctx, { t, canal: c, dur: 0.06, vol: vol * 0.35, filtro: { tipo: 'lowpass', f: 700 } });
+                break;
+            case 'pandeiro':
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.09, vol, atk: 0.002, filtro: { tipo: 'bandpass', f: 4500, q: 1.2 } });
+                tom(ctx, { t, canal: c, f0: 2600, dur: 0.04, vol: vol * 0.25, atk: 0.001 });
+                break;
             case 'madeira':
                 tom(ctx, { t, canal: c, f0: 1200, f1: 820, dur: 0.07, vol, atk: 0.001, rev: 0.15 });
                 tom(ctx, { t, canal: c, f0: 2400, dur: 0.03, vol: vol * 0.3, atk: 0.001 });
+                break;
+            case 'bigorna':
+                [[820, 1], [2210, 0.6], [3570, 0.35]].forEach(([f, g]) => tom(ctx, { t, canal: c, tipo: 'triangle', f0: f, dur: 0.16, vol: vol * g, atk: 0.001, rev: 0.3 }));
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.02, vol: vol * 0.7, filtro: { tipo: 'highpass', f: 3000 } });
+                break;
+            case 'sinoGrave':
+                [[1, 1], [2.0, 0.4], [2.4, 0.3], [3.01, 0.18]].forEach(([m, g]) => tom(ctx, { t, canal: c, f0: 174.6 * m, dur: 2.6, vol: vol * g, atk: 0.004, rev: 0.7 }));
+                break;
+            case 'neve':
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.09, vol: vol * 0.7, atk: 0.025, rev: 0.2, filtro: { tipo: 'bandpass', f: 2600, f1: 1500, q: 0.9 } });
+                break;
+            case 'sininhos':
+                // guizos de trenó
+                [0, 0.018, 0.037].forEach(a => {
+                    [4186, 5274, 6645].forEach(f => tom(ctx, { t: t + a, canal: c, f0: f * rnd(0.985, 1.015), dur: 0.14, vol: vol * 0.2, atk: 0.001, rev: 0.35 }));
+                });
+                break;
+            case 'gelo':
+                tom(ctx, { t, canal: c, f0: 3900, f1: 3100, dur: 0.045, vol: vol * 0.8, atk: 0.001, rev: 0.55 });
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.012, vol: vol * 0.5, filtro: { tipo: 'highpass', f: 6500 } });
                 break;
             case 'tom':
                 tom(ctx, { t, canal: c, f0: 220, f1: 100, dur: 0.22, vol, atk: 0.003, rev: 0.15 });
@@ -1674,7 +2639,7 @@ export function tocarTambor(freq, vol = 0.25, musicEnabled = true, quando) {
 }
 
 // 🎹 INSTRUMENTOS PROCEDURAIS
-// tipos: kalimba, marimba, pluck, violoncelo, violao, triangle/sine, baixo, pad, sino, stab, sawtooth (padrão)
+// tipos: cristal, celesta, sinoGelo, padGelo, kalimba, marimba, pluck, violoncelo, violao, harpa, ocarina, triangle/sine, baixo, pad, sino, stab, sawtooth (padrão)
 export function tocarInstrumento(tipo, freq, vol, duracao, musicEnabled = true, corteFiltro = 1400, quando) {
     if (!musicEnabled || !musicAtivo()) return;
     const ctx = getAudioContext();
@@ -1747,6 +2712,99 @@ export function tocarInstrumento(tipo, freq, vol, duracao, musicEnabled = true, 
                 tom(ctx, { t, canal: c, f0: freq * 0.5, dur: Math.min(d, 1.6), vol: vol * 0.2, atk: 0.01, rev: 0.4 });
                 break;
             }
+            case 'harpa': {
+                // corda dedilhada, brilhante e longa (harmônicos 2x e 3x com decaimento rápido)
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq, dur: Math.min(d * 1.4, 2.0), vol, atk: 0.003, rev: 0.4, filtro: { tipo: 'lowpass', f: Math.max(1500, (corteFiltro || 2400) * 1.3), f1: 900 } });
+                tom(ctx, { t, canal: c, f0: freq * 2, dur: Math.min(0.9, d), vol: vol * 0.28, atk: 0.002, rev: 0.35 });
+                tom(ctx, { t, canal: c, f0: freq * 3, dur: 0.25, vol: vol * 0.1, atk: 0.001, rev: 0.3 });
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.01, vol: vol * 0.1, filtro: { tipo: 'highpass', f: 5000 } });
+                break;
+            }
+            case 'ocarina': {
+                // sopro redondo e suave, com vibrato lento
+                const atk = Math.min(0.09, d * 0.25);
+                tom(ctx, { t, canal: c, f0: freq, dur: d, vol: vol * 0.9, atk, rel: d * 0.45, rev: 0.45, vib: { f: 4.6, p: freq * 0.003 }, filtro: { tipo: 'lowpass', f: Math.max(1400, corteFiltro || 2400) } });
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq * 2, dur: d * 0.8, vol: vol * 0.07, atk, rev: 0.4 });
+                ruido(ctx, { t, canal: c, dur: Math.min(0.3, d * 0.5), vol: vol * 0.05, atk: 0.04, rev: 0.3, filtro: { tipo: 'bandpass', f: freq * 2, q: 5 } });
+                break;
+            }
+            case 'flautaPan': {
+                // flauta de pã: sopro bem audível, vibrato leve
+                const atk = Math.min(0.12, d * 0.3);
+                tom(ctx, { t, canal: c, f0: freq, dur: d, vol: vol * 0.85, atk, rel: d * 0.4, rev: 0.45, vib: { f: 4.8, p: freq * 0.003 }, filtro: { tipo: 'lowpass', f: Math.max(1500, corteFiltro || 2800) } });
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq * 2, dur: d * 0.7, vol: vol * 0.06, atk, rev: 0.4 });
+                ruido(ctx, { t, canal: c, dur: d, vol: vol * 0.2, atk: 0.05, rel: d * 0.4, rev: 0.35, filtro: { tipo: 'bandpass', f: freq, q: 4 } });
+                break;
+            }
+            case 'sinoVidro': {
+                // harmônica de vidro: etéreo, parciais suaves, cauda longa
+                const dd = Math.min(d * 1.5, 3.2);
+                tom(ctx, { t, canal: c, f0: freq, dur: dd, vol: vol * 0.8, atk: 0.02, rev: 0.65, filtro: { tipo: 'lowpass', f: 3500 } });
+                tom(ctx, { t, canal: c, f0: freq * 2, dur: dd * 0.7, vol: vol * 0.3, atk: 0.02, rev: 0.65 });
+                tom(ctx, { t, canal: c, f0: freq * 3, dur: dd * 0.4, vol: vol * 0.12, atk: 0.02, rev: 0.65 });
+                break;
+            }
+            case 'pizzicato': {
+                // corda beliscada, seca e curta
+                const dd = Math.min(d, 0.28);
+                tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq, dur: dd, vol, atk: 0.002, rev: 0.2, filtro: { tipo: 'lowpass', f: 2600, f1: 900 } });
+                tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, dur: dd * 0.6, vol: vol * 0.25, atk: 0.002, filtro: { tipo: 'lowpass', f: 1800, f1: 600 } });
+                ruido(ctx, { t, canal: c, branco: true, dur: 0.01, vol: vol * 0.1, filtro: { tipo: 'bandpass', f: 3500, q: 1 } });
+                break;
+            }
+            case 'cristal': {
+                // ❄️ cristal de gelo: ataque brilhante, parciais levemente desafinados "cintilando"
+                const dd = Math.min(Math.max(d * 1.4, 0.9), 2.8);
+                tom(ctx, { t, canal: c, f0: freq, dur: dd, vol: vol * 0.75, atk: 0.003, rev: 0.7 });
+                tom(ctx, { t, canal: c, f0: freq * 2.004, dur: dd * 0.65, vol: vol * 0.3, atk: 0.002, rev: 0.7 });
+                tom(ctx, { t, canal: c, f0: freq * 3.011, dur: dd * 0.35, vol: vol * 0.16, atk: 0.001, rev: 0.6 });
+                tom(ctx, { t, canal: c, f0: freq * 4.17, dur: 0.22, vol: vol * 0.12, atk: 0.001, rev: 0.6 });
+                tom(ctx, { t: t + 0.16, canal: c, f0: freq * 2, dur: dd * 0.4, vol: vol * 0.09, atk: 0.004, rev: 0.85, pan: rnd(-0.6, 0.6) }); // eco no gelo
+                break;
+            }
+            case 'celesta': {
+                const dd = Math.min(d, 1.4);
+                tom(ctx, { t, canal: c, f0: freq, dur: dd, vol, atk: 0.003, rev: 0.45 });
+                tom(ctx, { t, canal: c, f0: freq * 3, dur: dd * 0.3, vol: vol * 0.18, atk: 0.002, rev: 0.4 });
+                tom(ctx, { t, canal: c, f0: freq * 6.8, dur: 0.05, vol: vol * 0.08, atk: 0.001 });
+                break;
+            }
+            case 'sinoGelo': {
+                // sino tubular distante
+                const dd = Math.min(Math.max(d, 1.8), 3.6);
+                [[1, 0.7, 1], [2.76, 0.22, 0.55], [5.4, 0.08, 0.25], [0.501, 0.16, 0.8]].forEach(([m, g, k]) => {
+                    tom(ctx, { t, canal: c, f0: freq * m, dur: dd * k, vol: vol * g, atk: 0.004, rev: 0.75 });
+                });
+                break;
+            }
+            case 'padGelo': {
+                // pad frio e arejado: vozes finas desafinadas + sopro afinado
+                const atk = Math.min(0.9, d * 0.35), rel = Math.min(1.0, d * 0.4);
+                [-8, 8].forEach((det, i) => {
+                    tom(ctx, { t, canal: c, tipo: 'triangle', f0: freq, detune: det, dur: d, vol: vol * 0.75, atk, rel, rev: 0.65, pan: i ? 0.35 : -0.35, filtro: { tipo: 'lowpass', f: corteFiltro || 1500 } });
+                });
+                tom(ctx, { t, canal: c, f0: freq * 2.003, dur: d, vol: vol * 0.22, atk, rel, rev: 0.7, vib: { f: 3.2, p: freq * 0.006 } });
+                ruido(ctx, { t, canal: c, branco: true, dur: d, vol: vol * 0.55, atk, rel, rev: 0.6, filtro: { tipo: 'bandpass', f: Math.min(9000, freq * 4), q: 14 } });
+                break;
+            }
+            case 'metais': {
+                // 🎺 metais graves de batalha: dentes de serra que "abrem" o filtro
+                const fl = { tipo: 'lowpass', f: 320, f1: Math.max(700, corteFiltro || 1600), q: 1.5 };
+                const atk = Math.min(0.07, d * 0.25);
+                [-11, 0, 11].forEach(det => tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, detune: det, dur: d, vol: vol * 0.45, atk, rel: d * 0.35, rev: 0.3, filtro: fl }));
+                tom(ctx, { t, canal: c, tipo: 'square', f0: freq * 0.5, dur: d, vol: vol * 0.2, atk, rel: d * 0.35, filtro: { tipo: 'lowpass', f: 500 } });
+                break;
+            }
+            case 'coro': {
+                // 👥 coro "aaah": vozes desafinadas passando por dois formantes
+                const atk = Math.min(0.45, d * 0.3), rel = Math.min(0.7, d * 0.4);
+                [-14, 12].forEach((det, i) => {
+                    [[730, 1], [1150, 0.6]].forEach(([ff, g]) => {
+                        tom(ctx, { t, canal: c, tipo: 'sawtooth', f0: freq, detune: det, dur: d, vol: vol * g * 1.3, atk, rel, rev: 0.7, pan: i ? 0.3 : -0.3, vib: { f: 4.6 + i, p: freq * 0.008 }, filtro: { tipo: 'bandpass', f: ff, q: 5 } });
+                    });
+                });
+                break;
+            }
             case 'flauta': {
                 flauta(ctx, t, freq, vol, d, 0.4, c);
                 break;
@@ -1768,6 +2826,427 @@ export function tocarInstrumento(tipo, freq, vol, duracao, musicEnabled = true, 
     } catch (e) {}
 }
 
+// 🐝 ZUMBIDO POSICIONAL DE ABELHAS (3D: esquerda/direita pelo dx, volume pela distância)
+// Chame todo tick: atualizarSomAbelhas(true, distanciaAteAColmeiaMaisPerta, dx)
+let abelhas = null;
+export function atualizarSomAbelhas(ativo, distMaisPerto = Infinity, dx = 0) {
+    const alcance = 380;
+    const I = (ativo && sfxAtivo() && distMaisPerto < alcance) ? Math.pow(1 - distMaisPerto / alcance, 1.4) : 0;
+    if (I <= 0.01) {
+        pararLoop(abelhas, () => { abelhas = null; });
+        return;
+    }
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        if (!abelhas) {
+            const l = { nos: [], gains: [], parando: false, token: 0 };
+            l.pan = ctx.createStereoPanner();
+            l.nos.push(l.pan);
+            l.g = ctx.createGain();
+            l.g.gain.value = 0.0001;
+            l.g.connect(l.pan);
+            l.nos.push(l.g);
+            l.gains.push(l.g);
+            // três "zangões" levemente desafinados, com tremolo de asas e deriva (abelha passando)
+            [196, 214, 238].forEach((f, i) => {
+                const o = ctx.createOscillator();
+                o.type = 'sawtooth';
+                o.frequency.value = f;
+                const bp = ctx.createBiquadFilter();
+                bp.type = 'bandpass';
+                bp.frequency.value = f * 2.6;
+                bp.Q.value = 2.5;
+                const am = ctx.createGain();
+                am.gain.value = 0.33;
+                const trem = ctx.createOscillator();
+                trem.frequency.value = 17 + i * 3;
+                const tg = ctx.createGain();
+                tg.gain.value = 0.18;
+                trem.connect(tg); tg.connect(am.gain);
+                const dr = ctx.createOscillator();
+                dr.frequency.value = 0.23 + i * 0.17;
+                const dg = ctx.createGain();
+                dg.gain.value = 9;
+                dr.connect(dg); dg.connect(o.frequency);
+                o.connect(bp); bp.connect(am); am.connect(l.g);
+                o.start(); trem.start(); dr.start();
+                l.nos.push(o, bp, am, trem, tg, dr, dg);
+            });
+            // chiado fino das asas
+            l.ar = fonteLoop(ctx, l, true, 0.3, { tipo: 'bandpass', f: 3200, q: 1.2 });
+            l.ar.connect(l.pan);
+            // swell lento: abelhas se aproximando e se afastando
+            const sw = ctx.createOscillator();
+            sw.frequency.value = 0.14;
+            const sg = ctx.createGain();
+            sg.gain.value = 0;
+            sw.connect(sg); sg.connect(l.g.gain);
+            sw.start();
+            l.nos.push(sw, sg);
+            l.sw = sg;
+            saida(ctx, l.pan, 'sfx', 0.04);
+            abelhas = l;
+        }
+        retomarLoop(abelhas);
+        abelhas.g.gain.setTargetAtTime(0.03 * I, t, 0.2);
+        abelhas.ar.gain.setTargetAtTime(0.004 * I, t, 0.2);
+        abelhas.sw.gain.setTargetAtTime(0.012 * I, t, 0.2);
+        abelhas.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, (Number(dx) || 0) / LARGURA_PAN)) * 0.85, t, 0.1);
+    } catch (e) {}
+}
+
+// 🪽 BATER DE ASAS: bando de pássaros se assusta e decola. x, y = centro do bando (posicional); qtd = nº de aves.
+export function tocarBateAsas(x, y, qtd = 8) {
+    if (!sfxAtivo() || !livre('asas', 700)) return;
+    const pos = Number.isFinite(x) && Number.isFinite(y) ? calcularPosicional(x, y, 900) : { vol: 1, pan: 0, lp: 0 };
+    if (!pos || pos.vol < 0.02) return;
+    const ctx = getAudioContext();
+    comPosicao(pos, () => {
+        try {
+            const t = ctx.currentTime + 0.005;
+            const aves = Math.max(2, Math.min(16, Number(qtd) || 6));
+            const batidas = Math.min(30, 8 + aves * 2);
+            for (let i = 0; i < batidas; i++) {
+                const a = Math.pow(Math.random(), 0.8) * 0.95; // mais batidas no começo da decolagem
+                const p = rnd(-0.35, 0.35);
+                const f = rnd(1400, 2600);
+                ruido(ctx, { t: t + a, dur: rnd(0.045, 0.085), vol: 0.055 * (1 - a * 0.6), atk: 0.008, pan: p, rev: 0.2, filtro: { tipo: 'bandpass', f, f1: f * 0.5, q: 0.9 } });
+                if (i % 3 === 0) tom(ctx, { t: t + a, f0: rnd(110, 170), f1: 70, dur: 0.05, vol: 0.03, pan: p });
+            }
+            // alguns piados assustados
+            for (let k = 0; k < 3; k++) {
+                tom(ctx, { t: t + rnd(0, 0.4), f0: rnd(2600, 3600), f1: rnd(1800, 2400), dur: 0.07, vol: 0.02, atk: 0.005, pan: rnd(-0.5, 0.5), rev: 0.25 });
+            }
+        } catch (e) {}
+    });
+}
+
+// 🐟 Atalho: mordida de peixe predador na posição do peixe (use quando o dano vier de fromFish)
+export function tocarMordidaPeixe(x, y) {
+    tocarSom(SONS.peixe_mordida, { x, y, alcance: 800 });
+}
+
+// 💧 Goteira / tamborilar no telhado (dentro da cabana, durante a chuva)
+export function tocarGoteiraCabana() {
+    if (!sfxAtivo() || !livre('goteira', 1400)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, pan = rnd(-0.6, 0.6);
+        if (Math.random() < 0.5) {
+            tom(ctx, { t, f0: rnd(900, 1400), f1: rnd(350, 500), glide: 0.05, dur: 0.09, vol: 0.03, atk: 0.002, pan, rev: 0.45 });
+            ruido(ctx, { t, branco: true, dur: 0.02, vol: 0.012, pan, rev: 0.3, filtro: { tipo: 'bandpass', f: 3000, q: 1.2 } });
+        } else {
+            tom(ctx, { t, tipo: 'triangle', f0: 800, f1: 400, dur: 0.03, vol: 0.025, atk: 0.001, pan, rev: 0.2 });
+            ruido(ctx, { t, dur: 0.04, vol: 0.03, pan, filtro: { tipo: 'lowpass', f: 1400 } });
+        }
+    } catch (e) {}
+}
+
+// 🍃 VENTINHO CALMO DE FLORESTA NO MENU INICIAL
+// Chame iniciarVentoMenu() uma vez ao carregar a tela inicial: ele espera o 1º clique/toque/tecla
+// (o navegador só libera áudio após um gesto) e então começa o vento de fundo.
+// garantirVentoMenu()/pararVentoMenu() são chamados pelo music.js conforme o jogo começa/termina.
+let ventoMenu = null, ventoMenuTimer = null, ventoMenuArmado = false, ventoMenuInteragiu = false;
+
+export function iniciarVentoMenu() {
+    if (ventoMenuArmado) return;
+    ventoMenuArmado = true;
+    const eventos = ['pointerdown', 'touchstart', 'keydown'];
+    const gesto = () => {
+        eventos.forEach(ev => window.removeEventListener(ev, gesto, true));
+        ventoMenuInteragiu = true;
+        garantirVentoMenu();
+    };
+    eventos.forEach(ev => window.addEventListener(ev, gesto, true));
+}
+
+export function garantirVentoMenu() {
+    if (!ventoMenuInteragiu || state.isGameStarted) return;
+    if (ventoMenu && !ventoMenu.parando) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        if (ventoMenu) {
+            retomarLoop(ventoMenu);
+        } else {
+            const l = { nos: [], gains: [], parando: false, token: 0 };
+            const camada = (buf, filtroTipo, f, q, lfoHz, lfoProf) => {
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                src.loop = true;
+                const fl = ctx.createBiquadFilter();
+                fl.type = filtroTipo;
+                fl.frequency.value = f;
+                fl.Q.value = q;
+                const g = ctx.createGain();
+                g.gain.value = 0.0001;
+                const lfo = ctx.createOscillator();
+                lfo.frequency.value = lfoHz;
+                const lg = ctx.createGain();
+                lg.gain.value = lfoProf;
+                lfo.connect(lg); lg.connect(fl.frequency);
+                src.connect(fl); fl.connect(g);
+                saida(ctx, g, 'music', 0.2, 0);
+                src.start(0, Math.random());
+                lfo.start();
+                l.nos.push(src, fl, g, lfo, lg);
+                l.gains.push(g);
+                return g;
+            };
+            // corpo grave e lento do vento + folhas farfalhando bem de leve
+            l.corpo = camada(getNoiseBuffer(ctx), 'lowpass', 300, 0.6, 0.07, 110);
+            l.folhas = camada(getWhiteBuffer(ctx), 'bandpass', 2400, 0.5, 0.11, 700);
+            ventoMenu = l;
+        }
+        // entra devagar (≈ 3 s) para não assustar
+        ventoMenu.corpo.gain.setTargetAtTime(0.05, t, 1.2);
+        ventoMenu.folhas.gain.setTargetAtTime(0.0035, t, 1.2);
+        if (!ventoMenuTimer) {
+            ventoMenuTimer = setInterval(() => {
+                if (state.isGameStarted) { pararVentoMenu(); return; }
+                if (Math.random() < 0.3) tocarRajadaVento(0.5);
+                if (Math.random() < 0.2) tocarPioPassaro();
+            }, 5000);
+        }
+    } catch (e) {}
+}
+
+export function pararVentoMenu() {
+    if (ventoMenuTimer) { clearInterval(ventoMenuTimer); ventoMenuTimer = null; }
+    if (ventoMenu) pararLoop(ventoMenu, () => { ventoMenu = null; });
+}
+
+// 🍃 FARFALHAR DE FOLHAS: jogador escondido (player.hidden) e se mexendo no arbusto. Tem cooldown próprio (~240 ms).
+export function tocarFarfalharFolhas(intens = 1) {
+    if (!sfxAtivo() || !livre('farfalhar', 240)) return;
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime, pan = rnd(-0.2, 0.2);
+        const n = 2 + ((Math.random() * 3) | 0);
+        for (let i = 0; i < n; i++) {
+            ruido(ctx, { t: t + i * rnd(0.03, 0.07), branco: true, dur: rnd(0.07, 0.14), vol: 0.07 * intens * rnd(0.7, 1.1), atk: 0.012, pan, rev: 0.08, filtro: { tipo: 'bandpass', f: rnd(2200, 3800), f1: rnd(1200, 2000), q: 0.7 } });
+        }
+        ruido(ctx, { t, dur: 0.18, vol: 0.035 * intens, atk: 0.03, pan, filtro: { tipo: 'bandpass', f: 700, q: 0.9 } });
+        if (Math.random() < 0.25) tom(ctx, { t: t + 0.05, tipo: 'triangle', f0: rnd(1800, 2600), f1: 900, dur: 0.02, vol: 0.015 * intens, pan }); // gravetinho estalando
+    } catch (e) {}
+}
+
+// 🏹 ARCO PUXANDO: chame todo tick com player.bowCharge. O rangido da corda fica mais agudo, forte e rápido
+// conforme a carga; ao chegar no máximo toca um "clique" de arco totalmente tensionado.
+// maxCarga = valor de bowCharge quando está 100% carregado (use 1 se já for 0..1).
+let arcoUltimoT = 0, arcoCheio = false;
+export function atualizarSomArco(carga, maxCarga = 1) {
+    const c = Math.max(0, Math.min(1, (Number(carga) || 0) / (Number(maxCarga) || 1)));
+    if (c <= 0.02 || !sfxAtivo()) { arcoCheio = false; return; }
+    const ag = performance.now();
+    if (ag - arcoUltimoT >= 190 - c * 110) {
+        arcoUltimoT = ag;
+        const ctx = getAudioContext();
+        try {
+            const t = ctx.currentTime, f = 130 + c * 260;
+            tom(ctx, { t, tipo: 'triangle', f0: f, f1: f * 1.1, dur: 0.1, vol: 0.035 + c * 0.05, atk: 0.02, filtro: { tipo: 'bandpass', f: 420 + c * 520, q: 4 } });
+            ruido(ctx, { t, dur: 0.08, vol: 0.015 + c * 0.025, atk: 0.02, filtro: { tipo: 'bandpass', f: 900 + c * 1200, q: 3 } });
+        } catch (e) {}
+    }
+    if (c >= 0.98 && !arcoCheio) {
+        arcoCheio = true;
+        const ctx = getAudioContext();
+        try {
+            const t = ctx.currentTime;
+            tom(ctx, { t, f0: 880, f1: 820, dur: 0.14, vol: 0.05, atk: 0.003, rev: 0.15 });
+            tom(ctx, { t, tipo: 'triangle', f0: 1500, f1: 1100, dur: 0.04, vol: 0.06, atk: 0.001 });
+        } catch (e) {}
+    }
+    if (c < 0.9) arcoCheio = false;
+}
+
+// 🏹 FLECHA ACERTOU: alvo = 'pedra' | 'arvore' | 'carne' (também aceita rock/stone, tree/wood). x, y = ponto do impacto (posicional).
+export function tocarSomFlechaAcerto(alvo = 'carne', x, y) {
+    const a = String(alvo).toLowerCase();
+    const id = /pedra|rock|stone|ore|minerio/.test(a) ? SONS.flecha_pedra
+        : /arvore|árvore|tree|wood|madeira|log/.test(a) ? SONS.flecha_arvore
+        : SONS.flecha_carne;
+    tocarSom(id, { x, y, alcance: 900 });
+}
+
+// 🔥🌿 ARBUSTO QUEIMANDO (tocha): crepitar suave por proximidade. Chame todo tick:
+// atualizarSomArbustoQueimando(temArbustoPegandoFogo, distanciaAoMaisPerto, dx)
+let arbustoFogo = null, arbustoPopAt = 0;
+export function atualizarSomArbustoQueimando(ativo, distMaisPerto = Infinity, dx = 0) {
+    const alcance = 380;
+    const I = (ativo && sfxAtivo() && distMaisPerto < alcance) ? Math.pow(1 - distMaisPerto / alcance, 1.25) : 0;
+    if (I <= 0.01) {
+        pararLoop(arbustoFogo, () => { arbustoFogo = null; });
+        return;
+    }
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        if (!arbustoFogo) {
+            const l = { nos: [], gains: [], parando: false, token: 0 };
+            l.pan = ctx.createStereoPanner();
+            l.nos.push(l.pan);
+            l.corpo = fonteLoop(ctx, l, false, 0.4, { tipo: 'bandpass', f: 850, q: 0.7 });
+            l.chiado = fonteLoop(ctx, l, true, 0.2, { tipo: 'highpass', f: 3200 });
+            l.corpo.connect(l.pan);
+            l.chiado.connect(l.pan);
+            l.flick = lfoLoop(ctx, l, 7.3, l.corpo); // tremulação da chama
+            saida(ctx, l.pan, 'sfx', 0.04);
+            arbustoFogo = l;
+        }
+        retomarLoop(arbustoFogo);
+        arbustoFogo.corpo.gain.setTargetAtTime(0.045 * I, t, 0.15);
+        arbustoFogo.chiado.gain.setTargetAtTime(0.011 * I, t, 0.15);
+        arbustoFogo.flick.gain.setTargetAtTime(0.018 * I, t, 0.15);
+        const pan = Math.max(-1, Math.min(1, (Number(dx) || 0) / LARGURA_PAN)) * 0.8;
+        arbustoFogo.pan.pan.setTargetAtTime(pan, t, 0.1);
+
+        // estalinhos suaves de galhos e folhas secas
+        const agora = Date.now();
+        if (agora > arbustoPopAt) {
+            arbustoPopAt = agora + rnd(110, 420);
+            tom(ctx, { t, tipo: 'triangle', f0: rnd(1100, 3000), f1: 480, dur: 0.025, vol: 0.04 * I, atk: 0.001, pan: pan + rnd(-0.15, 0.15) });
+            ruido(ctx, { t, branco: true, dur: 0.02, vol: 0.035 * I, pan, filtro: { tipo: 'bandpass', f: rnd(2500, 5200), q: 1 } });
+            if (Math.random() < 0.1) ruido(ctx, { t, dur: 0.14, vol: 0.05 * I, atk: 0.01, pan, filtro: { tipo: 'lowpass', f: 700 } }); // "fump" da chama
+        }
+    } catch (e) {}
+}
+
+// 🏠🎸 AMBIENTE ACONCHEGANTE DA CABANA: lareira crepitando + violão dedilhado suave (3 progressões × 3 padrões).
+// Chame todo tick: atualizarAmbienteCabana(player.inCabin)
+const mtofS = m => 440 * Math.pow(2, (m - 69) / 12);
+const CAB_PROGS = [
+    { bpm: 64, acordes: [{ r: 45, T: 3 }, { r: 41, T: 4 }, { r: 48, T: 4 }, { r: 43, T: 4 }] },   // Am F C G
+    { bpm: 70, acordes: [{ r: 50, T: 4 }, { r: 47, T: 3 }, { r: 43, T: 4 }, { r: 45, T: 4 }] },   // D Bm G A
+    { bpm: 60, acordes: [{ r: 40, T: 3 }, { r: 48, T: 4 }, { r: 43, T: 4 }, { r: 50, T: 4 }] }    // Em C G D
+];
+// cada padrão: 8 colcheias; R raiz, Q quinta, T terça, O oitava, U terça da oitava, null pausa
+const CAB_PADROES = [
+    ['R', 'Q', 'T', 'O', 'Q', 'T', 'Q', 'T'],
+    ['R', 'T', 'Q', 'O', 'U', 'O', 'Q', 'T'],
+    ['R', null, 'Q', 'T', null, 'Q', 'T', 'Q']
+];
+const cabOff = (c, T) => ({ R: 12, Q: 19, T: 12 + T, O: 24, U: 24 + T })[c];
+let cabLareira = null, cabLareiraPopAt = 0, cabProx = 0, cabProg = 0, cabAc = 0;
+
+function agendarCabana(ctx) {
+    const t = ctx.currentTime;
+    if (!cabProx) cabProx = t + 1.2;
+    let guarda = 0;
+    while (cabProx < t + 0.5 && guarda++ < 4) {
+        const prog = CAB_PROGS[cabProg % CAB_PROGS.length];
+        const pat = CAB_PADROES[(cabProg + (cabProg / CAB_PROGS.length | 0)) % CAB_PADROES.length];
+        const ac = prog.acordes[cabAc];
+        const sp = 60 / prog.bpm / 2;
+        pat.forEach((cod, k) => {
+            if (!cod) return;
+            tocarInstrumento('violao', mtofS(ac.r + cabOff(cod, ac.T)), k % 4 === 0 ? 0.1 : 0.068, sp * 3.6, true, 1500, cabProx + k * sp);
+        });
+        tocarInstrumento('baixo', mtofS(ac.r - 12), 0.07, sp * 5, true, 700, cabProx);
+        if (Math.random() < 0.25) tocarInstrumento('harpa', mtofS(ac.r + 24 + ac.T), 0.035, sp * 3, true, 2400, cabProx + sp * 5);
+        cabProx += sp * 8;
+        cabAc++;
+        if (cabAc >= prog.acordes.length) {
+            cabAc = 0;
+            cabProg++;
+            cabProx += rnd(3, 6); // respiro entre as músicas
+        }
+    }
+}
+
+export function atualizarAmbienteCabana(ativo) {
+    // 🔥 lareira (canal de efeitos)
+    if (!(ativo && sfxAtivo())) {
+        pararLoop(cabLareira, () => { cabLareira = null; });
+    } else {
+        const ctx = getAudioContext();
+        try {
+            const t = ctx.currentTime;
+            if (!cabLareira) {
+                const l = { nos: [], gains: [], parando: false, token: 0 };
+                l.corpo = fonteLoop(ctx, l, false, 0.6, { tipo: 'bandpass', f: 520, q: 0.8 });
+                l.chiado = fonteLoop(ctx, l, true, 0.3, { tipo: 'highpass', f: 3600 });
+                saida(ctx, l.corpo, 'sfx', 0.05);
+                saida(ctx, l.chiado, 'sfx', 0.05);
+                cabLareira = l;
+            }
+            retomarLoop(cabLareira);
+            cabLareira.corpo.gain.setTargetAtTime(0.03, t, 0.3);
+            cabLareira.chiado.gain.setTargetAtTime(0.004, t, 0.3);
+            const agora = Date.now();
+            if (agora > cabLareiraPopAt) {
+                cabLareiraPopAt = agora + rnd(250, 1300);
+                tom(ctx, { t, tipo: 'triangle', f0: rnd(900, 2200), f1: 420, dur: 0.03, vol: 0.035, atk: 0.001, pan: rnd(-0.3, 0.3), rev: 0.1 });
+                ruido(ctx, { t, branco: true, dur: 0.02, vol: 0.03, filtro: { tipo: 'bandpass', f: rnd(2200, 4200), q: 1 } });
+            }
+        } catch (e) {}
+    }
+    // 🎸 violão (canal de música)
+    if (ativo && musicAtivo()) {
+        try { agendarCabana(getAudioContext()); } catch (e) {}
+    } else {
+        cabProx = 0;
+    }
+}
+
 export function tocarNotaMelodia(freq, vol = 0.20, duracao = 1.2, tipo = 'triangle', corteFiltro = 1400, musicEnabled = true, quando) {
     tocarInstrumento(tipo, freq, vol, duracao, musicEnabled, corteFiltro, quando);
+}
+
+// ❄️ AMBIENTE DO BIOMA DE FRIO: vento uivando (dois assobios que sobem e descem) + cintilar de cristais + gelo trincando.
+// Chame todo tick: atualizarAmbienteFrio(estaNoFrio, nevando, dentroDaCabana). O music.js já faz isso sozinho.
+let ventoFrio = null, frioRajadaAt = 0, frioCristalAt = 0, frioGeloAt = 0;
+export function atualizarAmbienteFrio(ativo, nevasca = false, abrigado = false) {
+    if (!(ativo && sfxAtivo())) {
+        pararLoop(ventoFrio, () => { ventoFrio = null; });
+        return;
+    }
+    const ctx = getAudioContext();
+    try {
+        const t = ctx.currentTime;
+        if (!ventoFrio) {
+            const l = { nos: [], gains: [], parando: false, token: 0 };
+            const camada = (branco, offset, tipo, f, q) => {
+                const g = fonteLoop(ctx, l, branco, offset, { tipo, f, q });
+                saida(ctx, g, 'sfx', 0.15);
+                return { g, f: l.nos[l.nos.length - 2] }; // [..., filtro, ganho]
+            };
+            l.corpo = camada(false, 0.2, 'lowpass', 340, 0.8);
+            l.uivo1 = camada(false, 0.8, 'bandpass', 520, 11);
+            l.uivo2 = camada(false, 1.4, 'bandpass', 860, 14);
+            l.po = camada(true, 0.5, 'highpass', 4200, 0.6);
+            ventoFrio = l;
+            frioRajadaAt = 0;
+            frioCristalAt = Date.now() + 2500;
+            frioGeloAt = Date.now() + rnd(8000, 20000);
+        }
+        retomarLoop(ventoFrio);
+        const agora = Date.now();
+        const m = (nevasca ? 1.9 : 1) * (abrigado ? 0.3 : 1);
+        if (agora >= frioRajadaAt) {
+            // nova "rajada": força e afinação do uivo mudam devagar
+            const dur = rnd(1.6, 4.2), forca = rnd(0.45, 1.25) * m;
+            frioRajadaAt = agora + dur * 1000;
+            ventoFrio.corpo.g.gain.setTargetAtTime(0.045 * forca, t, dur * 0.35);
+            ventoFrio.corpo.f.frequency.setTargetAtTime((abrigado ? 180 : 260) + 240 * forca, t, dur * 0.35);
+            ventoFrio.uivo1.g.gain.setTargetAtTime(0.085 * forca * forca, t, dur * 0.4);
+            ventoFrio.uivo1.f.frequency.setTargetAtTime(rnd(390, 680) * (0.85 + 0.2 * forca), t, dur * 0.45);
+            ventoFrio.uivo2.g.gain.setTargetAtTime(0.045 * Math.max(0, forca - 0.5), t, dur * 0.4);
+            ventoFrio.uivo2.f.frequency.setTargetAtTime(rnd(720, 1150), t, dur * 0.5);
+            ventoFrio.po.g.gain.setTargetAtTime((abrigado ? 0.0005 : 0.006) * forca * (nevasca ? 1.8 : 1), t, dur * 0.3);
+        }
+        if (!abrigado && !nevasca && agora >= frioCristalAt) {
+            frioCristalAt = agora + rnd(3500, 9000);
+            const pan = rnd(-0.8, 0.8), n = 2 + ((Math.random() * 3) | 0);
+            for (let i = 0; i < n; i++) {
+                const f = [2637, 3135.96, 3520, 4186, 4698.6][(Math.random() * 5) | 0];
+                tom(ctx, { t: t + i * rnd(0.07, 0.15), f0: f, dur: 0.7, vol: 0.011, atk: 0.003, pan, rev: 0.7 });
+            }
+        }
+        if (!abrigado && agora >= frioGeloAt) {
+            frioGeloAt = agora + rnd(14000, 34000);
+            tocarSom(SONS.gelo_estalo, { vol: rnd(0.3, 0.65), pan: rnd(-0.8, 0.8) });
+        }
+    } catch (e) {}
 }

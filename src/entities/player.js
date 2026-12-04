@@ -1,19 +1,19 @@
 // 🧍 JOGADOR: dados, inventário, uso de itens, pesca, construções de base e desenho
 
-import { SONS, tocarSom, tocarSomMolinete } from '../audio/sounds.js';
+import { SONS, tocarSom, tocarSomFlechaAcerto, tocarSomMolinete } from '../audio/sounds.js';
 import { getCamX, getCamY } from '../core/camera.js';
 import { HOTBAR_SIZE, MAP } from '../core/constants.js';
-import { LIMITES, getLimiteItem } from '../data/recipes.js';
+import { getLimiteItem } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
-import { drawItemPreview } from '../ui/drawings.js';
+import { drawItemPreview, desenharMachado, desenharPicareta, desenharMartelo, desenharLanca, desenharFaca, desenharEnxada, desenharTocha, desenharVaraPesca, desenharArco } from '../ui/drawings.js';
+import { isInRiver, mountains } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { arrows, canvas, isMobile, state } from '../core/state.js';
 import { createParticles } from './particles.js';
 import { hintSystem } from '../ui/hud.js';
 import { mouse } from '../ui/input.js';
 import { criarSacolaDeItens } from '../ui/menus.js';
-import { enviarDanoEstrutura, enviarEvento, enviarEstrutura, enviarEstruturaDestruida, enviarTiroFlecha, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
-
+import { enviarDanoEstrutura, enviarEvento, enviarEstrutura, enviarEstruturaDestruida, enviarTiroFlecha, estaOfflineMultiplayer, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
 export const player = {
   x: MAP / 2, 
   y: MAP / 2 - 2500, 
@@ -89,7 +89,8 @@ export function iniciarMinigamePesca() {
     g.prog = 0;
     g.folga = 0;
     g.fase = Math.random() * 6.28;
-    g.largura = 0.20 + Math.random() * 0.06;
+    const iqP = state.hookedFishIQ ?? 0.5;
+    g.largura = Math.max(0.14, Math.min(0.28, 0.26 - iqP * 0.11));
     g.alvo = 0.5;
     g.tensao = 0.5;
     g.jerk = 90 + Math.random() * 60;
@@ -114,13 +115,15 @@ export function pescaPuxar() {
 function finalizarPesca(sucesso, mensagem) {
     pescaGame.ativa = false;
     if (sucesso) {
-        const guardou = adicionarAoInventario("fish", 1);
+        const fishItem = state.hookedFishItem || "fish";
+        const nomePeixe = fishItem === "fish_big" ? "Peixe Nobre" : (fishItem === "fish_small" ? "Peixe Pequeno" : "Peixe");
+        const guardou = adicionarAoInventario(fishItem, 1);
         if (guardou) {
             enviarEvento("fish-caught", {}); // o mundo decide qual peixe saiu da água
             createParticles(player.x, player.y, "#ffffff", 14, 1.2, null, false, true);
             tocarSom(SONS.agua_anzol);
             tocarSom(SONS.pesca_sucesso);
-            hintSystem.show("FISGOU! +1 Peixe", "tip");
+            hintSystem.show(`FISGOU! +1 ${nomePeixe}`, "tip");
         } else {
             tocarSom(SONS.pesca_falha);
             hintSystem.show("INVENTÁRIO CHEIO! O peixe escapou.", "alert");
@@ -181,11 +184,13 @@ export function atualizarMinigamePesca(dt) {
 }
 // 🏹 Flecha batendo em obstáculo sólido (pedra, ouro, árvore, palmeira, cerca)
 export function flechaBateuEmObstaculo(a) {
-    const passos = Math.max(1, Math.ceil(Math.hypot(a.vx, a.vy) / 8));
-    const sx = a.x - a.vx, sy = a.y - a.vy;
+    const dx = a.vx * state.dt;
+    const dy = a.vy * state.dt;
+    const passos = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8));
+    const sx = a.x - dx, sy = a.y - dy;
     for (let p = 1; p <= passos; p++) {
-        const px = sx + a.vx * p / passos;
-        const py = sy + a.vy * p / passos;
+        const px = sx + dx * p / passos;
+        const py = sy + dy * p / passos;
         const perto = SpatialGrid.getNearby(px, py);
         for (let i = 0; i < perto.length; i++) {
             const res = perto[i];
@@ -202,7 +207,7 @@ export function flechaBateuEmObstaculo(a) {
                 if (tipo === "stone" || tipo === "gold" || tipo === "iron") {
                     createParticles(px, py, "#cfd8dc", 6, 1.4);
                     createParticles(px, py, "#ffeb3b", 4, 1.8); // faíscas
-                    tocarSom(SONS.ferramenta_fraca);
+                    tocarSomFlechaAcerto("pedra", px, py);
                 } else if (tipo === "wall_wood" || tipo === "gate_wood") {
                     if (!a.isRemote) {
                         res.hp -= a.damage || 15;
@@ -211,11 +216,11 @@ export function flechaBateuEmObstaculo(a) {
                     }
                     createParticles(px, py, "#8d6e63", 6, 1.3);
                     createParticles(px, py, "#ffeb3b", 3, 1.6);
-                    tocarSom(SONS.ferramenta_fraca);
-                }
-                 else {
+                    tocarSomFlechaAcerto("arvore", px, py);
+                } else {
                     createParticles(px, py, tipo === "palm" ? "#27ae60" : "#6d4c41", 6, 1.2);
                     createParticles(px, py, "#8d6e63", 3, 1.0);
+                    tocarSomFlechaAcerto("arvore", px, py);
                 }
                 return true;
             }
@@ -229,10 +234,11 @@ export function fecharAtaques() {
     player.attacking = false;
     player.attackProgress = 0;
 }
-export function adicionarAoInventario(itemId, quantidade = 1) {
+export function adicionarAoInventario(itemId, quantidade = 1, silencioso = false) {
     const maxStack = getLimiteItem(itemId);
+    let adicionouAlgo = false;
 
-    // 1. TENTA SOMAR SE O ITEM PUDER AGRUPAR (Ferramentas com limite 1 não entram aqui)
+    // 1. TENTA SOMAR EM SLOTS EXISTENTES ATÉ O LIMITE DO SLOT (ex.: 50 por slot)
     if (maxStack > 1) {
         for (let i = 0; i < player.slots.length; i++) {
             let s = player.slots[i];
@@ -241,23 +247,30 @@ export function adicionarAoInventario(itemId, quantidade = 1) {
                 let somar = Math.min(espaco, quantidade);
                 s.count += somar;
                 quantidade -= somar;
-                if (quantidade <= 0) return true;
+                adicionouAlgo = true;
+                if (quantidade <= 0) {
+                    sincronizarRecursosDaMochila();
+                    return true;
+                }
             }
         }
     }
 
-    // 2. PROCURA SLOT VAZIO (Ignora slot 0 da Mão)
+    // 2. PROCURA SLOT VAZIO
     while (quantidade > 0) {
         let slotVazio = player.slots.findIndex(s => s === null);
         if (slotVazio !== -1) {
             let colocar = Math.min(maxStack, quantidade);
             player.slots[slotVazio] = { id: itemId, count: colocar };
             quantidade -= colocar;
+            adicionouAlgo = true;
         } else {
-            hintSystem.show("MOCHILA CHEIA!", "alert");
+            if (adicionouAlgo) sincronizarRecursosDaMochila();
+            if (!silencioso) hintSystem.show("MOCHILA CHEIA!", "alert");
             return false;
         }
     }
+    sincronizarRecursosDaMochila();
     return true;
 }
 export function sincronizarRecursosDaMochila() {
@@ -272,16 +285,16 @@ export function sincronizarRecursosDaMochila() {
         else if (s.id === "sticks") sticks += s.count;
         else if (s.id === "feather") feather += s.count;
     }
-    player.wood = Math.min(LIMITES.recursos, wood);
-    player.stone = Math.min(LIMITES.recursos, stone);
-    player.iron = Math.min(LIMITES.recursos, iron);
-    player.gold = Math.min(LIMITES.recursos, gold);
-    player.sticks = Math.min(LIMITES.recursos, sticks);
-    player.feather = Math.min(LIMITES.penas, feather);
+    player.wood = wood;
+    player.stone = stone;
+    player.iron = iron;
+    player.gold = gold;
+    player.sticks = sticks;
+    player.feather = feather;
 }
 // ===================== 🏕️ TRIO DE BASE: LOCALIZADOR + CABANA + CAMA =====================
 export const ESTRUTURAS_BASE = ["base_marker", "cabin", "bed", "chest"];
-export const ESTRUTURAS_ATRAVESSAVEIS = ["base_marker", "cabin", "bed", "loot_bag"]; // o jogador e os bichos passam por cima (entrar na cabana!)
+export const ESTRUTURAS_ATRAVESSAVEIS = ["base_marker", "cabin", "bed", "loot_bag", "gravestone", "dropped_item"]; // jogador e bichos passam por cima
 export const marcadoresBase = [];          // referências aos localizadores colocados (para o minimapa)
 export const CORES_MARCADOR = [
     { nome: "Vermelho", cor: "#e74c3c" },
@@ -291,12 +304,109 @@ export const CORES_MARCADOR = [
     { nome: "Roxo",     cor: "#9b59b6" }
 ];
 export const corPicker = { ativo: false, marker: null };
+
+export function moverRecursoMapa(res, nx, ny) {
+    if (!res || !Number.isFinite(nx) || !Number.isFinite(ny)) return;
+    if (res.x !== nx || res.y !== ny) {
+        SpatialGrid.removeStatic(res);
+        if (state.mapResGrid) {
+            const oldKey = `${Math.floor(res.x / 500)},${Math.floor(res.y / 500)}`;
+            const oldCell = state.mapResGrid.get(oldKey);
+            if (oldCell) {
+                const idx = oldCell.indexOf(res);
+                if (idx !== -1) { oldCell[idx] = oldCell[oldCell.length - 1]; oldCell.pop(); }
+            }
+        }
+        if (res.ref && mountains.length > 0) {
+            const oldM = mountains.reduce((a, b) => Math.hypot(res.x - a.x, res.y - a.y) <= Math.hypot(res.x - b.x, res.y - b.y) ? a : b);
+            const newM = mountains.reduce((a, b) => Math.hypot(nx - a.x, ny - a.y) <= Math.hypot(nx - b.x, ny - b.y) ? a : b);
+            if (oldM && newM && oldM !== newM) {
+                const prop = res.type === "gold" ? "goldRocks" : (res.type === "iron" ? "ironRocks" : "stoneRocks");
+                const idxM = oldM[prop].indexOf(res.ref);
+                if (idxM !== -1) oldM[prop].splice(idxM, 1);
+                newM[prop].push(res.ref);
+            }
+            res.ref.x = nx;
+            res.ref.y = ny;
+        }
+        res.x = nx;
+        res.y = ny;
+        SpatialGrid.insertStatic(res);
+        if (state.mapResGrid) {
+            const newKey = `${Math.floor(nx / 500)},${Math.floor(ny / 500)}`;
+            if (!state.mapResGrid.has(newKey)) state.mapResGrid.set(newKey, []);
+            state.mapResGrid.get(newKey).push(res);
+        }
+    }
+}
+
+export function calcularPosicaoEstrutura(tipo, rawX, rawY, angle = 0) {
+    let x = rawX;
+    let y = rawY;
+    let encaixada = false;
+
+    if (tipo === "wall_wood" || tipo === "gate_wood") {
+        let cercaPerto = null;
+        let menorDist = 72; // raio de encaixe aumentado (antes era 48)
+        const perto = SpatialGrid.getNearby(rawX, rawY);
+        for (let i = 0; i < perto.length; i++) {
+            const r = perto[i];
+            if (!r.alive || (r.type !== "wall_wood" && r.type !== "gate_wood")) continue;
+            const d = Math.hypot(rawX - r.x, rawY - r.y);
+            if (d < menorDist) {
+                menorDist = d;
+                cercaPerto = r;
+            }
+        }
+        if (cercaPerto) {
+            encaixada = true;
+            const horizAlvo = Math.abs(Math.sin(cercaPerto.angle || 0)) < 0.1;
+            const horizAtual = Math.abs(Math.sin(angle || 0)) < 0.1;
+            if (horizAtual === horizAlvo) {
+                if (horizAlvo) {
+                    x = cercaPerto.x + (rawX >= cercaPerto.x ? 44 : -44);
+                    y = cercaPerto.y;
+                } else {
+                    x = cercaPerto.x;
+                    y = cercaPerto.y + (rawY >= cercaPerto.y ? 44 : -44);
+                }
+            } else {
+                x = cercaPerto.x + (rawX >= cercaPerto.x ? 22 : -22);
+                y = cercaPerto.y + (rawY >= cercaPerto.y ? 22 : -22);
+            }
+        }
+    }
+
+    const naAgua = isInRiver(x, y);
+    let bloqueado = false;
+    const pertoObs = SpatialGrid.getNearby(x, y);
+    for (let i = 0; i < pertoObs.length; i++) {
+        const r = pertoObs[i];
+        if (!r.alive || r.type === "stick" || r.type === "feather" || ESTRUTURAS_ATRAVESSAVEIS.includes(r.type)) continue;
+        const d = Math.hypot(x - r.x, y - r.y);
+        if ((tipo === "wall_wood" || tipo === "gate_wood") && (r.type === "wall_wood" || r.type === "gate_wood")) {
+            const horizR = Math.abs(Math.sin(r.angle || 0)) < 0.1;
+            const horizAtual = Math.abs(Math.sin(angle || 0)) < 0.1;
+            if (d < (horizR === horizAtual ? 38 : 20)) { bloqueado = true; break; }
+        } else if (d < ((r.r || 20) + 15)) {
+            bloqueado = true;
+            break;
+        }
+    }
+
+    return { x, y, encaixada, naAgua, bloqueado, valido: !naAgua && !bloqueado };
+}
 // ---------- Criação das estruturas ----------
 export function camaAtiva() {
     if (!player.respawnPoint) return null;
     return state.resources.find(r => r.alive && r.type === "bed" && r.id === player.respawnPoint.bedId) || null;
 }
 export function colocarEstruturaBase(tipo, x, y, fromNetwork = false, netObj = null) {
+    if (!fromNetwork && estaOfflineMultiplayer()) {
+        tocarSom(SONS.erro);
+        hintSystem.show("⚠️ Sem conexão! Aguarde reconectar para construir.", "alert");
+        return null;
+    }
     const id = netObj ? netObj.id : gerarIdEstrutura();
     const ownerId = netObj ? netObj.ownerId : getMeuSocketId();
     const clanId = netObj ? (netObj.clanId || null) : (player.clanId || null);
@@ -354,7 +464,10 @@ export function destruirEstrutura(res, fromNetwork = false) {
   res.alive = false;
   SpatialGrid.removeStatic(res);
   if (!fromNetwork && res.id !== undefined) enviarEstruturaDestruida(res.id);
-  if (res.type === "chest" && res.slots && res.slots.some(s => s)) criarSacolaDeItens(res.x, res.y, res.slots); // 🎒 itens caem no chão
+  if (!fromNetwork && !state.isMultiplayer && res.type === "chest" && res.slots && res.slots.some(s => s)) {
+    criarSacolaDeItens(res.x, res.y, res.slots);
+  }
+   // 🎒 itens caem no chão
   createParticles(res.x, res.y, res.type === "campfire" ? "#e67e22" : "#8d6e63", 14, 1.6);
   createParticles(res.x, res.y, "#5d4037", 10, 1.2);
   if (res.type === "campfire") createParticles(res.x, res.y, "#9e9e9e", 8, 0.8); // cinzas
@@ -431,7 +544,9 @@ function usarItem(index) {
         "pepper":     { f: 4,  h: 2, s: 300,   cd: 120 }, // +25% velocidade por 5s
         "coconut":    { f: 20, h: 5,           cd: 180 }, // 3 segundos de pausa
         "small_meat": { f: 20, h: 5,           cd: 180 }, // carne de pássaro/filhote
-        "fish":       { f: 40, h: 10,          cd: 240 }, // 4 segundos de pausa
+        "fish_small": { f: 22, h: 5,           cd: 150 }, // peixe pequeno/fácil
+        "fish":       { f: 40, h: 10,          cd: 240 }, // peixe médio (4s de pausa)
+        "fish_big":   { f: 65, h: 18,          cd: 300 }, // peixe nobre/predador (5s de pausa)
         "meat":       { f: 50, h: 10,          cd: 270 }  // 50 de comida (1/2 da barra) e 4.5s de pausa
     };
 
@@ -458,7 +573,7 @@ function usarItem(index) {
 }
 export function tentarComerFruta() {
     const item = player.slots[state.activeSlot];
-    const consumiveis = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "coconut"];
+    const consumiveis = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut"];
     if (item && consumiveis.includes(item.id)) {
         player.eatingItem = item.id;
         player.isLastFruit = (item.count <= 1);
@@ -492,25 +607,100 @@ export function gastarDoInventario(itemId, quantidade) {
             }
         }
     }
+    sincronizarRecursosDaMochila();
 }
+export function espacoDisponivelPara(itemId) {
+    const maxStack = getLimiteItem(itemId);
+    let espaco = 0;
+    for (let i = 0; i < player.slots.length; i++) {
+        const s = player.slots[i];
+        if (!s) espaco += maxStack;
+        else if (s.id === itemId && s.count < maxStack) espaco += (maxStack - s.count);
+    }
+    return espaco;
+}
+
+export function droparItemDaMao(slotIndex = state.activeSlot, tudo = false) {
+    if (!state.isGameStarted || player.dead || estaOfflineMultiplayer()) return false;
+    const s = player.slots[slotIndex];
+    if (!s || s.count <= 0) return false;
+    const qtd = tudo ? s.count : 1;
+    const itemDrop = { id: s.id, count: qtd };
+    s.count -= qtd;
+    if (s.count <= 0) player.slots[slotIndex] = null;
+    if (slotIndex === state.activeSlot) {
+        const novo = player.slots[state.activeSlot];
+        player.weapon = getWeaponIndexFromKey(novo ? novo.id : "hand");
+    }
+    sincronizarRecursosDaMochila();
+    const dx = player.x + Math.cos(player.angle || 0) * 42;
+    const dy = player.y + Math.sin(player.angle || 0) * 42;
+    enviarEvento("drop-item", { x: dx, y: dy, item: itemDrop });
+    tocarSom(SONS.item_dropar);
+    return true;
+}
+
+export function droparItemArrastado() {
+    if (!player.draggingItem || !state.isGameStarted || player.dead || estaOfflineMultiplayer()) return false;
+    const itemDrop = { id: player.draggingItem.id, count: player.draggingItem.count };
+    player.draggingItem = null;
+    player.draggingSourceIndex = null;
+    player.draggingFromChest = null;
+    player.draggingSourceChestIndex = null;
+    const ativo = player.slots[state.activeSlot];
+    player.weapon = getWeaponIndexFromKey(ativo ? ativo.id : "hand");
+    sincronizarRecursosDaMochila();
+    const dx = player.x + Math.cos(player.angle || 0) * 42;
+    const dy = player.y + Math.sin(player.angle || 0) * 42;
+    enviarEvento("drop-item", { x: dx, y: dy, item: itemDrop });
+    tocarSom(SONS.item_dropar);
+    return true;
+}
+
+export function criarLapideAoMorrer() {
+    const items = [];
+    if (player.draggingItem && player.draggingItem.id && player.draggingItem.count > 0) {
+        items.push({ id: player.draggingItem.id, count: player.draggingItem.count });
+    }
+    for (let i = 0; i < player.slots.length; i++) {
+        const s = player.slots[i];
+        if (s && s.id && s.count > 0) items.push({ id: s.id, count: s.count });
+        player.slots[i] = null;
+    }
+    player.draggingItem = null;
+    player.draggingSourceIndex = null;
+    player.draggingFromChest = null;
+    player.draggingSourceChestIndex = null;
+    player.weapon = 0;
+    player.accessory = null;
+    state.inventoryOpen = false;
+    state.craftingOpen = false;
+    state.activeChest = null;
+    state.placingStructure = null;
+    sincronizarRecursosDaMochila();
+    enviarEvento("create-gravestone", { x: player.x, y: player.y, items, ownerName: player.name });
+}
+
 export function cancelarPescaria() {
     const estavaPescando = state.isFishing || pescaGame.ativa;
     pescaGame.ativa = false;
     state.isFishing = false;
     state.fishBite = false;
+    state.hookedFishItem = null;
     player.attacking = false;
     player.attackProgress = 0;
     // Solta o peixe preso: o mundo faz ele fugir
     if (estavaPescando) enviarEvento("fish-released", {});
 }
 // --- FUNÇÃO AUXILIAR DE PESCA CORRIGIDA (DESTRAVA O ATAQUE IMEDIATAMENTE) ---
-export function resetPesca() {
+export function resetPesca(avisarSoltura = true) {
     const estavaPescando = state.isFishing || pescaGame.ativa;
     pescaGame.ativa = false;
-    if (estavaPescando) enviarEvento("fish-released", {}); // sem efeito se o peixe já foi pescado
+    if (estavaPescando && avisarSoltura) enviarEvento("fish-released", {});
 
     state.isFishing = false;
     state.fishBite = false;
+    state.hookedFishItem = null;
     player.attacking = false;
     player.attackProgress = 0;
     player.atkTimer = 0;
@@ -536,21 +726,8 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
   if (targetAccessory === "torch" && targetWeapon !== 6) {
      ctxRef.save();
      const torchX = targetRadius - 15;
-     const torchY = 0; 
-
-     ctxRef.fillStyle = "#5d4037";
-     ctxRef.fillRect(torchX, torchY - 3, 15, 6);
-      
-     const flicker = Math.sin(Date.now() * 0.02) * 4;
-     ctxRef.fillStyle = "#ff7043";
-     ctxRef.beginPath();
-     ctxRef.arc(torchX + 15, torchY, 8 + flicker/2, 0, Math.PI * 2);
-     ctxRef.fill();
-      
-     ctxRef.fillStyle = "#fff176";
-     ctxRef.beginPath();
-     ctxRef.arc(torchX + 15, torchY, 4, 0, Math.PI * 2);
-     ctxRef.fill();
+     ctxRef.translate(torchX, 0);
+     desenharTocha(ctxRef, 15);
      ctxRef.restore();
   }
 
@@ -569,7 +746,7 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
 
       if (key) {
           const offSoco = player.attackProgress * 15;
-          const visiveis = ["apple", "grape", "pepper", "sticks", "stone", "gold", "wood", "meat", "small_meat", "fish", "coconut", "arrow"];
+          const visiveis = ["apple", "grape", "pepper", "sticks", "stone", "gold", "wood", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut", "arrow"];
 
           if (visiveis.includes(key)) {
               ctxRef.save();
@@ -604,14 +781,43 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
       }
   }
 
-  // --- 3. DEFINIÇÃO DE CORES DAS FERRAMENTAS ---
-  const isStone = (targetWeapon === 3 || targetWeapon === 4 || targetWeapon === 9);
-  const isIron = (targetWeapon === 15 || targetWeapon === 16 || targetWeapon === 17);
-  const isGold = (targetWeapon === 10 || targetWeapon === 11 || targetWeapon === 12 || targetWeapon === 13);
-  const headColor = isGold ? "#f1c40f" : (isIron ? "#cfd8dc" : (isStone ? "#7f8c8d" : "#8d6e63"));
-  const woodColor = "#5d4037";
+  // --- 2.5 RASTRO DO GOLPE (arco de ar cortado / estocada da lança) ---
+  if (targetProgress > 0.02 && w.style !== "hand") {
+      const pr = targetProgress;
+      const corRastro = (targetWeapon === 6) ? "255,160,60" : "255,255,255";
+      ctxRef.save();
+      ctxRef.lineCap = "round";
+      if (w.style === "axe" || w.style === "pickaxe" || w.style === "hammer" || w.style === "knife" || w.style === "hoe" || w.style === "torch") {
+          const raio = targetRadius + (w.style === "knife" ? 28 : 34);
+          const fim = 1.25 * (1 - pr) + 0.1;
+          for (let k = 0; k < 3; k++) {
+              ctxRef.strokeStyle = `rgba(${corRastro},${(0.32 - k * 0.09) * pr})`;
+              ctxRef.lineWidth = 7 - k * 2.4;
+              ctxRef.beginPath();
+              ctxRef.arc(0, 0, raio + k * 2, -0.35, fim, false);
+              ctxRef.stroke();
+          }
+      } else if (w.style === "spear") {
+          const ini = targetRadius + 24 + off;
+          for (let k = 0; k < 3; k++) {
+              ctxRef.strokeStyle = `rgba(255,255,255,${(0.3 - k * 0.08) * pr})`;
+              ctxRef.lineWidth = 2.4 - k * 0.6;
+              ctxRef.beginPath();
+              ctxRef.moveTo(ini - 20 - k * 10, 8 + (k - 1) * 4);
+              ctxRef.lineTo(ini + 36, 6 + (k - 1) * 1.2);
+              ctxRef.stroke();
+          }
+      }
+      ctxRef.restore();
+  }
 
-  const isTwoHanded = (w.style === "axe" || w.style === "pickaxe");
+  // --- 3. FERRAMENTAS (desenhos detalhados vindos de drawings.js) ---
+  const isStone = (targetWeapon === 3 || targetWeapon === 4 || targetWeapon === 9 || targetWeapon === 18);
+  const isIron = (targetWeapon === 15 || targetWeapon === 16 || targetWeapon === 17 || targetWeapon === 20);
+  const isGold = (targetWeapon === 10 || targetWeapon === 11 || targetWeapon === 12 || targetWeapon === 13 || targetWeapon === 21);
+  const material = isGold ? "gold" : (isIron ? "iron" : (isStone ? "stone" : "wood"));
+
+  const isTwoHanded = (w.style === "axe" || w.style === "pickaxe" || w.style === "hammer");
 
   // =========================================================================
   // 🪓 MACHADO E ⛏️ PICARETA (MÃOS AFASTADAS + RESPIRO + GOLPE 90°)
@@ -634,9 +840,14 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
 
       const posX = 0;
 
-      // A) AS DUAS MÃOS (Com borda cinza escura suave estilo Zombs.io)
+      // A) FERRAMENTA (cabo, cabeça e detalhes por material)
+      if (w.style === "axe") desenharMachado(ctxRef, material);
+      else if (w.style === "hammer") desenharMartelo(ctxRef, material);
+      else desenharPicareta(ctxRef, material);
+
+      // B) AS DUAS MÃOS POR CIMA DO CABO (agarrando, borda cinza escura estilo Zombs.io)
       ctxRef.fillStyle = "#d2b48c";
-      ctxRef.strokeStyle = "#3a3a3a"; // Borda cinza suave estilo Zombs
+      ctxRef.strokeStyle = "#3a3a3a";
       ctxRef.lineWidth = 2;
 
       // Mão Direita
@@ -651,101 +862,108 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
       ctxRef.fill();
       ctxRef.stroke();
 
-      // B) O GRAVETO/CABO DEITADO PARA A ESQUERDA
-      ctxRef.fillStyle = woodColor;
-      ctxRef.fillRect(posX, -40, 6, 58);
-
-      // C) LÂMINA DO MACHADO OU CABEÇA DA PICARETA
-      if (w.style === "axe") {
-          // --- MACHADO 100% INTACTO ---
-          ctxRef.fillStyle = headColor;
+      // Dedos (marcas de aperto)
+      ctxRef.strokeStyle = "rgba(58,58,58,0.55)";
+      ctxRef.lineWidth = 1;
+      [14, -14].forEach(hy => {
           ctxRef.beginPath();
-          ctxRef.moveTo(posX, -40);
-          ctxRef.lineTo(posX + 6, -40);
-          ctxRef.lineTo(posX + 21, -43); 
-          ctxRef.lineTo(posX + 21, -24); 
-          ctxRef.lineTo(posX + 6, -27);  
-          ctxRef.closePath();
-          ctxRef.fill();
-
-          ctxRef.strokeStyle = "rgba(255, 255, 255, 0.85)";
-          ctxRef.lineWidth = 2.2;
-          ctxRef.beginPath();
-          ctxRef.moveTo(posX + 21, -43);
-          ctxRef.lineTo(posX + 21, -24);
+          ctxRef.moveTo(posX + 6.5, hy - 3); ctxRef.lineTo(posX + 8.5, hy - 3);
+          ctxRef.moveTo(posX + 6.8, hy);     ctxRef.lineTo(posX + 9, hy);
+          ctxRef.moveTo(posX + 6.5, hy + 3); ctxRef.lineTo(posX + 8.5, hy + 3);
           ctxRef.stroke();
-      } 
-      else if (w.style === "pickaxe") {
-          // --- CABEÇA DA PICARETA ---
-          ctxRef.fillStyle = headColor;
-          ctxRef.beginPath();
-          ctxRef.moveTo(posX - 24, -24);
-          ctxRef.quadraticCurveTo(posX + 3, -58, posX + 30, -24);
-          ctxRef.lineTo(posX + 26, -28);
-          ctxRef.quadraticCurveTo(posX + 3, -42, posX - 20, -28);
-          ctxRef.closePath();
-          ctxRef.fill();
-      }
+      });
 
       ctxRef.restore();
   }
-  else if (w.style !== "hand") {
-      // (Outras ferramentas de 1 mão: faca, enxada, lança, tocha, vara, arco)
-      if(w.style === "knife") {
-          ctxRef.fillStyle = woodColor;
-          ctxRef.fillRect(targetRadius + off, -1.5, 15, 3); 
-          ctxRef.fillStyle = "#2d2d2d";
-          ctxRef.fillRect(targetRadius + off + 14, -5, 2.5, 10); 
-          ctxRef.fillStyle = headColor;
-          ctxRef.beginPath();
-          ctxRef.moveTo(targetRadius + off + 16, -2);
-          ctxRef.lineTo(targetRadius + off + 31, -2); 
-          ctxRef.quadraticCurveTo(targetRadius + off + 37, 0, targetRadius + off + 31, 2);
-          ctxRef.lineTo(targetRadius + off + 16, 2);
-          ctxRef.closePath();
-          ctxRef.fill();
+  const desenharMao = (hx, hy) => {
+      ctxRef.save();
+      ctxRef.translate(hx, hy);
+      ctxRef.fillStyle = "#d9bd94";
+      ctxRef.beginPath(); ctxRef.arc(0, 0, 7, 0, Math.PI * 2); ctxRef.fill();
+      ctxRef.strokeStyle = "#3a3a3a"; ctxRef.lineWidth = 1.8; ctxRef.stroke();
+      ctxRef.fillStyle = "rgba(255,255,255,0.22)";
+      ctxRef.beginPath(); ctxRef.arc(-2, -2, 3, 0, Math.PI * 2); ctxRef.fill();
+      ctxRef.restore();
+  };
+
+  let maosTool = null;
+
+  if (!isTwoHanded && w.style !== "hand") {
+      if (w.style === "knife") {
+          const p = targetProgress > 0 ? 1 - targetProgress : 0;
+          const swing = targetProgress > 0 ? Math.sin(p * Math.PI) : 0;
+          const kx = targetRadius - 4 + swing * 12;
+          const ky = 14;
+          ctxRef.save();
+          ctxRef.translate(kx, ky);
+          ctxRef.rotate(-0.24 + swing * 0.45);
+          desenharFaca(ctxRef, material);
+          ctxRef.restore();
+          maosTool = [{ x: targetRadius - 1, y: -13 }, { x: kx + 4, y: ky }];
       }
-      else if(w.style === "hoe") {
-          ctxRef.fillStyle = woodColor;
-          ctxRef.fillRect(targetRadius + off, -2, 38, 4);
-          ctxRef.fillStyle = headColor;
-          ctxRef.fillRect(targetRadius + off + 34, -10, 8, 20);
+      else if (w.style === "hoe") {
+          const p = targetProgress > 0 ? 1 - targetProgress : 0;
+          const swing = targetProgress > 0 ? Math.sin(p * Math.PI) : 0;
+          const ang = -0.22 + swing * 0.95;
+          const hx = targetRadius - 6 + swing * 10;
+          const hy = 12;
+          ctxRef.save();
+          ctxRef.translate(hx, hy);
+          ctxRef.rotate(ang);
+          desenharEnxada(ctxRef, material);
+          ctxRef.restore();
+          maosTool = [
+              { x: hx + Math.cos(ang) * 9,  y: hy + Math.sin(ang) * 9 },
+              { x: hx + Math.cos(ang) * 26, y: hy + Math.sin(ang) * 26 }
+          ];
       }
-      else if(w.style === "spear") {
-          ctxRef.fillStyle = woodColor;
-          ctxRef.fillRect(targetRadius + off, -2, 60, 4); 
-          ctxRef.fillStyle = headColor;
-          ctxRef.beginPath();
-          ctxRef.moveTo(targetRadius + 60 + off, -6);
-          ctxRef.lineTo(targetRadius + 75 + off, 0);
-          ctxRef.lineTo(targetRadius + 60 + off, 6);
-          ctxRef.fill();
+      else if (w.style === "spear") {
+          // Segurada ao lado do corpo (y = +13) com as 2 mãos no cabo, apontando para a mira
+          const p = targetProgress > 0 ? 1 - targetProgress : 0;
+          const thrust = targetProgress > 0 ? Math.sin(p * Math.PI) * 26 : 0;
+          const sx = targetRadius - 24 + thrust;
+          const sy = 13;
+          const angLanca = -0.08;
+          ctxRef.save();
+          ctxRef.translate(sx, sy);
+          ctxRef.rotate(angLanca);
+          desenharLanca(ctxRef, material, 60);
+          ctxRef.restore();
+          maosTool = [
+              { x: sx + Math.cos(angLanca) * 14, y: sy + Math.sin(angLanca) * 14 },
+              { x: sx + Math.cos(angLanca) * 36, y: sy + Math.sin(angLanca) * 36 }
+          ];
       }
-      else if(w.style === "torch") {
+      else if (w.style === "torch") {
           const offT = targetProgress * 15;
-          ctxRef.fillStyle = "#5d4037";
-          ctxRef.fillRect(targetRadius + offT, -3, 25, 6);
-          const flicker = Math.sin(Date.now() * 0.02) * 4;
-          ctxRef.fillStyle = "#ff7043";
-          ctxRef.beginPath();
-          ctxRef.arc(targetRadius + 25 + offT, 0, 8 + flicker/2, 0, Math.PI * 2);
-          ctxRef.fill();
-          ctxRef.fillStyle = "#fff176";
-          ctxRef.beginPath();
-          ctxRef.arc(targetRadius + 25 + offT, 0, 4, 0, Math.PI * 2);
-          ctxRef.fill();
+          const tx = targetRadius - 10 + offT;
+          const ty = 14;
+          ctxRef.save();
+          ctxRef.translate(tx, ty);
+          ctxRef.rotate(-0.08);
+          desenharTocha(ctxRef, 25);
+          ctxRef.restore();
+          maosTool = [{ x: targetRadius, y: -14 }, { x: tx + 11, y: ty - 1 }];
       }
-      else if(w.style === "fishing_rod") {
-          const offF = targetProgress * 20;
-          ctxRef.fillStyle = "#8b4513";
-          ctxRef.fillRect(targetRadius + offF, -2, 70, 4); 
-          ctxRef.fillStyle = "#5d4037";
-          ctxRef.fillRect(targetRadius + 70 + offF, -1, 15, 2);
+      else if (w.style === "fishing_rod") {
+          const offF = targetProgress * 18;
+          const fx = targetRadius - 6 + offF;
+          const fy = 13;
+          const angVara = -0.08;
+          ctxRef.save();
+          ctxRef.translate(fx, fy);
+          ctxRef.rotate(angVara);
+          desenharVaraPesca(ctxRef);
+          ctxRef.restore();
+          maosTool = [
+              { x: fx + Math.cos(angVara) * 7,  y: fy + Math.sin(angVara) * 7 },
+              { x: fx + Math.cos(angVara) * 20, y: fy + Math.sin(angVara) * 20 }
+          ];
 
           const isLocalPesca = (target === player && state.isFishing);
           if (isLocalPesca) {
-              const pontaX = targetRadius + 85 + offF;
-              const pontaY = 0;
+              const pontaX = fx + Math.cos(angVara) * 85;
+              const pontaY = fy + Math.sin(angVara) * 85;
               const dx = player.anzolDestX - player.x;
               const dy = player.anzolDestY - player.y;
               const localAnzolX = dx * Math.cos(-player.angle) - dy * Math.sin(-player.angle);
@@ -755,60 +973,69 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
               ctxRef.strokeStyle = "rgba(255, 255, 255, 0.5)";
               ctxRef.lineWidth = 1;
               ctxRef.beginPath();
-              ctxRef.moveTo(pontaX, pontaY); 
+              ctxRef.moveTo(pontaX, pontaY);
               ctxRef.lineTo(localAnzolX, localAnzolY);
               ctxRef.stroke();
 
-              ctxRef.fillStyle = (state.fishBite && Math.floor(Date.now()/200)%2) ? "#fff" : "#ff4d4d";
+              const piscando = (state.fishBite && Math.floor(Date.now() / 200) % 2);
+              ctxRef.fillStyle = piscando ? "#fff" : "#ff4d4d";
               ctxRef.beginPath();
               ctxRef.arc(localAnzolX, localAnzolY, 4, 0, Math.PI * 2);
               ctxRef.fill();
+              ctxRef.fillStyle = piscando ? "#ff4d4d" : "#ffffff";
+              ctxRef.beginPath();
+              ctxRef.arc(localAnzolX, localAnzolY, 4, 0, Math.PI);
+              ctxRef.fill();
+              ctxRef.strokeStyle = "rgba(0,0,0,0.5)";
+              ctxRef.lineWidth = 1;
+              ctxRef.beginPath();
+              ctxRef.arc(localAnzolX, localAnzolY, 4, 0, Math.PI * 2);
+              ctxRef.stroke();
               ctxRef.restore();
           }
       }
-      else if(w.style === "bow") {
-          ctxRef.strokeStyle = "#8b4513";
-          ctxRef.lineWidth = 4;
-          ctxRef.beginPath();
-          ctxRef.arc(targetRadius + 5, 0, 25, -Math.PI/2, Math.PI/2);
-          ctxRef.stroke();
-          const tension = (target === player ? (player.bowCharge || 0) : 0) * 18;
-          ctxRef.strokeStyle = "#eee";
-          ctxRef.lineWidth = 1;
-          ctxRef.beginPath();
-          ctxRef.moveTo(targetRadius + 5, -25);
-          ctxRef.lineTo(targetRadius + 5 - tension, 0);
-          ctxRef.lineTo(targetRadius + 5, 25);
-          ctxRef.stroke();
+      else if (w.style === "bow") {
+          const carga = (target === player ? (player.bowCharge || 0) : 0);
+          const tension = carga * 18;
+          const bx = targetRadius - 4;
+          ctxRef.save();
+          ctxRef.translate(bx, 0);
+          desenharArco(ctxRef, tension, carga > 0.02);
+          ctxRef.restore();
+          maosTool = [
+              { x: bx + 25, y: 0 }, // mão da frente segurando o punho do arco
+              carga > 0.02 ? { x: bx - tension, y: 3 } : { x: targetRadius, y: 14 } // mão de trás puxando a corda
+          ];
       }
   }
 
   // --- 4. CORPO DO PLAYER COM BORDA ESTILO ZOMBS.IO ---
-  ctxRef.fillStyle = "#d2b48c"; 
-  ctxRef.beginPath(); 
-  ctxRef.arc(0, 0, targetRadius, 0, Math.PI*2); 
+  const gCorpo = ctxRef.createRadialGradient(-targetRadius * 0.35, -targetRadius * 0.35, 2, 0, 0, targetRadius);
+  gCorpo.addColorStop(0, "#e8d0aa");
+  gCorpo.addColorStop(1, "#c9a878");
+  ctxRef.fillStyle = gCorpo;
+  ctxRef.beginPath();
+  ctxRef.arc(0, 0, targetRadius, 0, Math.PI * 2);
   ctxRef.fill();
-  // Borda cinza escura suave (2px)
+  ctxRef.fillStyle = "rgba(255,255,255,0.16)";
+  ctxRef.beginPath();
+  ctxRef.arc(-targetRadius * 0.28, -targetRadius * 0.3, targetRadius * 0.42, 0, Math.PI * 2);
+  ctxRef.fill();
+  if (target.hitTimer > 0) {
+      ctxRef.fillStyle = "rgba(255,50,50,0.38)";
+      ctxRef.beginPath(); ctxRef.arc(0, 0, targetRadius, 0, Math.PI * 2); ctxRef.fill();
+  }
   ctxRef.strokeStyle = "#3a3a3a";
   ctxRef.lineWidth = 2.2;
+  ctxRef.beginPath(); ctxRef.arc(0, 0, targetRadius, 0, Math.PI * 2);
   ctxRef.stroke();
-  
-  // --- 5. MÃOS PADRÃO (SÓ SÃO DESENHADAS SE NÃO ESTIVER USANDO MACHADO/PICARETA) ---
-  if (!isTwoHanded) {
-      const hands = [{x: targetRadius, y: -14}, {x: targetRadius, y: 14}];
-      hands.forEach(h => {
-          ctxRef.save(); 
-          ctxRef.translate(h.x + off, h.y);
-          ctxRef.fillStyle = "#d2b48c"; 
-          ctxRef.beginPath(); 
-          ctxRef.arc(0, 0, 7, 0, Math.PI*2); 
-          ctxRef.fill();
-          // Borda nas mãos também
-          ctxRef.strokeStyle = "#3a3a3a";
-          ctxRef.lineWidth = 1.8;
-          ctxRef.stroke();
-          ctxRef.restore();
-      });
+
+  // --- 5. MÃOS SEGURANDO A FERRAMENTA (ou mãos livres dando soco) ---
+  if (maosTool) {
+      maosTool.forEach(h => desenharMao(h.x, h.y));
+  } else if (!isTwoHanded) {
+      desenharMao(targetRadius + off, -14);
+      desenharMao(targetRadius + off, 14);
   }
   
   ctxRef.restore();

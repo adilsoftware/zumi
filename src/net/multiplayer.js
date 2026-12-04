@@ -1,5 +1,5 @@
 import { io } from "https://cdn.socket.io/4.8.4/socket.io.esm.min.js";
-import { ESTRUTURAS_BASE, colocarEstruturaBase, drawPlayer, marcadoresBase, player } from '../entities/player.js';
+import { ESTRUTURAS_BASE, colocarEstruturaBase, drawPlayer, fecharAtaques, marcadoresBase, player } from '../entities/player.js';
 import { EVENTOS_DO_SIM, aplicarEstadoMundo, aplicarExtrasMundo, ingerirFauna, interpolarFauna, tratarEventoSim } from './simEvents.js';
 import { arrows, canvas, isMobile, jaguars, state } from '../core/state.js';
 import { createParticles } from '../entities/particles.js';
@@ -8,6 +8,7 @@ import { SpatialGrid } from '../world/spatialGrid.js';
 import { hintSystem } from '../ui/hud.js';
 import { limparTextoChat } from './nameFilter.js';
 
+const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const SERVERS = {
     brasil:    { name: "🇧🇷 Brasil", room: "brasil", url: null },
     argentina: { name: "🇦🇷 Argentina", room: "argentina", url: null },
@@ -20,6 +21,27 @@ let socket = null;
 let onWorldInitCallback = null;
 let pendingJoin = null;
 let onServerFullCallback = null;
+let jaEntrouNoMundo = false;
+let estavaDesconectado = false;
+let ultimoEnvioPosAt = 0;
+let ultimoAttackingEnviado = false;
+
+function getSessionToken() {
+    try {
+        let tok = sessionStorage.getItem("zumi_session_token");
+        if (!tok) {
+            tok = "s_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+            sessionStorage.setItem("zumi_session_token", tok);
+        }
+        return tok;
+    } catch (e) {
+        return "s_" + Math.random().toString(36).slice(2);
+    }
+}
+
+export function estaOfflineMultiplayer() {
+    return Boolean(state.isMultiplayer && (!socket || !socket.connected));
+}
 
 export { aplicarEstadoMundo, aplicarExtrasMundo };
 
@@ -43,11 +65,11 @@ function renderizarToastCla() {
     box.style.display = "flex";
     box.innerHTML = `
         <div style="font-size:13px; font-weight:bold; text-align:center;">
-            🛡️ <span style="color:#f1c40f;">${req.requesterName}</span> quer entrar no seu clã!
+            🛡️ <span style="color:#f1c40f;">${escHtml(req.requesterName)}</span> quer entrar no seu clã!
         </div>
         <div style="display:flex; gap:8px; justify-content:center;">
-            <button onclick="responderPedidoCla('${req.clanId}','${req.requesterId}',true)" style="background:#2ecc71; border:none; color:#fff; padding:5px 14px; border-radius:8px; font-weight:bold; cursor:pointer;">Aceitar</button>
-            <button onclick="responderPedidoCla('${req.clanId}','${req.requesterId}',false)" style="background:#e74c3c; border:none; color:#fff; padding:5px 14px; border-radius:8px; font-weight:bold; cursor:pointer;">Recusar</button>
+            <button onclick="responderPedidoCla('${escHtml(req.clanId)}','${escHtml(req.requesterId)}',true)" style="background:#2ecc71; border:none; color:#fff; padding:5px 14px; border-radius:8px; font-weight:bold; cursor:pointer;">Aceitar</button>
+            <button onclick="responderPedidoCla('${escHtml(req.clanId)}','${escHtml(req.requesterId)}',false)" style="background:#e74c3c; border:none; color:#fff; padding:5px 14px; border-radius:8px; font-weight:bold; cursor:pointer;">Recusar</button>
         </div>
     `;
 }
@@ -108,7 +130,7 @@ export function atualizarUICla() {
         if (myMembers) {
             myMembers.innerHTML = meuCla.members.map(m =>
                 `<div style="background:rgba(255,255,255,0.06); padding:7px 10px; border-radius:8px; font-size:14px; display:flex; justify-content:space-between;">
-                    <span>${m.name}</span>
+                    <span>${escHtml(m.name)}</span>
                     <span style="color:#2ecc71; font-size:12px;">${m.id === meuCla.ownerId ? "👑 Líder" : "Membro"}</span>
                 </div>`
             ).join("");
@@ -120,10 +142,10 @@ export function atualizarUICla() {
                 reqBox.innerHTML = `<div style="font-size:12px; font-weight:bold; color:#f1c40f;">Pedidos pendentes (${pedidos.length}):</div>` +
                     pedidos.map(r =>
                         `<div style="background:rgba(241,196,15,0.12); padding:6px 10px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                            <span style="font-size:13px;">${r.name}</span>
+                            <span style="font-size:13px;">${escHtml(r.name)}</span>
                             <div style="display:flex; gap:5px;">
-                                <button onclick="responderPedidoCla('${meuCla.id}','${r.id}',true)" style="background:#2ecc71; border:none; color:#fff; padding:4px 9px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12px;">✓</button>
-                                <button onclick="responderPedidoCla('${meuCla.id}','${r.id}',false)" style="background:#e74c3c; border:none; color:#fff; padding:4px 9px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12px;">✕</button>
+                                <button onclick="responderPedidoCla('${escHtml(meuCla.id)}','${escHtml(r.id)}',true)" style="background:#2ecc71; border:none; color:#fff; padding:4px 9px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12px;">✓</button>
+                                <button onclick="responderPedidoCla('${escHtml(meuCla.id)}','${escHtml(r.id)}',false)" style="background:#e74c3c; border:none; color:#fff; padding:4px 9px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12px;">✕</button>
                             </div>
                         </div>`
                     ).join("");
@@ -148,10 +170,10 @@ export function atualizarUICla() {
                     const jaPediu = pendingClanRequests.has(c.id) || (c.requests || []).some(r => r.id === meuId);
                     return `<div style="background:rgba(255,255,255,0.06); padding:8px 10px; border-radius:10px; display:flex; justify-content:space-between; align-items:center;">
                         <div>
-                            <strong style="color:#2ecc71;">[${c.tag}]</strong> ${c.name}
+                            <strong style="color:#2ecc71;">[${escHtml(c.tag)}]</strong> ${escHtml(c.name)}
                             <span style="color:#95a5a6; font-size:12px;">(${c.members.length})</span>
                         </div>
-                        <button ${jaPediu ? "disabled" : `onclick="entrarNoCla('${c.id}')"`} style="background:${jaPediu ? "#555" : "#3498db"}; border:none; color:#fff; padding:5px 12px; border-radius:8px; font-weight:bold; cursor:${jaPediu ? "not-allowed" : "pointer"};">${jaPediu ? "Pedido enviado" : "Pedir entrada"}</button>
+                        <button ${jaPediu ? "disabled" : `onclick="entrarNoCla('${escHtml(c.id)}')"`} style="background:${jaPediu ? "#555" : "#3498db"}; border:none; color:#fff; padding:5px 12px; border-radius:8px; font-weight:bold; cursor:${jaPediu ? "not-allowed" : "pointer"};">${jaPediu ? "Pedido enviado" : "Pedir entrada"}</button>
                     </div>`;
                 }).join("");
             }
@@ -220,33 +242,34 @@ export function sincronizarEntidadesRede(ent) {
                 item.targetX = s.x; item.targetY = s.y; item.targetAngle = s.angle || 0;
             } else {
                 item.targetX = s.x; item.targetY = s.y; item.targetAngle = s.angle || 0;
-                Object.assign(item, {
-                    hp: s.hp, maxHp: s.maxHp, r: s.r,
-                    type: s.type ?? item.type,
-                    clothesVariant: s.clothesVariant ?? item.clothesVariant,
-                    attackProgress: s.attackProgress ?? item.attackProgress,
-                    fuse: s.fuse ?? item.fuse,
-                    estado: s.estado ?? item.estado,
-                    isDashing: s.isDashing ?? item.isDashing,
-                    burning: Boolean(s.burning),
-                    mutation: s.mutation ?? item.mutation ?? null,
-                    isLeader: s.ld !== undefined ? Boolean(s.ld) : Boolean(item.isLeader),
-                    dashState: s.dashState ?? item.dashState ?? "idle",
-                    isMad: s.isMad ?? item.isMad,
-                    fleeing: s.fleeing ?? item.fleeing,
-                    mode: s.mode ?? item.mode,
-                    atk: s.atk ?? item.atk,
-                    paw: s.paw ?? item.paw,
-                    lp: s.lp ?? item.lp,
-                    isInHole: s.h !== undefined ? Boolean(s.h) : item.isInHole,
-                    crippled: s.cr !== undefined ? Boolean(s.cr) : item.crippled,
-                    run: s.run !== undefined ? Boolean(s.run) : item.run,
-                    cp: s.cp !== undefined ? s.cp : (item.cp ?? null),
-                    digging: s.dig !== undefined ? Boolean(s.dig) : item.digging,
-                    genes: s.gn ?? item.genes ?? null,
-                    isBaby: s.bb !== undefined ? Boolean(s.bb) : item.isBaby,
-                    love: s.lv !== undefined ? Boolean(s.lv) : item.love
-                });
+                item.hp = s.hp; item.maxHp = s.maxHp; item.r = s.r;
+                if (s.type !== undefined) item.type = s.type;
+                if (s.clothesVariant !== undefined) item.clothesVariant = s.clothesVariant;
+                if (s.attackProgress !== undefined) item.attackProgress = s.attackProgress;
+                if (s.fuse !== undefined) item.fuse = s.fuse;
+                if (s.estado !== undefined) item.estado = s.estado;
+                if (s.isDashing !== undefined) item.isDashing = s.isDashing;
+                item.burning = s.burning !== undefined ? Boolean(s.burning) : Boolean(s.bn);
+                if (s.mutation !== undefined) item.mutation = s.mutation;
+                if (s.ld !== undefined) item.isLeader = Boolean(s.ld);
+                if (s.dashState !== undefined) item.dashState = s.dashState;
+                if (s.hd !== undefined) item.hasDart = Boolean(s.hd);
+                if (s.isMad !== undefined) item.isMad = s.isMad;
+                if (s.fleeing !== undefined) item.fleeing = s.fleeing;
+                item.inBush = Boolean(s.ib);
+                item.carryingRabbit = Boolean(s.cr);
+                if (s.mode !== undefined) item.mode = s.mode;
+                if (s.atk !== undefined) item.atk = s.atk;
+                if (s.paw !== undefined) item.paw = s.paw;
+                if (s.lp !== undefined) item.lp = s.lp;
+                if (s.h !== undefined) item.isInHole = Boolean(s.h);
+                if (s.cr !== undefined) item.crippled = Boolean(s.cr);
+                if (s.run !== undefined) item.run = Boolean(s.run);
+                if (s.cp !== undefined) item.cp = s.cp;
+                if (s.dig !== undefined) item.digging = Boolean(s.dig);
+                if (s.gn !== undefined) item.genes = s.gn;
+                if (s.bb !== undefined) item.isBaby = Boolean(s.bb);
+                if (s.lv !== undefined) item.love = Boolean(s.lv);
             }
             novaLista.push(item);
         });
@@ -263,7 +286,7 @@ export function sincronizarEntidadesRede(ent) {
             state.avisouBrute = true;
             hintSystem.show("AVISO: Brutamontes! Lento, mas aguenta muito dano e bate forte.", "alert");
         }
-        return { ...s, active: true, atkCooldown: 0, isLeader: Boolean(s.ld) };
+        return { ...s, active: true, atkCooldown: 0, isLeader: Boolean(s.ld), hasDart: Boolean(s.hd) };
     });
 if (Array.isArray(ent.jaguars)) {
   atualizarLista(jaguars, ent.jaguars, (s) => ({
@@ -307,6 +330,29 @@ export function interpolarEntidadesRede(dt) {
     lerpLista(state.zombies);
     lerpLista(jaguars);
     lerpLista(state.animals);
+
+    const fp = Math.min(0.95, 0.36 * dt);
+    const opVals = Object.values(otherPlayers);
+    for (let i = 0; i < opVals.length; i++) {
+        const op = opVals[i];
+        if (op.targetX !== undefined) {
+            const dx = op.targetX - op.x;
+            const dy = op.targetY - op.y;
+            if (dx * dx + dy * dy > 90000) {
+                op.x = op.targetX;
+                op.y = op.targetY;
+            } else {
+                op.x += dx * fp;
+                op.y += dy * fp;
+            }
+            if (op.targetAngle !== undefined) {
+                let diff = op.targetAngle - (op.angle || 0);
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                op.angle = (op.angle || 0) + diff * fp;
+            }
+        }
+    }
 }
 
 export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerFull = null) {
@@ -315,7 +361,9 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
 
     onWorldInitCallback = onWorldInit;
     onServerFullCallback = onServerFull;
-    pendingJoin = { serverId, name: playerName };
+    jaEntrouNoMundo = false;
+    estavaDesconectado = false;
+    pendingJoin = { serverId, name: playerName, sessionToken: getSessionToken() };
 
     if (socket && socket.connected) {
         socket.emit("join-server", pendingJoin);
@@ -333,7 +381,7 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
     EVENTOS_DO_SIM.forEach((ev) => {
         socket.on(ev, (data) => {
             tratarEventoSim(ev, data, { meuId: socket.id, ehRede: true });
-            if (ev === "take-damage") enviarPosicao();
+            if (ev === "take-damage") enviarPosicao(true);
         });
     });
     socket.on("wildlife-update", (w) => ingerirFauna(w));
@@ -343,17 +391,38 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         if (pendingJoin) socket.emit("join-server", pendingJoin);
     });
 
+    socket.on("disconnect", () => {
+        if (state.isMultiplayer && state.isGameStarted && !player.dead) {
+            estavaDesconectado = true;
+            state.activeChest = null;
+            state.inventoryOpen = false;
+            hintSystem.show("⚠️ Conexão perdida! Tentando reconectar...", "alert");
+        }
+    });
+
+    socket.on("structure-owner-rebound", ({ oldOwnerId, newOwnerId } = {}) => {
+        if (!oldOwnerId || !newOwnerId) return;
+        for (let i = 0; i < state.resources.length; i++) {
+            const r = state.resources[i];
+            if (r.ownerId === oldOwnerId) r.ownerId = newOwnerId;
+        }
+    });
+
     socket.on("world-init", (data) => {
         if (Array.isArray(data.clans)) {
             state.clans = data.clans;
             atualizarUICla();
         }
+        const ehReconexao = jaEntrouNoMundo;
+        jaEntrouNoMundo = true;
         if (onWorldInitCallback) {
-            const cb = onWorldInitCallback;
-            onWorldInitCallback = null;
-            cb(data);
+            onWorldInitCallback({ ...data, isReconnect: ehReconexao });
         }
-        enviarPosicao();
+        if (estavaDesconectado || ehReconexao) {
+            estavaDesconectado = false;
+            hintSystem.show("🟢 Reconectado! Mundo sincronizado.", "tip");
+        }
+        enviarPosicao(true);
     });
       socket.on("server-full", (msg) => {
     if (onServerFullCallback) {
@@ -428,11 +497,18 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
                     return;
                 }
                 if (!otherPlayers[id]) {
-                    otherPlayers[id] = { ...sP, chatText: "", chatTimer: 0 };
+                    otherPlayers[id] = {
+                        ...sP,
+                        targetX: sP.x,
+                        targetY: sP.y,
+                        targetAngle: sP.angle || 0,
+                        chatText: "",
+                        chatTimer: 0
+                    };
                 } else {
-                    otherPlayers[id].x += (sP.x - otherPlayers[id].x) * 0.4;
-                    otherPlayers[id].y += (sP.y - otherPlayers[id].y) * 0.4;
-                    otherPlayers[id].angle = sP.angle;
+                    otherPlayers[id].targetX = sP.x;
+                    otherPlayers[id].targetY = sP.y;
+                    otherPlayers[id].targetAngle = sP.angle || 0;
                     otherPlayers[id].weapon = sP.weapon;
                     otherPlayers[id].accessory = sP.accessory;
                     otherPlayers[id].attacking = sP.attacking;
@@ -486,45 +562,36 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         if (state.chatMessages.length > 5) state.chatMessages.shift();
     });
 
-    socket.on("structure-placed", (obj) => aplicarEstruturaRede(obj));
-
     socket.on("structure-updated", ({ id, color }) => {
         const r = state.resources.find(item => item.id === id && item.alive);
         if (r && color) r.color = color;
     });
 
+    socket.on("chest-open-granted", ({ id, slots }) => {
+        const bau = state.resources.find(r => r.id === id && r.alive && (r.type === "chest" || r.type === "loot_bag" || r.type === "gravestone"));
+        if (!bau) return;
+        if (Array.isArray(slots)) bau.slots = slots.map(s => (s ? { ...s } : null));
+        state.activeChest = bau;
+        state.inventoryOpen = true;
+        state.craftingOpen = false;
+        fecharAtaques();
+        tocarSom(
+            bau.type === "gravestone" ? SONS.lapide_abrir : (bau.type === "loot_bag" ? SONS.sacola_abrir : SONS.bau_abrir),
+            { x: bau.x, y: bau.y }
+        );
+    });
+
+    socket.on("chest-open-denied", (msg) => {
+        tocarSom(SONS.erro);
+        hintSystem.show(msg || "OUTRO JOGADOR ESTÁ USANDO ESTE BAÚ!", "alert");
+    });
+
     socket.on("chest-updated", ({ id, slots }) => {
         const r = state.resources.find(item => item.id === id && item.alive);
-        if (r && r.type === "chest" && Array.isArray(slots)) {
+        if (r && (r.type === "chest" || r.type === "loot_bag" || r.type === "gravestone") && Array.isArray(slots)) {
             r.slots = slots.map(s => (s ? { ...s } : null));
         }
     });
-
-
-
-    socket.on("resource-damaged", ({ mapIdx, hp }) => {
-        const res = state.mapResourcesByIdx[mapIdx];
-        if (res && res.alive) res.hp = hp;
-    });
-
-    socket.on("resource-destroyed", ({ mapIdx }) => {
-        const res = state.mapResourcesByIdx[mapIdx];
-        if (res && res.alive) {
-            res.alive = false;
-            res.respawnTimer = 0;
-            if (res.ref) res.ref.active = false;
-        }
-    });
-
-
-    socket.on("bush-picked", ({ bushIdx }) => {
-        const b = state.bushesByIdx[bushIdx];
-        if (b && b.isBerryBush) {
-            b.hasFruit = false;
-            b.respawnTimer = 0;
-        }
-    });
-
 }
 
 export function aplicarEstruturaRede(obj) {
@@ -535,6 +602,9 @@ export function aplicarEstruturaRede(obj) {
         colocarEstruturaBase(obj.type, obj.x, obj.y, true, obj);
     } else {
         const nova = { ...obj, alive: true };
+        if (nova.type === "dropped_item" && nova.ownerId === getMeuSocketId()) {
+            nova.pickupWaitUntil = Date.now() + 1800;
+        }
         state.resources.push(nova);
         SpatialGrid.insertStatic(nova);
         if (nova.type === "base_marker") marcadoresBase.push(nova);
@@ -576,12 +646,23 @@ export function enviarCorEstrutura(id, color) {
     socket.emit("update-structure-color", { id, color });
 }
 
+export function pedirAbrirBau(id) {
+    if (!socket || !socket.connected || !id) return;
+    socket.emit("open-chest", { id });
+}
+
+export function enviarFecharBau(id) {
+    if (!socket || !socket.connected || !id) return;
+    socket.emit("close-chest", { id });
+}
+
 export function enviarBauAtualizado(id, slots) {
     if (!socket || !socket.connected) return;
     socket.emit("chest-update", { id, slots });
 }
 
 export function enviarRecursoDanificado(mapIdx, hp) {
+    if (!state.isMultiplayer) { localBridge?.damageResource(mapIdx, hp); return; }
     if (!socket || !socket.connected || mapIdx === undefined) return;
     socket.emit("damage-resource", { mapIdx, hp });
 }
@@ -598,9 +679,9 @@ export function enviarEvento(ev, data = {}) {
     socket.emit(ev, data);
 }
 
-export function enviarDanoEntidade(kind, id, damage) {
+export function enviarDanoEntidade(kind, id, damage, burn = false) {
     if (!socket || !socket.connected || !id) return;
-    socket.emit("entity-hit", { kind, id, damage });
+    socket.emit("entity-hit", { kind, id, damage, burn });
 }
 
 export function enviarChat(texto) {
@@ -656,15 +737,23 @@ export function desconectarMultiplayer() {
         socket.disconnect();
         socket = null;
     }
+    Object.keys(otherPlayers).forEach(id => delete otherPlayers[id]);
+    clanToastQueue = [];
+    pendingClanRequests.clear();
+    renderizarToastCla();
+    player.clanId = null;
+    player.clanTag = "";
     onWorldInitCallback = null;
     onServerFullCallback = null;
     pendingJoin = null;
+    jaEntrouNoMundo = false;
+    estavaDesconectado = false;
 }
-export function causarDanoPvP(targetId, damage) {
+export function causarDanoPvP(targetId, damage, isFireHit = false) {
     if (!socket || !socket.connected) return;
     const op = otherPlayers[targetId];
     if (op && op.clanId && player.clanId && op.clanId === player.clanId) return; // 🛡️ Sem fogo amigo!
-    socket.emit("pvp-hit", { targetId, damage });
+    socket.emit("pvp-hit", { targetId, damage, isFireHit });
 }
 
 // posição do anzol (só enquanto a vara está lançada na água): o servidor decide qual peixe morde
@@ -673,8 +762,13 @@ export function dadosDoAnzol() {
     return { x: player.anzolDestX, y: player.anzolDestY };
 }
 
-export function enviarPosicao() {
+export function enviarPosicao(forcar = false) {
     if (!socket || !socket.connected || !state.isGameStarted) return;
+    const agora = performance.now();
+    const atkAtual = Boolean(player.attacking);
+    if (!forcar && atkAtual === ultimoAttackingEnviado && agora - ultimoEnvioPosAt < 50) return;
+    ultimoEnvioPosAt = agora;
+    ultimoAttackingEnviado = atkAtual;
     socket.emit("player-movement", {
         x: player.x,
         y: player.y,
@@ -691,6 +785,7 @@ export function enviarPosicao() {
         stamina: player.stamina,
         maxStamina: player.maxStamina,
         exhausted: player.exhausted,
+        moving: Boolean(player.isMoving),
         hook: dadosDoAnzol(),
         daysSurvived: player.daysSurvived || 1,
         kills: player.kills || 0,
@@ -771,43 +866,130 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
     ].sort((a, b) => b.days - a.days).slice(0, 5);
 
     const temCodigoPrivado = Boolean(state.roomCode);
-    const boxW = 210;
+    const boxW = 224;
     const boxX = canvas.width - boxW - (isMobile ? 15 : 6);
     const boxY = isMobile ? 172 : 165;
-    const extraH = temCodigoPrivado ? 18 : 0;
-    const boxH = 34 + extraH + ranking.length * 18;
+    const rowH = 22;
+    const headerH = 28;
+    const extraH = temCodigoPrivado ? 22 : 0;
+    const boxH = headerH + extraH + ranking.length * rowH + 8;
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
-    ctx.strokeStyle = temCodigoPrivado ? "rgba(230, 126, 34, 0.8)" : "rgba(46, 204, 113, 0.65)";
-    ctx.lineWidth = 1.5;
+    if (state.craftingOpen || state.inventoryOpen) ctx.globalAlpha = 0.25;
+
+    // Fundo em degradê escuro + brilho sutil no topo
+    const gradBg = ctx.createLinearGradient(boxX, boxY, boxX, boxY + boxH);
+    gradBg.addColorStop(0, "rgba(28, 34, 46, 0.88)");
+    gradBg.addColorStop(1, "rgba(12, 15, 22, 0.92)");
+    ctx.fillStyle = gradBg;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 10);
     ctx.fill();
+
+    ctx.strokeStyle = temCodigoPrivado ? "rgba(243, 156, 18, 0.65)" : "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    ctx.fillStyle = "#2ecc71";
-    ctx.font = "bold 12px Arial";
+    // Faixa superior do cabeçalho
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 10);
+    ctx.clip();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.fillRect(boxX, boxY, boxW, headerH);
+    ctx.fillStyle = temCodigoPrivado ? "#f39c12" : "#2ecc71";
+    ctx.fillRect(boxX, boxY, boxW, 2.5);
+    ctx.restore();
+
+    // Título e pílula de "online"
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#f4f6f8";
+    ctx.font = "bold 11px Arial";
     ctx.textAlign = "left";
-    ctx.fillText(`🏆 PLACAR · ${ids.length + 1} online`, boxX + 10, boxY + 18);
+    ctx.fillText("PLACAR DE DIAS", boxX + 10, boxY + headerH / 2 + 1);
+
+    const onlineTxt = `${ids.length + 1} online`;
+    ctx.font = "bold 10px Arial";
+    const pillW = ctx.measureText(onlineTxt).width + 20;
+    const pillX = boxX + boxW - pillW - 8;
+    const pillY = boxY + 6;
+    ctx.fillStyle = "rgba(46, 204, 113, 0.16)";
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, pillW, 16, 8);
+    ctx.fill();
+    ctx.fillStyle = "#2ecc71";
+    ctx.beginPath();
+    ctx.arc(pillX + 8, pillY + 8, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.textAlign = "right";
+    ctx.fillText(onlineTxt, pillX + pillW - 6, pillY + 8.5);
 
     if (temCodigoPrivado) {
-        ctx.fillStyle = "#f39c12";
-        ctx.font = "bold 12px Arial";
-        ctx.fillText(`🔒 Código da Sala: ${state.roomCode}`, boxX + 10, boxY + 36);
+        const codeY = boxY + headerH + 2;
+        ctx.fillStyle = "rgba(243, 156, 18, 0.14)";
+        ctx.beginPath();
+        ctx.roundRect(boxX + 8, codeY, boxW - 16, 18, 5);
+        ctx.fill();
+        ctx.fillStyle = "#f5b041";
+        ctx.font = "bold 10.5px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(`SALA PRIVADA: ${state.roomCode}`, boxX + boxW / 2, codeY + 9.5);
     }
 
+    const medalColors = ["#ffd54a", "#cfd8dc", "#d98a4e"];
     ranking.forEach((entry, i) => {
-        const ry = boxY + 38 + extraH + i * 18;
-        ctx.fillStyle = entry.me ? "#f1c40f" : "#ecf0f1";
-        ctx.font = entry.me ? "bold 12px Arial" : "12px Arial";
-        ctx.textAlign = "left";
-        ctx.fillText(`${i + 1}. ${entry.name}`, boxX + 10, ry, 135);
-        ctx.textAlign = "right";
-        ctx.fillText(`Dia ${entry.days}`, boxX + boxW - 10, ry);
-    });
+        const ry = boxY + headerH + 4 + extraH + i * rowH;
+        const midY = ry + rowH / 2;
 
+        // Destaque da linha (você em dourado suave; demais alternados)
+        if (entry.me) {
+            ctx.fillStyle = "rgba(241, 196, 15, 0.16)";
+            ctx.strokeStyle = "rgba(241, 196, 15, 0.45)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(boxX + 6, ry + 1, boxW - 12, rowH - 2, 6);
+            ctx.fill();
+            ctx.stroke();
+        } else if (i % 2 === 0) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
+            ctx.beginPath();
+            ctx.roundRect(boxX + 6, ry + 1, boxW - 12, rowH - 2, 6);
+            ctx.fill();
+        }
+
+        // Medalha de posição (#1 ouro, #2 prata, #3 bronze)
+        const bx = boxX + 17;
+        ctx.fillStyle = i < 3 ? medalColors[i] : "rgba(255,255,255,0.14)";
+        ctx.beginPath();
+        ctx.arc(bx, midY, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = i < 3 ? "#1a1d24" : "#b0bac5";
+        ctx.font = "bold 10px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(String(i + 1), bx, midY + 0.5);
+
+        // Nome do jogador
+        ctx.fillStyle = entry.me ? "#ffe066" : "#e6ebf0";
+        ctx.font = entry.me ? "bold 11.5px Arial" : "11.5px Arial";
+        ctx.textAlign = "left";
+        ctx.fillText(entry.name, boxX + 29, midY + 0.5, boxW - 92);
+
+        // Badge de dias sobrevividos
+        const diaTxt = `Dia ${entry.days}`;
+        ctx.font = "bold 10.5px Arial";
+        const dw = Math.max(40, ctx.measureText(diaTxt).width + 12);
+        const dx = boxX + boxW - dw - 10;
+        ctx.fillStyle = entry.me ? "rgba(241, 196, 15, 0.22)" : "rgba(255, 255, 255, 0.08)";
+        ctx.beginPath();
+        ctx.roundRect(dx, ry + 3, dw, rowH - 6, 5);
+        ctx.fill();
+        ctx.fillStyle = entry.me ? "#ffd54a" : "#9be7b5";
+        ctx.textAlign = "center";
+        ctx.fillText(diaTxt, dx + dw / 2, midY + 0.5);
+    });
+    ctx.textBaseline = "alphabetic";
+    ctx.globalAlpha = 1;
     for (let i = state.chatMessages.length - 1; i >= 0; i--) {
         state.chatMessages[i].timer -= state.dt;
         if (state.chatMessages[i].timer <= 0) state.chatMessages.splice(i, 1);

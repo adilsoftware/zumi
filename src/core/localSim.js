@@ -1,7 +1,7 @@
 // 🎮 ADAPTADOR SINGLEPLAYER: roda o MESMO shared/sim/worldSim.js localmente no navegador.
 // Os avisos do mundo passam pelo mesmo tratador do multiplayer (src/net/simEvents.js).
 import { createWorldSim } from '../../shared/sim/worldSim.js';
-import { birds, fishes, jaguars, state } from './state.js';
+import { birds, bees, fishes, jaguars, state } from './state.js';
 import { player } from '../entities/player.js';
 import { setLocalSimBridge } from '../net/multiplayer.js';
 import { aplicarExtrasMundo, tratarEventoSim } from '../net/simEvents.js';
@@ -22,12 +22,32 @@ function sincronizarListas() {
     // pássaros e peixes: o singleplayer enxerga o que está perto de você, igual ao que o servidor mandaria
     const eu = sim.players[ID_LOCAL];
     const px = eu ? eu.x : 0, py = eu ? eu.y : 0;
-    const perto = (e) => Math.abs(e.x - px) < 1300 && Math.abs(e.y - py) < 1300;
-    copiarLista(birds, sim.birds.filter(b => b.active && perto(b)).map(b => {
-        if (!b.color) { b.color = "#ffcc00"; b.wingColor = "#e6b800"; }
-        return b;
-    }));
-    copiarLista(fishes, sim.fish.filter(f => f.alive && perto(f)).map(f => { f.presoNoAnzol = Boolean(f.hookedBy); return f; }));
+
+    birds.length = 0;
+    for (let i = 0; i < sim.birds.length; i++) {
+        const b = sim.birds[i];
+        if (b.active && Math.abs(b.x - px) < 1300 && Math.abs(b.y - py) < 1300) {
+            if (!b.color) { b.color = "#ffcc00"; b.wingColor = "#e6b800"; }
+            birds.push(b);
+        }
+    }
+
+    fishes.length = 0;
+    for (let i = 0; i < sim.fish.length; i++) {
+        const f = sim.fish[i];
+        if (f.alive && Math.abs(f.x - px) < 1300 && Math.abs(f.y - py) < 1300) {
+            f.presoNoAnzol = Boolean(f.hookedBy);
+            fishes.push(f);
+        }
+    }
+
+    bees.length = 0;
+    for (let i = 0; i < sim.bees.length; i++) {
+        const b = sim.bees[i];
+        if (b.active && b.state !== "inside" && Math.abs(b.x - px) < 1300 && Math.abs(b.y - py) < 1300) {
+            bees.push(b);
+        }
+    }
 }
 
 function copiarJogador() {
@@ -45,6 +65,7 @@ function copiarJogador() {
     p.stamina = player.stamina;
     p.maxStamina = player.maxStamina;
     p.exhausted = player.exhausted;
+    p.moving = Boolean(player.isMoving);
     p.hook = (state.isFishing && player.attacking && player.anzolDestX != null && !isNaN(player.anzolDestX))
         ? { x: player.anzolDestX, y: player.anzolDestY } : null;
 }
@@ -64,6 +85,7 @@ export function iniciarLocalSim(seed) {
         placeStructure: (obj) => sim && sim.placeStructure(obj),
         damageStructure: (id, hp) => sim && sim.damageStructure(id, hp),
         destroyStructure: (id) => sim && sim.destroyStructure(id),
+        damageResource: (mapIdx, hp) => sim && sim.damageResource(mapIdx, hp, Date.now()),
         destroyResource: (mapIdx, type) => sim && sim.destroyResource(mapIdx, type, Date.now()),
         pickBush: (bushIdx) => sim && sim.pickBush(bushIdx, Date.now()),
         clientEvent: (ev, data) => sim && sim.clientEvent(ID_LOCAL, ev, data, Date.now())
@@ -81,7 +103,7 @@ export function tickLocalSim(dt, agora, passouUmSegundo) {
     sincronizarListas();
 }
 
-export function localSimHitEntity(kind, id, damage) {
+export function localSimHitEntity(kind, id, damage, burn = false) {
     if (!sim) return;
-    sim.hitEntity(kind, id, damage, ID_LOCAL, Date.now());
+    sim.hitEntity(kind, id, damage, ID_LOCAL, Date.now(), burn);
 }

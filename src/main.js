@@ -7,12 +7,13 @@ import { gerarFlora } from '../shared/world.js';
 import { findSafeSpawn, gerarAmbienteEstatico, isInRiver, isInSand, mountains } from './world/map.js';
 import { SpatialGrid } from './world/spatialGrid.js';
 import { resetWeather } from './world/weather.js';
-import { iniciarMusicaProcedural } from './audio/music.js';
+import { iniciarMusicaProcedural, iniciarVentoMenu } from './audio/music.js';
 import { draw } from './core/render.js';
-import { arrows, birdNests, birds, bushes, fireflies, fishes, flowers, groundDetails, isMobile, jaguars, particles, rabbitHoles, state, zombieSpits } from './core/state.js';
+import { arrows, birdNests, birds, bushes, fireflies, fishes, flowers, groundDetails, isMobile, jaguars, bees, rabbitHoles, state, zombieSpits } from './core/state.js';
+import { clearParticles } from './entities/particles.js';
 import { update } from './core/update.js';
-import { corPicker, marcadoresBase, player } from './entities/player.js';
-import { semearFlores, spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
+import { corPicker, criarLapideAoMorrer, marcadoresBase, player } from './entities/player.js';
+import { spawnAnimal, spawnBird, spawnFishes, spawnJaguar } from './entities/wildlife.js';
 import { entrarFullscreen, hintSystem } from './ui/hud.js';
 import { validarENormalizarNome } from './net/nameFilter.js';
 import { aplicarEstruturaRede, aplicarEstadoMundo, aplicarExtrasMundo, avisarMorteServidor, conectarMultiplayer, criarCla, desconectarMultiplayer, enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla, sincronizarEntidadesRede } from './net/multiplayer.js';
@@ -56,12 +57,39 @@ function acharSpawnAleatorioMapa() {
 
 setInterval(() => {
   if (!document.hidden || !state.isGameStarted || player.dead) return;
-  const dtSec = 60; // ~1 segundo (60 frames) em aba minimizada
+  const dtSec = 60;
 
   if (player.foodCooldown > 0) {
     player.foodCooldown = Math.max(0, player.foodCooldown - dtSec);
   } else {
     player.food = Math.max(0, player.food - 0.009 * dtSec);
+  }
+
+  // Atualiza temperatura também em aba minimizada
+  let aquecendo = false, aquecendoFraco = false;
+  for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+    const res = state.resources[i];
+    if (res.type === "campfire" && res.alive) {
+      const dist = Math.hypot(player.x - res.x, player.y - res.y);
+      if (dist < 200) aquecendo = true;
+      else if (dist < 420) aquecendoFraco = true;
+    }
+  }
+  if ((player.weapon === 6 || player.accessory === "torch") && player.slots.some(s => s && s.id === "torch")) aquecendo = true;
+  if (state.isDay && !state.isRaining) aquecendo = true;
+  if (player.inCabin) player.temp = Math.min(100, player.temp + 1.5);
+  else if (aquecendo) player.temp = Math.min(100, player.temp + 3.0);
+  else if (aquecendoFraco) player.temp = Math.min(100, Math.max(8, player.temp + 0.4));
+  else {
+    let perda = 0.42;
+    if (state.isRaining && state.isDay) perda = 1.05;
+    if (!state.isDay && !state.isRaining) perda = 1.95;
+    if (!state.isDay && state.isRaining) perda = 3.5;
+    player.temp = Math.max(0, player.temp - perda);
+  }
+  if (player.temp <= 0) {
+    player.hp -= 0.025 * dtSec;
+    player.lastDamageCause = "🥶 Você morreu congelado!";
   }
 
   if (player.food <= 0) {
@@ -82,11 +110,20 @@ setInterval(() => {
   if (player.hp <= 0 && !player.dead) {
     player.hp = 0;
     player.dead = true;
+    player.pinnedUntil = 0;
+    player.pinnedBy = null;
+    criarLapideAoMorrer();
     avisarMorteServidor();
+
+    let recorde = localStorage.getItem("zumi_record_dias") || 1;
+    if (state.dayCount > recorde) {
+      localStorage.setItem("zumi_record_dias", state.dayCount);
+      recorde = state.dayCount;
+    }
     const causeEl = document.getElementById("deathCause");
     if (causeEl) causeEl.textContent = player.lastDamageCause || "💀 Você não resistiu aos perigos da floresta!";
     const deathEl = document.getElementById("deathMsg");
-    if (deathEl) deathEl.innerHTML = `Você sobreviveu por ${state.dayCount} dias!`;
+    if (deathEl) deathEl.innerHTML = `Você sobreviveu por ${state.dayCount} dias!<br>Seu Recorde: ${recorde} dias.`;
     prepararTelaDeMorte();
     const goEl = document.getElementById("gameOver");
     if (goEl) goEl.style.display = "flex";
@@ -94,6 +131,67 @@ setInterval(() => {
 
   enviarPosicao();
 }, 1000);
+function resincronizarMundoReconectado(worldData) {
+  if (!worldData) return;
+  if (worldData.seed !== undefined && worldData.seed !== state.worldSeed) {
+    inicializarMundo(worldData.seed);
+  }
+
+  for (let i = state.resources.length - 1; i >= (state._staticResCount || 0); i--) {
+    SpatialGrid.removeStatic(state.resources[i]);
+  }
+  state.resources.length = state._staticResCount || 0;
+  marcadoresBase.length = 0;
+
+  const destroyedSet = new Set(Array.isArray(worldData.destroyedResources) ? worldData.destroyedResources : []);
+  for (let i = 0; i < (state._staticResCount || 0); i++) {
+    const res = state.resources[i];
+    if (!res) continue;
+    const morto = destroyedSet.has(res._mapIdx);
+    res.alive = !morto;
+    res.burning = false;
+    res.respawnTimer = 0;
+    if (res._origR !== undefined) res.r = res._origR;
+    if (res.maxHp) res.hp = res.maxHp;
+    if (res.ref) {
+      res.ref.active = !morto;
+      if (res.ref.stage !== undefined) res.ref.stage = 2;
+    }
+  }
+
+  const pickedSet = new Set(Array.isArray(worldData.pickedBushes) ? worldData.pickedBushes : []);
+  for (let i = 0; i < bushes.length; i++) {
+    const b = bushes[i];
+    b.dead = false;
+    b.burning = false;
+    if (b.isBerryBush) b.hasFruit = !pickedSet.has(b._bushIdx);
+  }
+
+  state.zombies = [];
+  state.animals = [];
+  jaguars.length = 0;
+  birds.length = 0;
+  fishes.length = 0;
+  bees.length = 0;
+  arrows.length = 0;
+  zombieSpits.length = 0;
+
+  aplicarEstadoMundo(worldData);
+  aplicarExtrasMundo(worldData);
+
+  if (Array.isArray(worldData.structures)) {
+    worldData.structures.forEach(obj => aplicarEstruturaRede(obj));
+  }
+  if (worldData.entities) {
+    sincronizarEntidadesRede(worldData.entities);
+  }
+  if (worldData.restoredPlayer && !player.dead) {
+    player.x = worldData.restoredPlayer.x;
+    player.y = worldData.restoredPlayer.y;
+    player.hp = worldData.restoredPlayer.hp;
+  }
+}
+
 function iniciarPartida(worldData = null) {
   state.isMultiplayer = Boolean(worldData);
 
@@ -174,6 +272,9 @@ function iniciarPartida(worldData = null) {
 
   player.knockVX = 0;
   player.knockVY = 0;
+  player.burnTimer = 0;
+  player.pinnedUntil = 0;
+  player.pinnedBy = null;
   player.respawnPoint = null;
   player.inCabin = false;
   corPicker.ativo = false;
@@ -344,6 +445,10 @@ function entrarNoJogo(serverId, roomCode = null) {
   conectarMultiplayer(
     { serverId: state.currentServer, playerName: player.name },
     (worldData) => {
+      if (worldData && worldData.isReconnect && state.isGameStarted) {
+        resincronizarMundoReconectado(worldData);
+        return;
+      }
       if (iniciou) return;
       iniciou = true;
       clearTimeout(fallbackTimer);
@@ -410,16 +515,17 @@ export function inicializarMundo(seed = null) {
   birds.length = 0;
   jaguars.length = 0;
   fishes.length = 0;
-  particles.length = 0;
+  clearParticles();
   arrows.length = 0;
   zombieSpits.length = 0;
   fireflies.length = 0;
   rabbitHoles.length = 0;
   birdNests.length = 0;
+  bees.length = 0;
   marcadoresBase.length = 0;
   SpatialGrid.clearStatic();
 
-  gerarAmbienteEstatico(rng);
+  gerarAmbienteEstatico(rng, seed);
 
   for (let i = 0; i < 260; i++) spawnBird();
   for (let i = 0; i < 14; i++) spawnJaguar();
@@ -455,16 +561,21 @@ export function inicializarMundo(seed = null) {
   // A ordem dos recursos (e portanto o mapIdx) é: pedras -> árvores -> palmeiras -> gravetos.
   const flora = gerarFlora(rng, mountains);
   const VARIANTES_ARBUSTO = {
-    none:   { color: null,      food: 0 },
-    grape:  { color: "#6c5ce7", food: 8 },
-    pepper: { color: "#ff0000", food: 7 },
-    red:    { color: "#ff4d4d", food: 4 }
+    none:     { color: null,      food: 0, berry: false },
+    leafy:    { color: null,      food: 0, berry: false },
+    mossy:    { color: null,      food: 0, berry: false },
+    flowered: { color: null,      food: 0, berry: false },
+    grape:    { color: "#6c5ce7", food: 8, berry: true  },
+    pepper:   { color: "#ff0000", food: 7, berry: true  },
+    red:      { color: "#ff4d4d", food: 4, berry: true  }
   };
 
   flora.arvores.forEach(a => {
     state.resources.push({
       type: "tree", x: a.x, y: a.y,
       r: a.r,
+      hasHive: Boolean(a.hasHive),
+      hasFlowers: Boolean(a.hasFlowers),
       color: a.grande ? "#1b5e20" : "#2ecc71",
       hp: a.grande ? 200 : 100,
       maxHp: a.grande ? 200 : 100,
@@ -474,11 +585,11 @@ export function inicializarMundo(seed = null) {
   });
 
   flora.arbustos.forEach(b => {
-    const v = VARIANTES_ARBUSTO[b.variante];
+    const v = VARIANTES_ARBUSTO[b.variante] || VARIANTES_ARBUSTO.none;
     bushes.push({
       x: b.x, y: b.y, r: 40,
-      isBerryBush: b.variante !== "none",
-      hasFruit: b.variante !== "none",
+      isBerryBush: v.berry,
+      hasFruit: v.berry,
       variant: b.variante,
       fruitColor: v.color,
       foodValue: v.food,
@@ -509,10 +620,24 @@ export function inicializarMundo(seed = null) {
     b._bushIdx = idx;
     state.bushesByIdx[idx] = b;
   });
+  state._staticResCount = state.resources.length;
+  state.mapResGrid = new Map();
+  for (let i = 0; i < state._staticResCount; i++) {
+    const r = state.resources[i];
+    const key = `${Math.floor(r.x / 500)},${Math.floor(r.y / 500)}`;
+    if (!state.mapResGrid.has(key)) state.mapResGrid.set(key, []);
+    state.mapResGrid.get(key).push(r);
+  }
 
+  state.bushGrid = new Map();
+  for (let i = 0; i < bushes.length; i++) {
+    const b = bushes[i];
+    const key = `${Math.floor(b.x / 500)},${Math.floor(b.y / 500)}`;
+    if (!state.bushGrid.has(key)) state.bushGrid.set(key, []);
+    state.bushGrid.get(key).push(b);
+  }
   for (let i = 0; i < 40; i++) spawnAnimal();
-  semearFlores(rng);
-
+  flora.flores.forEach(fl => flowers.push(fl));
   for (let i = 0; i < 6000; i++) {
     groundDetails.push({
       x: rng() * MAP,
@@ -535,5 +660,6 @@ export function inicializarMundo(seed = null) {
 }
 
 inicializarMundo(Math.floor(100000 + Math.random() * 899999));
+iniciarVentoMenu();
 state.running = true;
 requestAnimationFrame(loop);

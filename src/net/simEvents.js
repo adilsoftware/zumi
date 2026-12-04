@@ -7,24 +7,24 @@
 //   meuId   → id do jogador no sim ("local" no singleplayer, socket.id no multiplayer)
 //   ehRede  → true quando as listas de entidades são cópias vindas da rede (precisam remover quem morreu);
 //             false quando as listas são os próprios objetos do sim (o sim já cuida delas)
-import { otherPlayers } from './multiplayer.js';
+import { otherPlayers, aplicarEstruturaRede } from './multiplayer.js';
 import { LUAS } from '../data/moons.js';
 import { LIMITES } from '../data/recipes.js';
-import { birdNests, birds, fishes, jaguars, rabbitHoles, state, zombieSpits } from '../core/state.js';
+import { birdNests, bees, birds, fishes, jaguars, rabbitHoles, state, zombieSpits } from '../core/state.js';
 import { createParticles } from '../entities/particles.js';
-import { adicionarAoInventario, destruirEstrutura, player } from '../entities/player.js';
-import { SONS, tocarSom, tocarSomExplosao, tocarSomLua, tocarSomOnca, tocarSomTrovao } from '../audio/sounds.js';
+import { adicionarAoInventario, destruirEstrutura, moverRecursoMapa, player } from '../entities/player.js';
+import { SONS, tocarOncaComendo, tocarRosnadoArbusto, tocarSom, tocarSomExplosao, tocarSomLua, tocarSomOnca, tocarSomTrovao } from '../audio/sounds.js';
 import { hintSystem } from '../ui/hud.js';
 import { fecharInventario } from '../ui/menus.js';
 import { criarZonaFogoRaio, weatherState } from '../world/weather.js';
 
 export const EVENTOS_DO_SIM = [
     "world-state", "weather-lightning", "zombie-spit", "zombie-exploded", "entity-killed",
-    "take-damage", "structure-damaged", "structure-destroyed", "resource-respawned", "bush-respawned",
+    "take-damage", "structure-placed", "structure-damaged", "structure-destroyed", "resource-respawned", "resource-grown", "resource-destroyed", "bush-picked", "bush-respawned", "bush-burning", "bush-burned", "bush-regrown",
     "plantation-added", "plantation-ready", "plantation-removed", "plant-rejected",
     "hole-added", "hole-updated", "hole-destroyed",
     "nest-added", "nest-updated", "nest-destroyed",
-    "player-pinned", "player-released", "fish-bite", "jaguar-event"
+    "player-pinned", "player-released", "fish-bite", "jaguar-event", "tree-burning", "tree-extinguished", "bush-extinguished", "resource-damaged", "fire-boss-spawned", "drop-collected", "drop-updated"
 ];
 
 // ---------- estado do mundo (dia/noite/lua/clima) ----------
@@ -50,6 +50,11 @@ export function aplicarEstadoMundo(data) {
         } else if (state.currentMoon) {
             state.moonBannerTimer = 300;
             tocarSomLua(state.currentMoon.id, false);
+        }
+    } else if (!eraDia && state.isDay) {
+        state.avisouAmanhecer = false;
+        if (state.isGameStarted && !player.dead) {
+            player.daysSurvived = (player.daysSurvived || 1) + 1;
         }
     }
     if (data.weather && data.weather !== climaAnterior) {
@@ -83,11 +88,70 @@ export function aplicarExtrasMundo(d) {
         d.nests.forEach(n => birdNests.push({
             id: n.id, x: n.x, y: n.y, r: n.r || 16,
             eggs: n.eggs ?? 0, hatched: Boolean(n.hatched),
+            onTree: Boolean(n.onTree),
             hp: n.hp ?? 40, maxHp: n.maxHp ?? 40
         }));
     }
     state.resources = state.resources.filter(r => r.type !== "plantacao");
     if (d && Array.isArray(d.plantations)) d.plantations.forEach(adicionarPlantacao);
+    if (d && Array.isArray(d.burnedBushes)) {
+        d.burnedBushes.forEach(idx => {
+            const b = state.bushesByIdx[idx];
+            if (b) { b.dead = true; b.burning = false; b.hasFruit = false; }
+        });
+    }
+    if (d && Array.isArray(d.burningBushes)) {
+        const agoraB = Date.now();
+        d.burningBushes.forEach(info => {
+            const b = state.bushesByIdx[info.bushIdx];
+            if (b) {
+                b.burning = true; b.dead = false; b.hasFruit = false;
+                b.burnDuration = 14000;
+                b.burnStart = agoraB - Math.max(0, 14000 - (info.remainingMs || 14000));
+            }
+        });
+    }
+    if (d && Array.isArray(d.modifiedResources)) {
+        d.modifiedResources.forEach(m => aplicarAtualizacaoRecurso(m, false));
+    }
+    if (d && Array.isArray(d.burningTrees)) {
+        const agoraT = Date.now();
+        d.burningTrees.forEach(info => {
+            const res = state.mapResourcesByIdx[info.mapIdx];
+            if (res && res.alive) {
+                res.hp = info.hp;
+                res.burning = true;
+                res.burnDuration = 10000;
+                res.burnStart = agoraT - Math.max(0, 10000 - (info.remainingMs || 10000));
+            }
+        });
+    }
+    if (d && Array.isArray(d.damagedResources)) {
+        d.damagedResources.forEach(info => {
+            const res = state.mapResourcesByIdx[info.mapIdx];
+            if (res && res.alive) res.hp = info.hp;
+        });
+    }
+}
+
+function aplicarAtualizacaoRecurso(d, comEfeito = true) {
+    const res = state.mapResourcesByIdx[d.mapIdx];
+    if (!res) return;
+    if (res._origR === undefined) res._origR = res.r;
+    if (res._origColR === undefined) res._origColR = (res.type === "palm" ? 20 : res.r);
+    if (d.x !== undefined && d.y !== undefined) moverRecursoMapa(res, d.x, d.y);
+    if (d.stage !== undefined) {
+        res.stage = d.stage;
+        const escCol = d.stage === 0 ? 0.62 : (d.stage === 1 ? 0.82 : 1.0);
+        if (res.type !== "tree" && res.type !== "palm") res.r = Math.max(8, Math.round(res._origR * escCol));
+        if (res.ref) res.ref.stage = d.stage;
+    }
+    if (d.maxHp !== undefined) res.maxHp = d.maxHp;
+    if (d.hp !== undefined) res.hp = d.hp;
+    if (comEfeito && Math.hypot(player.x - res.x, player.y - res.y) < 1100) {
+        const cor = (res.type === "tree" || res.type === "palm") ? "#2ecc71" : (res.type === "gold" ? "#f1c40f" : "#95a5a6");
+        createParticles(res.x, res.y, cor, 6, 0.7);
+    }
 }
 
 
@@ -111,12 +175,26 @@ export function ingerirFauna(w) {
             b.tx = s.x; b.ty = s.y;
             if (b.x === undefined) { b.x = s.x; b.y = s.y; }
             b.angle = s.a; b.resting = Boolean(s.rs); b.speed = s.sp; b.maxSpeed = s.ms; b.hp = s.hp; b.active = true;
-            b.isBaby = Boolean(s.bb); b.love = Boolean(s.lv);
+            b.isBaby = Boolean(s.bb); b.maxHp = s.mh || (b.isBaby ? 8 : 15); b.love = Boolean(s.lv);
             b.genes = s.gn ?? b.genes ?? null;
             nova.push(b);
         }
         birds.length = 0;
         nova.forEach(b => birds.push(b));
+    }
+    if (Array.isArray(w.bees)) {
+        const porId = new Map(bees.map(b => [b.id, b]));
+        const nova = [];
+        for (const s of w.bees) {
+            let b = porId.get(s.id);
+            if (!b) b = { id: s.id };
+            b.tx = s.x; b.ty = s.y;
+            if (b.x === undefined) { b.x = s.x; b.y = s.y; }
+            b.angle = s.a; b.pollen = Boolean(s.pl);
+            nova.push(b);
+        }
+        bees.length = 0;
+        nova.forEach(b => bees.push(b));
     }
     if (Array.isArray(w.fish)) {
         const porId = new Map(fishes.map(f => [f.id, f]));
@@ -128,6 +206,7 @@ export function ingerirFauna(w) {
             if (f.x === undefined) { f.x = s.x; f.y = s.y; }
             f.angle = s.a; f.isBoosting = Boolean(s.b); f.presoNoAnzol = Boolean(s.p);
             f.color = s.c; f.pele = s.pl; f.forma = s.fm || 0; f.alive = true;
+            f.hp = s.hp ?? f.hp ?? 35; f.maxHp = s.mh ?? f.maxHp ?? 35;
             f.isBaby = Boolean(s.bb); f.love = Boolean(s.lv);
             f.genes = s.gn ?? f.genes ?? null;
             f.aggro = Boolean(s.ag || (f.genes && f.genes.ag));
@@ -142,6 +221,7 @@ export function ingerirFauna(w) {
 export function interpolarFauna(dt) {
     const f = Math.min(0.9, 0.3 * dt);
     for (const b of birds) if (b.tx !== undefined) { b.x += (b.tx - b.x) * f; b.y += (b.ty - b.y) * f; }
+    for (const b of bees) if (b.tx !== undefined) { b.x += (b.tx - b.x) * f; b.y += (b.ty - b.y) * f; }
     for (const p of fishes) if (p.tx !== undefined) { p.x += (p.tx - p.x) * f; p.y += (p.ty - p.y) * f; }
 }
 
@@ -159,9 +239,12 @@ export function tratarEventoSim(ev, d, ctx = {}) {
         case "weather-lightning": {
             if (!state.isGameStarted || player.dead) return;
             const { x, y } = d;
-            weatherState.lightningFlash = 1.0;
-            state.screenShake = Math.max(state.screenShake, 16);
-            try { tocarSomTrovao(); } catch (e) {}
+            const distRaio = Math.hypot(player.x - x, player.y - y);
+            if (distRaio > 2100) return;
+            const pertoFator = Math.max(0.15, 1 - distRaio / 1800);
+            weatherState.lightningFlash = Math.max(weatherState.lightningFlash, 0.35 + 0.65 * pertoFator);
+            state.screenShake = Math.max(state.screenShake, Math.round(16 * pertoFator));
+            try { tocarSomTrovao(Math.min(0.95, distRaio / 1600), 0.7 + 0.4 * pertoFator); } catch (e) {}
 
             const segmentos = [];
             let currX = x + (Math.random() - 0.5) * 180;
@@ -184,6 +267,39 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 hintSystem.show("VOCÊ FOI ATINGIDO POR UM RAIO! ENTRE NA ÁGUA!", "alert");
             }
             criarZonaFogoRaio(x, y);
+            break;
+        }
+        case "tree-burning": {
+            const res = state.mapResourcesByIdx[d.mapIdx];
+            if (res && res.alive) {
+                res.hp = d.hp;
+                res.burning = true;
+                res.burnStart = Date.now();
+                res.burnDuration = d.duration || 10000;
+                createParticles(res.x, res.y, "#ff5722", 10, 1.3);
+            }
+            break;
+        }
+        case "tree-extinguished": {
+            const res = state.mapResourcesByIdx[d.mapIdx];
+            if (res) res.burning = false;
+            break;
+        }
+        case "bush-extinguished": {
+            const b = state.bushesByIdx[d.bushIdx];
+            if (b) b.burning = false;
+            break;
+        }
+        case "resource-damaged": {
+            const res = state.mapResourcesByIdx[d.mapIdx];
+            if (res && res.alive) res.hp = d.hp;
+            break;
+        }
+        case "fire-boss-spawned": {
+            if (!state.isGameStarted) break;
+            try { tocarSomExplosao(false, d.x, d.y); } catch (e) {}
+            state.screenShake = Math.max(state.screenShake, 20);
+            hintSystem.show("🔥 UM ZUMBI DE FOGO SURGIU NO IMPACTO DO RAIO! VEJA O MINIMAPA!", "alert");
             break;
         }
         case "hole-added":
@@ -215,13 +331,15 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             break;
         }
         case "zombie-spit":
+            if (!state.isGameStarted) return;
             tocarSom(SONS.cuspe_disparo, { x: d.x, y: d.y });
             zombieSpits.push({
                 x: d.x, y: d.y, vx: d.vx, vy: d.vy,
                 dist: 0, maxDist: 450, active: true,
                 damage: d.damage || 12,
                 isFire: Boolean(d.isFire),
-                isRadioactive: Boolean(d.isRadioactive)
+                isRadioactive: Boolean(d.isRadioactive),
+                isDart: Boolean(d.isDart)
             });
             break;
 
@@ -243,7 +361,7 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             break;
 
         case "entity-killed": {
-            const minha = d.killerId === meuId;
+            const minha = d.killerId === meuId && !player.dead;
             if (d.kind === "zombie") {
                 if (ehRede) { const i = state.zombies.findIndex(z => z.id === d.id); if (i !== -1) state.zombies.splice(i, 1); }
                 createParticles(d.x, d.y, "#6aff6a", 8, 1.0, null, true);
@@ -263,13 +381,17 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 if (minha) {
                     adicionarAoInventario("small_meat", 1);
                     const mult = (player.weapon === 13) ? 1.5 : 1.0;
-                    const basePenas = d.isBaby ? (Math.random() < 0.5 ? 3 : 4) : (Math.random() < 0.5 ? 8 : 10);
+                    const basePenas = d.feathers || (d.isBaby ? 3 : 8);
                     const qtd = Math.round(basePenas * mult);
-                    player.feather = Math.min(LIMITES.penas, player.feather + qtd);
                     adicionarAoInventario("feather", qtd);
                 }
             } else if (d.kind === "fish") {
                 if (ehRede) { const i = fishes.findIndex(f => f.id === d.id); if (i !== -1) fishes.splice(i, 1); }
+                createParticles(d.x, d.y, "#4fc3f7", 8, 1.0, null, false, true);
+                if (minha && !d.caughtByRod) {
+                    adicionarAoInventario(d.itemId || "fish", 1);
+                    tocarSom(SONS.agua_anzol, { x: d.x, y: d.y });
+                }
             }
             break;
         }
@@ -278,6 +400,7 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 birdNests.push({
                     id: d.id, x: d.x, y: d.y, r: d.r || 16,
                     eggs: d.eggs ?? 1, hatched: Boolean(d.hatched),
+                    onTree: Boolean(d.onTree),
                     hp: d.hp ?? 40, maxHp: d.maxHp ?? 40
                 });
                 createParticles(d.x, d.y, "#8d6e63", 6, 0.7);
@@ -302,6 +425,7 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             break;
         }
         case "take-damage":
+            player.hitTimer = 10;
             if (player.dead) return;
             player.hp -= d.damage;
             if (d.attackerId && otherPlayers[d.attackerId]) {
@@ -320,10 +444,9 @@ export function tratarEventoSim(ev, d, ctx = {}) {
              player.lastDamageCause = "🐟 Mordido por um peixe predador!";
              createParticles(player.x, player.y, "#4fc3f7", 8, 1.0, null, false, true);
             } else if (d.fromZombie) {
-                const nomesZ = { blood: "Zumbi da Lua de Sangue", brute: "Brutamontes", runner: "Zumbi Corredor", spitter: "Zumbi Cuspidor" };
+                const nomesZ = { blood: "Zumbi da Lua de Sangue", brute: "Brutamontes", runner: "Zumbi Corredor", spitter: "Zumbi Cuspidor", fire_boss: "Zumbi de Fogo (Boss)" };
                 player.lastDamageCause = `🧟 Morto por um ${nomesZ[d.zombieType] || "Zumbi"}!`;
             }
-            
             if (d.knockAngle !== undefined) {
                 const force = d.knockForce || 9;
                 player.knockVX = Math.cos(d.knockAngle) * force;
@@ -338,12 +461,15 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 createParticles(player.x, player.y, "#76ff03", 8, 0.9);
                 hintSystem.show("VOCÊ FOI ENVENENADO POR RADIAÇÃO!", "alert");
             }
+            if (d.isFireHit && !player.inCabin) {
+                player.burnTimer = Math.max(player.burnTimer || 0, 120);
+            }
             if (d.fromPurpleBrute) {
                 createParticles(player.x, player.y, "#ad1457", 7, 1.3, null, false, false, "diamond");
                 createParticles(player.x, player.y, "#ce93d8", 6, 1.1, null, false, false, "star");
             }
             createParticles(player.x, player.y, "#ff4d4d", 8, 1.2, null, true);
-            tocarSom(SONS.dano_jogador);
+            tocarSom(d.fromFish ? SONS.peixe_mordida : SONS.dano_jogador);
             state._playedHitSfxThisFrame = true;
             break;
 
@@ -360,17 +486,76 @@ export function tratarEventoSim(ev, d, ctx = {}) {
 
         case "resource-respawned": {
             const res = state.mapResourcesByIdx[d.mapIdx];
-            if (res && !res.alive) {
+            if (res) {
+                res.burning = false;
                 res.alive = true;
                 res.respawnTimer = 0;
-                res.hp = res.maxHp || 100;
                 if (res.ref) res.ref.active = true;
+                aplicarAtualizacaoRecurso(d, true);
+            }
+            break;
+        }
+        case "resource-grown": {
+            aplicarAtualizacaoRecurso(d, true);
+            break;
+        }
+        case "resource-destroyed": {
+            const res = state.mapResourcesByIdx[d.mapIdx];
+            if (res) {
+                res.burning = false;
+                if (res.alive) {
+                    res.alive = false;
+                    res.respawnTimer = 0;
+                    if (res.ref) res.ref.active = false;
+                }
+            }
+            break;
+        }
+        case "bush-picked": {
+            const b = state.bushesByIdx[d.bushIdx];
+            if (b && b.isBerryBush) {
+                b.hasFruit = false;
+                b.respawnTimer = 0;
             }
             break;
         }
         case "bush-respawned": {
             const b = state.bushesByIdx[d.bushIdx];
-            if (b && b.isBerryBush) { b.hasFruit = true; b.respawnTimer = 0; }
+            if (b && !b.dead && b.isBerryBush) { b.hasFruit = true; b.respawnTimer = 0; }
+            break;
+        }
+        case "bush-burning": {
+            const b = state.bushesByIdx[d.bushIdx];
+            if (b) {
+                b.burning = true;
+                b.dead = false;
+                b.hasFruit = false;
+                b.burnStart = Date.now();
+                b.burnDuration = d.duration || 14000;
+                createParticles(b.x, b.y, "#ff5722", 12, 1.4);
+                createParticles(b.x, b.y, "#ffd54f", 8, 1.0);
+                tocarSom(SONS.tocha_equipar, { x: b.x, y: b.y });
+            }
+            break;
+        }
+        case "bush-burned": {
+            const b = state.bushesByIdx[d.bushIdx];
+            if (b) {
+                b.burning = false;
+                b.dead = true;
+                b.hasFruit = false;
+                createParticles(b.x, b.y, "#555555", 10, 0.8);
+                createParticles(b.x, b.y, "#3e2723", 6, 0.7);
+            }
+            break;
+        }
+        case "bush-regrown": {
+            const b = state.bushesByIdx[d.bushIdx];
+            if (b) {
+                b.dead = false;
+                b.burning = false;
+                if (b.isBerryBush) b.hasFruit = true;
+            }
             break;
         }
 
@@ -401,6 +586,7 @@ export function tratarEventoSim(ev, d, ctx = {}) {
 
         // 🐆 onça prende / solta o jogador
         case "player-pinned":
+            if (player.dead) return;
             player.pinnedUntil = Date.now() + (d.ms || 3200);
             player.pinnedBy = d.jaguarId;
             state.inventoryOpen = false;
@@ -425,13 +611,40 @@ export function tratarEventoSim(ev, d, ctx = {}) {
              state.fishBite = true;
              state.fishTimer = Math.round(190 - (d.iq || 0.4) * 75);
              state.hookedFishIQ = d.iq ?? 0.5;
+             state.hookedFishItem = d.itemId || "fish";
          }
          break;
 
         case "jaguar-event": {
-         const evSom = d.ev === "pulo" ? "dash" : d.ev === "mordida" ? "mordida" : d.ev === "rugido" ? "rugido" : "cacando";
-         tocarSomOnca(evSom, d.x, d.y);
-         break;
-     }
+            if (d.ev === "comer") {
+                tocarOncaComendo(d.x, d.y);
+            } else if (d.ev === "rosnado_arbusto") {
+                tocarRosnadoArbusto(d.x, d.y);
+            } else {
+                const evSom = d.ev === "pulo" ? "dash" : d.ev === "mordida" ? "mordida" : d.ev === "rugido" ? "rugido" : "cacando";
+                tocarSomOnca(evSom, d.x, d.y);
+            }
+            break;
+        }
+     case "structure-placed":
+            aplicarEstruturaRede(d);
+            break;
+
+        case "drop-collected":
+            if (d.item) {
+                adicionarAoInventario(d.item.id, d.item.count);
+                tocarSom(SONS.item_pegar);
+                createParticles(d.x, d.y, "#ffffff", 6, 0.8);
+            }
+            break;
+
+        case "drop-updated": {
+            const dr = state.resources.find(item => item.id === d.id && item.alive);
+            if (dr) {
+                dr.item = d.item;
+                dr._collecting = false;
+            }
+            break;
+        }
     }
 }

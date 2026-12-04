@@ -6,7 +6,8 @@ import { circularRiver, mountains, rivers } from '../world/map.js';
 import { camX, camY, marcadoresBase, pescaGame, player } from '../entities/player.js';
 import { joystick, touchAim, touchMove } from './input.js';
 import { otherPlayers } from '../net/multiplayer.js';
-import { breuCanvas, canvas, ctx, isMobile, isTV, lightCanvas, state } from '../core/state.js';
+import { breuCanvas, canvas, ctx, isLowPerf, isMobile, isTV, lightCanvas, state } from '../core/state.js';
+import { recipes } from '../data/recipes.js';
 
 function resize(){
   const screenW = window.innerWidth;
@@ -32,22 +33,16 @@ function resize(){
     canvas.style.top = "50%";
     canvas.style.transform = "translate(-50%, -50%)";
   }
-  lightCanvas.width = canvas.width;
-  lightCanvas.height = canvas.height;
-  breuCanvas.width = canvas.width;
-  breuCanvas.height = canvas.height;
+  lightCanvas.width = Math.max(1, Math.ceil(canvas.width * 0.5));
+  lightCanvas.height = Math.max(1, Math.ceil(canvas.height * 0.5));
+  breuCanvas.width = lightCanvas.width;
+  breuCanvas.height = lightCanvas.height;
   document.body.style.background = "#000";
 }
 window.addEventListener("resize", resize);
 window.addEventListener("orientationchange", () => {
     setTimeout(resize, 100);
     setTimeout(resize, 300);
-});
-document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) {
-        state.lastTime = performance.now();
-        setTimeout(resize, 100);
-    }
 });
 function reajustarAoVoltar() {
     state.lastTime = performance.now();
@@ -268,6 +263,15 @@ export function drawAimJoystick(){
   ctx.fillStyle = "rgba(255, 255, 255, 0.45)"; ctx.fill();
 }
 
+function _botaoMobile(x, y, w, h, c1, c2) {
+    ctx.save();
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, c1); g.addColorStop(1, c2);
+    ctx.fillStyle = g; _rr(x, y, w, h, 14); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.18)"; _rr(x + 4, y + 3, w - 8, h * 0.35, 10); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 2.5; _rr(x, y, w, h, 14); ctx.stroke();
+    ctx.restore();
+}
 export function drawMobileHUD() {
     if (!isMobile || !state.isGameStarted) return;
     ctx.save();
@@ -285,10 +289,20 @@ export function drawMobileHUD() {
         { name: "FOOD", color: "#ff9800", val: player.food, max: player.maxFood, icon: "🍗" }
     ];
     bars.forEach(bar => {
-        ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.textAlign = "left";
+        ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
         ctx.fillText(`${bar.icon} ${bar.name}`, sx, barY + 12);
-        ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(sx + 90, barY, barW, 14);
-        ctx.fillStyle = bar.color; ctx.fillRect(sx + 90, barY, barW * (bar.val / bar.max), 14);
+        const frac = Math.max(0, Math.min(1, bar.val / bar.max));
+        ctx.fillStyle = "rgba(0,0,0,0.55)"; _rr(sx + 90, barY, barW, 16, 8); ctx.fill();
+        if (frac > 0) {
+            ctx.save(); _rr(sx + 90, barY, barW, 16, 8); ctx.clip();
+            ctx.fillStyle = bar.color; ctx.fillRect(sx + 90, barY, Math.max(16, barW * frac), 16);
+            ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.fillRect(sx + 90, barY + 1, Math.max(16, barW * frac), 6);
+            ctx.restore();
+        }
+        ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.lineWidth = 1; _rr(sx + 90, barY, barW, 16, 8); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 10px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(Math.round(bar.val) + "/" + Math.round(bar.max), sx + 90 + barW / 2, barY + 9);
+        ctx.textBaseline = "alphabetic";
         barY += 28;
     });
     ctx.restore();
@@ -296,16 +310,15 @@ export function drawMobileHUD() {
     ctx.save();
     if (sPX > canvas.width / 2 - 180 && sPX < canvas.width / 2 + 180 && sPY < 110) ctx.globalAlpha = 0.25;
     const bw = 150, bh = 70, bx = (canvas.width / 2) - 155, by = 15;
-    ctx.fillStyle = "#2ecc71"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 3;
-    ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh);
+    _botaoMobile(bx, by, bw, bh, "#3ddc84", "#1fa85a");
     ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center";
     ctx.fillText("CRAFTING", bx + bw/2, by + bh/2 + 7);
 
     const btnW = 150, btnH = 70, btnX = (canvas.width / 2) + 5, btnY = 15;
-    ctx.fillStyle = "#3498db"; ctx.fillRect(btnX, btnY, btnW, btnH);
-    ctx.strokeStyle = "#fff"; ctx.strokeRect(btnX, btnY, btnW, btnH);
+    _botaoMobile(btnX, btnY, btnW, btnH, "#4aa8e8", "#2b82c0");
     ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center";
-    ctx.fillText("ITENS", btnX + btnW / 2, btnY + btnH / 2 + 7);
+    ctx.font = "bold 16px Arial";
+    ctx.fillText("INVENTÁRIO", btnX + btnW / 2, btnY + btnH / 2 + 6);
     ctx.restore();
 
     // Botão Ajustes ⚙️
@@ -330,11 +343,16 @@ export function drawMobileHUD() {
     ctx.fillText("🛡️", clanBtnX + clanBtnW / 2, clanBtnY + clanBtnH / 2 + 10);
 
     const itemAtivoM = player.slots[state.activeSlot];
-    const consumiveisM = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "coconut"];
+    if (itemAtivoM && !state.inventoryOpen && !state.craftingOpen) {
+        _botaoMobile(375, 18, 96, 64, "#e67e22", "#d35400");
+        ctx.fillStyle = "#fff"; ctx.font = "bold 15px Arial"; ctx.textAlign = "center";
+        ctx.fillText("SOLTAR", 375 + 48, 18 + 38);
+    }
+    const consumiveisM = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut"];
 
     if (itemAtivoM && consumiveisM.includes(itemAtivoM.id) && !state.inventoryOpen && !state.craftingOpen) {
         const eatBtnSize = 95, eatBtnX = canvas.width - 150, eatBtnY = canvas.height - 310;
-        const iconesAlimentos = { apple: "🍏", grape: "🍇", pepper: "🌶️", meat: "🍖", small_meat: "🍗", fish: "🐟", coconut: "🥥" };
+        const iconesAlimentos = { apple: "🍏", grape: "🍇", pepper: "🌶️", meat: "🍖", small_meat: "🍗", fish: "🐟", fish_small: "🐟", fish_big: "🐠", coconut: "🥥" };
         const iconeAtual = iconesAlimentos[itemAtivoM.id] || "🍏";
 
         ctx.save();
@@ -377,6 +395,19 @@ export function drawMobileHUD() {
         ctx.beginPath(); ctx.arc(mx + m.x*sc, my + m.y*sc, 4.5, 0, Math.PI*2); ctx.fill();
         ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.stroke();
     });
+    for (let gi = state._staticResCount || 0; gi < state.resources.length; gi++) {
+        const g = state.resources[gi];
+        if (!g.alive || g.type !== "gravestone" || !g.hasLoot) continue;
+        ctx.fillStyle = "#ecf0f1"; ctx.strokeStyle = "#2c3e50"; ctx.lineWidth = 1;
+        ctx.fillRect(mx + g.x * sc - 3.5, my + g.y * sc - 4.5, 7, 9);
+        ctx.strokeRect(mx + g.x * sc - 3.5, my + g.y * sc - 4.5, 7, 9);
+    }
+    state.zombies.forEach(z => {
+      if (!z.active || z.type !== "fire_boss") return;
+      ctx.fillStyle = "#ff6d00";
+      ctx.beginPath(); ctx.arc(mx + z.x * sc, my + z.y * sc, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#fff59d"; ctx.lineWidth = 1.5; ctx.stroke();
+    });
     Object.values(otherPlayers).forEach(op => {
         if (!op.dead && op.clanId && player.clanId && op.clanId === player.clanId) {
             ctx.fillStyle = "#00e5ff";
@@ -403,11 +434,14 @@ export function drawHints() {
         ctx.fillText(hintSystem.displayText, canvas.width / 2, 150);
     } else {
         ctx.font = "bold 14px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-        let tipX = 20, tipY = isMobile ? 275 : 383, maxWidth = 220, lineHeight = 17;
+        let tipX = 20, tipY = isMobile ? 275 : 412, maxWidth = 220, lineHeight = 17;
         let lines = wrapText(ctx, hintSystem.displayText, tipX, tipY, maxWidth, lineHeight);
         let bgHeight = lines.length * lineHeight + 10;
-        ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
-        ctx.beginPath(); ctx.roundRect(tipX - 8, tipY - 5, maxWidth + 16, bgHeight, 6); ctx.fill();
+        ctx.fillStyle = "rgba(8, 14, 24, 0.72)";
+        ctx.beginPath(); ctx.roundRect(tipX - 8, tipY - 5, maxWidth + 16, bgHeight, 8); ctx.fill();
+        ctx.strokeStyle = "rgba(241, 196, 15, 0.35)"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = "#f1c40f";
+        ctx.fillRect(tipX - 8, tipY - 3, 3, bgHeight - 4);
         ctx.fillStyle = "#f1c40f";
         for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], tipX, tipY + (i * lineHeight));
     }
@@ -434,28 +468,64 @@ export function drawHotbar() {
 
     const slotSize = 75, gap = 12, totalW = (7 * slotSize) + (6 * gap);
     const startX = (canvas.width - totalW) / 2, y = canvas.height - 95;
+    const tierCor = (id) => !id ? null : id.endsWith("_gold") ? "#f1c40f" : id.endsWith("_iron") ? "#cfd8dc" : id.endsWith("_stone") ? "#9e9e9e" : null;
 
     for (let i = 0; i < 7; i++) {
         const sx = startX + i * (slotSize + gap);
         let item = player.slots[i];
         const isSelected = (player.draggingSourceIndex === i);
         if (isSelected && !item && player.draggingItem) item = player.draggingItem;
+        const ativo = state.activeSlot === i;
+        const tier = item ? tierCor(item.id) : null;
 
-        ctx.fillStyle = (state.activeSlot === i) ? "rgba(46, 204, 113, 0.3)" : "rgba(0, 0, 0, 0.6)";
-        ctx.strokeStyle = (state.activeSlot === i) ? "#2ecc71" : "rgba(255, 255, 255, 0.2)";
-        ctx.lineWidth = (state.activeSlot === i) ? 4 : 2;
+        ctx.save();
+        const g = ctx.createLinearGradient(0, y, 0, y + slotSize);
+        g.addColorStop(0, ativo ? "rgba(46, 204, 113, 0.38)" : "rgba(30, 40, 56, 0.78)");
+        g.addColorStop(1, ativo ? "rgba(46, 204, 113, 0.14)" : "rgba(0, 0, 0, 0.62)");
+        ctx.fillStyle = g;
+        ctx.strokeStyle = ativo ? "#2ecc71" : (tier || "rgba(255, 255, 255, 0.22)");
+        ctx.lineWidth = ativo ? 4 : (tier ? 2.5 : 2);
         ctx.beginPath(); ctx.roundRect(sx, y, slotSize, slotSize, 12); ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        // número da tecla (1-7) no canto
+        ctx.save();
+        ctx.textAlign = "left"; ctx.textBaseline = "top";
+        ctx.font = "bold 12px 'Segoe UI', Arial";
+        ctx.fillStyle = ativo ? "#2ecc71" : "rgba(255,255,255,0.55)";
+        ctx.fillText(String(i + 1), sx + 7, y + 5);
+        ctx.restore();
 
         if (item) {
             if (isSelected) ctx.globalAlpha = 0.35;
             drawItemPreview(ctx, sx + slotSize/2, y + slotSize/2, item.id, 1.2);
             ctx.globalAlpha = 1.0;
             if (item.count > 1) {
+                ctx.save();
+                ctx.font = "bold 13px Arial";
+                const txt = String(item.count);
+                const w = ctx.measureText(txt).width + 10, h = 18;
+                const px = sx + slotSize - w - 4, py = y + slotSize - h - 4;
+                ctx.fillStyle = isSelected ? "rgba(0,0,0,0.3)" : "rgba(0,0,0,0.62)";
+                ctx.beginPath(); ctx.roundRect(px, py, w, h, 8); ctx.fill();
                 ctx.fillStyle = isSelected ? "rgba(255, 255, 255, 0.4)" : "white";
-                ctx.font = "bold 14px Arial"; ctx.textAlign = "right";
-                ctx.fillText(item.count, sx + slotSize - 8, y + slotSize - 8);
+                ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                ctx.fillText(txt, px + w / 2, py + h / 2 + 1);
+                ctx.restore();
             }
         }
+    }
+
+    // nome do item selecionado acima da barra
+    const ativoItem = player.slots[state.activeSlot];
+    if (ativoItem && !state.inventoryOpen && !state.craftingOpen) {
+        const nome = ((recipes[ativoItem.id] && recipes[ativoItem.id].name) || String(ativoItem.id).replace(/_/g, " ")).toUpperCase();
+        ctx.save();
+        ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+        ctx.font = "bold 14px 'Segoe UI', Arial";
+        ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.7)"; ctx.strokeText(nome, canvas.width / 2, y - 10);
+        ctx.fillStyle = "#ffffff"; ctx.fillText(nome, canvas.width / 2, y - 10);
+        ctx.restore();
     }
     ctx.restore();
 }
@@ -473,7 +543,7 @@ function _desenharTermometro(cx, cy, cor) {
 }
 export function drawTemperatureUI() {
     if (!state.isGameStarted) return;
-    const x = 20, y = isMobile ? 205 : 353, w = 200, h = 16;
+    const x = 20, y = isMobile ? 205 : 362, w = 200, h = 16;
     const t = Math.max(0, Math.min(100, player.temp));
     const agora = Date.now();
 
