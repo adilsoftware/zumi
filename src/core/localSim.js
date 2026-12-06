@@ -8,17 +8,27 @@ import { aplicarExtrasMundo, tratarEventoSim } from '../net/simEvents.js';
 
 const ID_LOCAL = "local";
 let sim = null;
+let lastFaunaSyncAt = 0;
 
 function copiarLista(destino, origem) {
     destino.length = 0;
     for (let i = 0; i < origem.length; i++) destino.push(origem[i]);
 }
 
-function sincronizarListas() {
+function sincronizarListas(forcarFauna = false, agora = Date.now()) {
     if (!sim) return;
     state.zombies = sim.zombies;
     state.animals = sim.animals;
     copiarLista(jaguars, sim.jaguars);
+
+    if (!forcarFauna && agora - lastFaunaSyncAt < 150) {
+        for (let i = 0; i < fishes.length; i++) {
+            fishes[i].presoNoAnzol = Boolean(fishes[i].hookedBy);
+        }
+        return;
+    }
+    lastFaunaSyncAt = agora;
+
     // pássaros e peixes: o singleplayer enxerga o que está perto de você, igual ao que o servidor mandaria
     const eu = sim.players[ID_LOCAL];
     const px = eu ? eu.x : 0, py = eu ? eu.y : 0;
@@ -92,7 +102,7 @@ export function iniciarLocalSim(seed) {
     });
 
     aplicarExtrasMundo(sim.getWorldExtras());
-    sincronizarListas();
+    sincronizarListas(true, Date.now());
 }
 
 export function tickLocalSim(dt, agora, passouUmSegundo) {
@@ -100,7 +110,7 @@ export function tickLocalSim(dt, agora, passouUmSegundo) {
     copiarJogador();
     if (passouUmSegundo) sim.tickSecond(agora);
     sim.tickStep(dt, agora);
-    sincronizarListas();
+    sincronizarListas(false, agora);
 }
 
 export function localSimHitEntity(kind, id, damage, burn = false) {

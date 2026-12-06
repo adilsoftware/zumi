@@ -21,7 +21,7 @@ import { criarZonaFogoRaio, weatherState } from '../world/weather.js';
 export const EVENTOS_DO_SIM = [
     "world-state", "weather-lightning", "zombie-spit", "zombie-exploded", "entity-killed",
     "take-damage", "structure-placed", "structure-damaged", "structure-destroyed", "resource-respawned", "resource-grown", "resource-destroyed", "bush-picked", "bush-respawned", "bush-burning", "bush-burned", "bush-regrown",
-    "plantation-added", "plantation-ready", "plantation-removed", "plant-rejected",
+    "plantation-added", "plantation-ready", "plantation-harvested", "plantation-burning", "plantation-extinguished", "plantation-removed", "plant-rejected",
     "hole-added", "hole-updated", "hole-destroyed",
     "nest-added", "nest-updated", "nest-destroyed",
     "player-pinned", "player-released", "fish-bite", "jaguar-event", "tree-burning", "tree-extinguished", "bush-extinguished", "resource-damaged", "fire-boss-spawned", "drop-collected", "drop-updated"
@@ -41,6 +41,9 @@ export function aplicarEstadoMundo(data) {
     if (data.currentMoonId !== undefined) {
         state.currentMoon = data.currentMoonId ? (LUAS.find(l => l.id === data.currentMoonId) || null) : null;
     }
+    if (data.nightTempProfile !== undefined) {
+        state.nightTempProfile = data.nightTempProfile;
+    }
 
     if (eraDia && !state.isDay) {
         state.avisouAnoitecer = false;
@@ -50,6 +53,14 @@ export function aplicarEstadoMundo(data) {
         } else if (state.currentMoon) {
             state.moonBannerTimer = 300;
             tocarSomLua(state.currentMoon.id, false);
+        }
+        if (state.isGameStarted && !player.dead && state.nightTempProfile !== "mild") {
+            hintSystem.show(
+                state.nightTempProfile === "cold"
+                    ? "❄️ Esta noite será bem fria, especialmente na madrugada!"
+                    : "🌤️ Esta noite está mais amena e quentinha.",
+                state.nightTempProfile === "cold" ? "alert" : "tip"
+            );
         }
     } else if (!eraDia && state.isDay) {
         state.avisouAmanhecer = false;
@@ -158,8 +169,8 @@ function aplicarAtualizacaoRecurso(d, comEfeito = true) {
 function adicionarPlantacao(pl) {
     if (!pl || state.resources.some(r => r.type === "plantacao" && r.id === pl.id)) return;
     state.resources.push({
-        type: "plantacao", id: pl.id, x: pl.x, y: pl.y, r: pl.r || 16, hp: 1, maxHp: 1, alive: true,
-        fruitId: pl.fruitId, growTimer: pl.growTimer || 0, growTime: pl.growTime || 90, ready: Boolean(pl.ready)
+        type: "plantacao", id: pl.id, x: pl.x, y: pl.y, r: pl.r || 22, hp: 1, maxHp: 1, alive: true,
+        fruitId: pl.fruitId, growTimer: pl.growTimer || 0, growTime: pl.growTime || 55, ready: Boolean(pl.ready), fertile: Boolean(pl.fertile)
     });
 }
 
@@ -568,14 +579,37 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             if (pl) { pl.ready = true; pl.growTimer = pl.growTime; }
             break;
         }
+        case "plantation-harvested": {
+            const pl = state.resources.find(r => r.type === "plantacao" && r.id === d.id);
+            if (pl) { pl.ready = false; pl.growTimer = 0; }
+            createParticles(d.x, d.y, "#8bc34a", 8, 1.0);
+            if (d.harvesterId === meuId) {
+                adicionarAoInventario(d.fruitId, 1);
+                tocarSom(SONS.fruta);
+            }
+            break;
+        }
+        case "plantation-burning": {
+            const pl = state.resources.find(r => r.type === "plantacao" && r.id === d.id);
+            if (pl) {
+                pl.burning = true;
+                pl.ready = false;
+                pl.burnStart = Date.now();
+                pl.burnDuration = d.duration || 10000;
+                createParticles(pl.x, pl.y, "#ff5722", 10, 1.2);
+                tocarSom(SONS.tocha_equipar, { x: pl.x, y: pl.y });
+            }
+            break;
+        }
+        case "plantation-extinguished": {
+            const pl = state.resources.find(r => r.type === "plantacao" && r.id === d.id);
+            if (pl) pl.burning = false;
+            break;
+        }
         case "plantation-removed": {
             const i = state.resources.findIndex(r => r.type === "plantacao" && r.id === d.id);
             if (i !== -1) state.resources.splice(i, 1);
-            createParticles(d.x, d.y, "#8bc34a", 8, 1.0);
-            if (d.harvesterId === meuId) {
-                adicionarAoInventario(d.fruitId, 3);
-                tocarSom(SONS.fruta);
-            }
+            createParticles(d.x, d.y, (d.burned || d.expired) ? "#555555" : "#8bc34a", 8, 0.9);
             break;
         }
         case "plant-rejected":

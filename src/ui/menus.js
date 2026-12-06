@@ -10,12 +10,11 @@ import { iniciarMusicaProcedural, pararMusicaProcedural } from '../audio/music.j
 import { createParticles } from '../entities/particles.js';
 import { CORES_MARCADOR, adicionarAoInventario, camaAtiva, corPicker, fecharAtaques, gastarDoInventario, 
 player, resetPesca, sincronizarRecursosDaMochila } from '../entities/player.js';
-import { hintSystem, wrapText } from './hud.js';
-import { enviarBauAtualizado, enviarCorEstrutura, enviarEstrutura, enviarEstruturaDestruida, enviarEvento, enviarFecharBau, gerarIdEstrutura, pedirAbrirBau } from '../net/multiplayer.js';
+import { hintSystem } from './hud.js';
+import { enviarBauAtualizado, enviarCorEstrutura, enviarEstrutura, enviarEstruturaDestruida, enviarEvento, enviarFecharBau, estaOfflineMultiplayer, gerarIdEstrutura, pedirAbrirBau } from '../net/multiplayer.js';
 import { canvas, ctx, isLowPerf, isMobile, jaguars, state } from '../core/state.js';
 import { gpCursorPos, mouse } from './input.js';
 
-const startBtn = document.getElementById("startBtn"); // você já deve ter esse
 const manualBtn = document.getElementById("manualBtn");
 const manualPanel = document.getElementById("manualPanel");
 const closeManualBtn = document.getElementById("closeManualBtn");
@@ -199,7 +198,6 @@ export function getDisplayRecipes() {
         }
     }
 }
-const itemsPerPage = 5;
 export const MENU_TOGGLE_COOLDOWN = 50; // Cooldown de 0.5 segundos para re-clicar nas telas
 // ===================== 🎨 VISUAL COMPARTILHADO (Crafting + Inventário) =====================
 const DESCRICOES = {
@@ -312,7 +310,7 @@ function quebrarTexto(texto, maxW) {
     if (l) linhas.push(l);
     return linhas;
 }
-function barraStatus(x, y, w, h, frac, cor) {
+function barraStatus(x, y, w, h, frac, cor, extraFrac = 0) {
     frac = Math.max(0, Math.min(1, frac || 0));
     ctx.fillStyle = "rgba(0,0,0,0.5)";
     rrect(x, y, w, h, h / 2); ctx.fill();
@@ -323,6 +321,11 @@ function barraStatus(x, y, w, h, frac, cor) {
         ctx.fillRect(x, y, Math.max(h, w * frac), h);
         ctx.fillStyle = "rgba(255,255,255,0.22)";
         ctx.fillRect(x, y + 1, Math.max(h, w * frac), h * 0.4);
+        if (extraFrac > 0) {
+            ctx.fillStyle = "#ffe066";
+            rrect(x + 3, y + 3, Math.max(4, (w - 6) * Math.min(1, extraFrac)), Math.max(3, h - 6), (h - 6) / 2);
+            ctx.fill();
+        }
         ctx.restore();
     }
     ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
@@ -475,9 +478,9 @@ export function tratarCliqueSeletorCor(mx, my) {
         const bx = L.cx0 + i * L.passo;
         if (Math.hypot(mx - bx, my - L.cy) <= L.raio + 8) {
             if (corPicker.marker) corPicker.marker.color = CORES_MARCADOR[i].cor;
-            if (corPicker.marker && corPicker.marker.id) {
-    enviarCorEstrutura(corPicker.marker.id, corPicker.marker.color);
-}
+            if (corPicker.marker && corPicker.marker.id && !estaOfflineMultiplayer()) {
+                enviarCorEstrutura(corPicker.marker.id, corPicker.marker.color);
+            }
             corPicker.ativo = false;
             corPicker.marker = null;
             tocarSom(SONS.selecionar);
@@ -629,6 +632,11 @@ function acharBauNoPonto(wx, wy) {
 }
 export function solicitarAberturaBau(bau) {
     if (!bau || !bau.alive || state.placingStructure || state.craftingOpen || state.inventoryOpen || player.dead) return false;
+    if (estaOfflineMultiplayer()) {
+        hintSystem.show("⚠️ Sem conexão! Aguarde reconectar para abrir.", "alert");
+        tocarSom(SONS.erro);
+        return true;
+    }
     if (Math.hypot(player.x - bau.x, player.y - bau.y) >= 80) {
         hintSystem.show("CHEGUE MAIS PERTO DO BAÚ!", "alert");
         tocarSom(SONS.erro);
@@ -660,6 +668,11 @@ export function tentarAbrirBau(wx, wy) {
 export function handleChestSlotClick(slotIndex) {
     const bau = state.activeChest;
     if (!bau || !bau.alive) return;
+    if (estaOfflineMultiplayer()) {
+        hintSystem.show("⚠️ Conexão perdida! Aguarde reconectar.", "alert");
+        tocarSom(SONS.erro);
+        return;
+    }
 
     // 1. MÃO VAZIA: pega o item do baú
     if (player.draggingItem === null) {
@@ -792,15 +805,6 @@ export function bauMaisProximo() {
     }
     return melhor;
 }
-// 🎮 Navegação da mochila/baú com o controle: D-Pad move, X pega/solta, Círculo fecha
-const gpCursor = { row: 0, col: 0, pronto: false };
-function gpLinhasInventario() {
-    const rows = [];
-    if (state.activeChest) { rows.push({ reg: "chest", base: 0, n: 5 }); rows.push({ reg: "chest", base: 5, n: 5 }); }
-    for (let r = 0; r < 4; r++) rows.push({ reg: "back", base: 7 + r * 5, n: 5 });
-    rows.push({ reg: "hot", base: 0, n: 7 });
-    return rows;
-}
 export function atualizarCursorGamepad() {}
 function drawCursorGamepad() {
     if (!gpCursorPos.ativo) return;
@@ -865,7 +869,8 @@ function desenharPaineisLaterais(L, startX_M, gridW, topo) {
         ctx.fillText(s.nome, xEsq + 14, yy + 8);
         ctx.textAlign = "right"; ctx.fillStyle = "#fff";
         ctx.fillText(Math.round(s.v || 0) + " / " + Math.round(s.m), xEsq + PW - 14, yy + 8);
-        barraStatus(xEsq + 14, yy + 14, PW - 28, 12, (s.v || 0) / s.m, s.cor);
+        const extraS = (s.nome === "FOME" && (s.v || 0) > s.m) ? ((s.v || 0) - s.m) / 50 : 0;
+        barraStatus(xEsq + 14, yy + 14, PW - 28, 12, (s.v || 0) / s.m, s.cor, extraS);
     });
 
     // ---- Direita: recursos ----

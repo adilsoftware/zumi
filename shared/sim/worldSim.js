@@ -5,8 +5,11 @@ import {
 } from "../constants.js";
 import { criarPRNG } from "../seed.js";
 import { luaMod, sortearLua } from "../moons.js";
-import { gridInsert, gridNearby } from "../grid.js";
-import { gerarMundo, isInRiver, isInSand, inMountain, MONTANHAS, RIO_RETANGULO, RIO_CIRCULAR } from "../world.js";
+import { gridInsert, gridNearby, gridRemove } from "../grid.js";
+import {
+    gerarMundo, pontoEmAgua, pontoEmAreia, pontoEmMontanha,
+    distanciaAguaLayout, pontoAleatorioNaAgua
+} from "../world.js";
 import { ONCA, estadoInicialOnca, atualizarOnca, provocarOnca, aliviarPin } from "./onca.js";
 
 export { ONCA };
@@ -15,6 +18,12 @@ const MAX_RABBITS = 64;
 const MAX_JAGUARS = 24;
 const MAX_FISH = 160;
 const MAX_BIRDS = 320;
+const MAX_PLANTATIONS_TOTAL = 320;
+const MAX_PLANTATIONS_PER_PLAYER = 35;
+const MAX_DROPS_TOTAL = 240;
+const MAX_DROPS_PER_PLAYER = 35;
+const MAX_STRUCTURES_TOTAL = 1200;
+const MAX_STRUCTURES_PER_PLAYER = 180;
 const TEMPO_CRESCIMENTO_PASSARO_MS = 90000; // 1 min 30s
 const TEMPO_CRESCIMENTO_COELHO_MS = 120000; // 2 min
 const TEMPO_CRESCIMENTO_ONCA_MS = 210000;   // 3,5 min
@@ -48,7 +57,7 @@ const RACAS_PEIXE = [
     { b: "#388e3c", s: "#aed581", pt: 4, f1: 1, f2: 0, ey: "#ffeb3b", sz: 1.06, iq: 0.72, ag: 0 }, // Enguia-Lúcio (esperto)
     { b: "#8e24aa", s: "#ce93d8", pt: 0, f1: 0, f2: 2, ey: "#111111", sz: 1.02, iq: 0.52, ag: 0 }, // Beta Véu (médio)
     { b: "#ffe082", s: "#37474f", pt: 1, f1: 2, f2: 2, ey: "#000000", sz: 0.96, iq: 0.66, ag: 0 }, // Peixe-Anjo (esperto)
-    { b: "#b71c1c", s: "#ff8a65", pt: 4, f1: 3, f2: 1, ey: "#ffeb3b", sz: 0.95, iq: 0.64, ag: 1 }, // Piranha Rubra (predador raro)
+    { b: "#b71c1c", s: "#ff8a65", pt: 4, f1: 0, f2: 1, ey: "#ffeb3b", sz: 0.95, iq: 0.64, ag: 1 }, // Piranha Rubra (predador menor)
     { b: "#37474f", s: "#76ff03", pt: 3, f1: 3, f2: 0, ey: "#ff5252", sz: 1.15, iq: 0.88, ag: 1 }  // Traíra Abissal (predador raro e muito esperto)
 ];
 
@@ -188,42 +197,78 @@ function itemDoPeixe(f) {
     if (!f) return "fish";
     const iq = f.iq ?? (f.genes?.iq ?? 0.5);
     const sz = f.genes?.sz || 1;
-    if (f.isBaby || f.forma === 4 || (iq < 0.35 && sz < 1.05)) return "fish_small";
-    if (f.aggro || iq >= 0.70 || f.forma === 3) return "fish_big";
+    if (f.isBaby || f.forma === 4 || (sz < 0.96 && f.forma !== 3) || (iq < 0.35 && sz < 1.04)) return "fish_small";
+    if (sz >= 1.08 || (f.forma === 3 && sz >= 1.00) || iq >= 0.76) return "fish_big";
     return "fish";
 }
 
-function manterPeixeNaAgua(f, refletir = true) {
-    const RIO = RIO_RETANGULO;
-    const CIRC = RIO_CIRCULAR;
+function manterPeixeNaAgua(f, layout, refletir = true) {
     const r = f.r || 13;
-    const naFaixa = f.x >= RIO.x + r && f.x <= RIO.x + RIO.w - r && f.y >= RIO.y + r && f.y <= RIO.y + RIO.h - r;
-    const noCirc = Math.hypot(f.x - CIRC.x, f.y - CIRC.y) <= CIRC.r - r;
-    if (naFaixa || noCirc) return;
-
-    const rx = Math.max(RIO.x + r, Math.min(RIO.x + RIO.w - r, f.x));
-    const ry = Math.max(RIO.y + r, Math.min(RIO.y + RIO.h - r, f.y));
-    const dRect = Math.hypot(f.x - rx, f.y - ry);
-
-    const dc = Math.hypot(f.x - CIRC.x, f.y - CIRC.y) || 1;
-    const maxRc = CIRC.r - r;
-    const cx = CIRC.x + ((f.x - CIRC.x) / dc) * maxRc;
-    const cy = CIRC.y + ((f.y - CIRC.y) / dc) * maxRc;
-    const dCirc = Math.max(0, dc - maxRc);
-
-    if (dRect <= dCirc) {
-        if (refletir) {
-            if (f.x !== rx) f.angle = Math.PI - f.angle;
-            if (f.y !== ry) f.angle = -f.angle;
+    const aguas = layout.aguas;
+    if (f._aguaIdx !== undefined && aguas[f._aguaIdx]) {
+        const a0 = aguas[f._aguaIdx];
+        const maxR0 = Math.max(4, a0.r - r);
+        if (a0.kind === "circle") {
+            if (Math.hypot(f.x - a0.x, f.y - a0.y) <= maxR0) return;
+        } else {
+            const dx = a0.x2 - a0.x1, dy = a0.y2 - a0.y1, len2 = dx * dx + dy * dy;
+            let t = len2 > 0 ? ((f.x - a0.x1) * dx + (f.y - a0.y1) * dy) / len2 : 0;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            if (Math.hypot(f.x - (a0.x1 + t * dx), f.y - (a0.y1 + t * dy)) <= maxR0) return;
         }
-        f.x = rx; f.y = ry;
-    } else {
-        f.x = cx; f.y = cy;
-        if (refletir) f.angle = Math.atan2(CIRC.y - f.y, CIRC.x - f.x) + (Math.random() - 0.5) * 0.8;
+    }
+    let melhorX = f.x, melhorY = f.y, minDist = Infinity, melhorForma = null, melhorIdx = 0;
+
+
+    for (let i = 0; i < aguas.length; i++) {
+        const a = aguas[i];
+        const maxR = Math.max(4, a.r - r);
+        if (a.kind === "circle") {
+            const dx = f.x - a.x, dy = f.y - a.y;
+            const d = Math.hypot(dx, dy);
+            if (d <= maxR) { f._aguaIdx = i; return; }
+            const distFora = d - maxR;
+            if (distFora < minDist) {
+                minDist = distFora;
+                melhorForma = a;
+                melhorIdx = i;
+                const inv = d > 0 ? maxR / d : 0;
+                melhorX = a.x + dx * inv;
+                melhorY = a.y + dy * inv;
+            }
+        } else {
+            const dx = a.x2 - a.x1, dy = a.y2 - a.y1;
+            const len2 = dx * dx + dy * dy;
+            let t = len2 > 0 ? ((f.x - a.x1) * dx + (f.y - a.y1) * dy) / len2 : 0;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const sx = a.x1 + t * dx, sy = a.y1 + t * dy;
+            const vx = f.x - sx, vy = f.y - sy;
+            const d = Math.hypot(vx, vy);
+            if (d <= maxR) { f._aguaIdx = i; return; }
+            const distFora = d - maxR;
+            if (distFora < minDist) {
+                minDist = distFora;
+                melhorForma = a;
+                melhorIdx = i;
+                const inv = d > 0 ? maxR / d : 0;
+                melhorX = sx + vx * inv;
+                melhorY = sy + vy * inv;
+            }
+        }
+    }
+
+    f._aguaIdx = melhorIdx;
+    f.x = melhorX;
+    f.y = melhorY;
+    if (refletir && melhorForma) {
+        const cx = melhorForma.kind === "circle" ? melhorForma.x : (melhorForma.x1 + melhorForma.x2) * 0.5;
+        const cy = melhorForma.kind === "circle" ? melhorForma.y : (melhorForma.y1 + melhorForma.y2) * 0.5;
+        f.angle = Math.atan2(cy - f.y, cx - f.x) + (Math.random() - 0.5) * 0.9;
     }
 }
+
 function gerarObstaculos(seed) {
-    const mundo = gerarMundo(criarPRNG(seed));
+    const mundo = gerarMundo(criarPRNG(seed), seed);
     const obsGrid = new Map();
     const resByIdx = {};
     const colmeias = [];
@@ -237,28 +282,17 @@ function gerarObstaculos(seed) {
         resByIdx[r.mapIdx] = item;
         if (r.type !== "stick") gridInsert(obsGrid, item);
     }
-    // Mesmas vitórias-régias do map.js (PRNG próprio "_water") + algas para os filhotes de peixe circularem
     const rngAgua = seed != null ? criarPRNG(String(seed) + "_water") : Math.random;
     const abrigosPeixe = mundo.algas.map(a => ({ x: a.x, y: a.y }));
     for (let i = 0; i < 240; i++) {
-        const emCirculo = i >= 180;
-        let wx, wy;
-        if (emCirculo) {
-            const ang = rngAgua() * Math.PI * 2;
-            const d = Math.sqrt(rngAgua()) * (RIO_CIRCULAR.r - 45);
-            wx = RIO_CIRCULAR.x + Math.cos(ang) * d;
-            wy = RIO_CIRCULAR.y + Math.sin(ang) * d;
-        } else {
-            wx = RIO_RETANGULO.x + 30 + rngAgua() * (RIO_RETANGULO.w - 60);
-            wy = RIO_RETANGULO.y + 30 + rngAgua() * (RIO_RETANGULO.h - 60);
-        }
+        const posW = pontoAleatorioNaAgua(rngAgua, mundo.layout, false);
         const tipo = rngAgua() < 0.42 ? "lily" : "sub_rock";
         rngAgua(); // r
         rngAgua(); // angle
         if (tipo === "lily") {
             rngAgua(); // hasFlower
             rngAgua(); // flowerColor
-            abrigosPeixe.push({ x: wx, y: wy });
+            abrigosPeixe.push({ x: posW.x, y: posW.y });
         }
     }
 
@@ -270,6 +304,7 @@ function gerarObstaculos(seed) {
     });
 
     return {
+        layout: mundo.layout,
         obsGrid,
         resByIdx,
         bushGrid,
@@ -279,11 +314,11 @@ function gerarObstaculos(seed) {
         abrigosPeixe
     };
 }
-function acharSpawnLivre() {
+function acharSpawnLivre(layout) {
     for (let i = 0; i < 80; i++) {
         const x = Math.random() * MAP;
         const y = Math.random() * MAP;
-        if (!isInRiver(x, y) && !inMountain(x, y, 40)) return { x, y };
+        if (!pontoEmAgua(layout, x, y) && !pontoEmMontanha(layout, x, y, 40)) return { x, y };
     }
     return { x: 15000, y: 12000 };
 }
@@ -307,8 +342,14 @@ export function createWorldSim({ seed, onEmit }) {
         if (!cell) { cell = []; flowerGrid.set(key, cell); }
         cell.push(fl);
     }
+    const isInRiver = (x, y) => pontoEmAgua(sim.layout, x, y);
+    const isInSand = (x, y) => pontoEmAreia(sim.layout, x, y);
+    const inMountain = (x, y, pad = 20) => pontoEmMontanha(sim.layout, x, y, pad);
+    const distanciaAgua = (x, y) => distanciaAguaLayout(sim.layout, x, y);
+
     const sim = {
         seed,
+        layout: obstaculos.layout,
         obsGrid: obstaculos.obsGrid,
         resByIdx: obstaculos.resByIdx,
         bushGrid: obstaculos.bushGrid,
@@ -336,6 +377,7 @@ export function createWorldSim({ seed, onEmit }) {
         bloodMoonTimer: 0,
         lastBloodMoonDay: -99,
         currentMoonId: null,
+        nightTempProfile: "mild",
         weather: "clear",
         weatherTimer: 120 + Math.random() * 60,
         nextLightningAt: 0,
@@ -371,16 +413,19 @@ export function createWorldSim({ seed, onEmit }) {
    function criarCoelho(opts = {}) {
         const genes = opts.genes || sortearGenes(RACAS_COELHO);
         const isBaby = Boolean(opts.isBaby);
-        const pos = opts.x !== undefined ? { x: opts.x, y: opts.y } : acharSpawnLivre();
+        const pos = opts.x !== undefined ? { x: opts.x, y: opts.y } : acharSpawnLivre(sim.layout);
         const now = opts.now || Date.now();
         const szC = genes.sz || 1;
         const hpAdulto = Math.max(92, Math.min(150, Math.round(120 * (0.82 + (szC - 0.84) * 1.05)))); // ~95 a 145 HP
         const hpCoelho = isBaby ? Math.max(32, Math.round(hpAdulto * 0.35)) : hpAdulto;
+        const velMultC = 1.0 + (1.0 - szC) * 1.5 + (genes.pt === 2 ? 0.04 : 0) - (genes.f1 === 2 ? 0.05 : 0);
+        const maxStamC = Math.round(Math.max(65, Math.min(135, (72 + (hpAdulto - 92) * 0.72) * (0.90 + Math.random() * 0.22))));
+        const stamDrainC = Number((0.88 + velMultC * 0.28 + (Math.random() - 0.5) * 0.16).toFixed(2));
         sim.animals.push({
             id: "r_" + (sim.nextEntityId++),
             x: pos.x, y: pos.y, r: isBaby ? 10 : 15,
             hp: hpCoelho, maxHp: hpCoelho, adultMaxHp: hpAdulto, alive: true,
-            stamina: 100, isExhausted: false,
+            stamina: maxStamC, maxStamina: maxStamC, staminaDrain: stamDrainC, isExhausted: false,
             genes,
             color: genes.b,
             angle: Math.random() * Math.PI * 2,
@@ -415,6 +460,9 @@ export function createWorldSim({ seed, onEmit }) {
         const rBase = genes.f1 === 3 ? 7 : 10;
         const hpAdulto = genes.f1 === 3 ? 10 : Math.round(13 + (genes.sz || 1) * 5); // varia por raça e porte
         const hpBase = isBaby ? Math.max(6, Math.round(hpAdulto * 0.55)) : hpAdulto;
+        const maxSpeedB = velRaca + Math.random() * 0.35;
+        const maxStamB = Number(Math.max(3.8, Math.min(10.5, (3.8 + (hpAdulto / 20) * 3.8 + (2.4 - velRaca) * 1.1) * (0.85 + Math.random() * 0.30))).toFixed(2));
+        const stamDrainB = Number((0.95 + (maxSpeedB / 1.9) * 0.55 + (Math.random() - 0.5) * 0.20).toFixed(2));
         sim.birds.push({
             id: "b_" + (sim.nextEntityId++),
             x, y,
@@ -422,11 +470,14 @@ export function createWorldSim({ seed, onEmit }) {
             hp: hpBase,
             maxHp: hpBase,
             adultMaxHp: hpAdulto,
-            maxSpeed: velRaca + Math.random() * 0.35, speed: velRaca,
+            maxSpeed: maxSpeedB, speed: velRaca,
             angle: Math.random() * Math.PI * 2,
             timer: Math.random() * 10,
-            stamina: 7 + Math.random() * 3,
-            maxStamina: 10,
+            stamina: maxStamB,
+            maxStamina: maxStamB,
+            staminaDrain: stamDrainB,
+            exhausted: false,
+            groundedUntil: 0,
             resting: false, restTimer: 0, treeTarget: null, active: true,
             sex: opts.sex || (Math.random() < 0.5 ? "M" : "F"),
             isBaby,
@@ -440,25 +491,30 @@ export function createWorldSim({ seed, onEmit }) {
     }
 
     function criarPeixe(opts = {}) {
-        const r = RIO_RETANGULO;
         const isBaby = Boolean(opts.isBaby);
         const now = opts.now || Date.now();
-        const genes = opts.genes || sortearGenes(RACAS_PEIXE);
+        const emRioGrande = opts.x === undefined ? (Math.random() < 0.82) : true;
+        const posAgua = opts.x !== undefined ? { x: opts.x, y: opts.y, big: true } : pontoAleatorioNaAgua(Math.random, sim.layout, emRioGrande);
+        let genes = opts.genes || sortearGenes(RACAS_PEIXE);
+        if (!opts.genes && !posAgua.big && genes.ag) {
+            // Mini-rios ficam com poucos peixes e menores (sem grandes predadores)
+            genes = sortearGenes(RACAS_PEIXE.slice(0, 3));
+        }
         const cor = opts.color || genes.b;
         const iqP = genes.iq ?? 0.5;
         const szP = genes.sz || 1;
         const hpAdulto = genes.ag
-            ? Math.round(55 + szP * 18)                 // Predadores: ~72-76 HP
+            ? Math.round(55 + szP * 18)
             : (genes.f1 === 3 || iqP >= 0.70)
-                ? Math.round(45 + szP * 14)             // Grandes/Espertos: ~59-61 HP
+                ? Math.round(45 + szP * 14)
                 : (iqP >= 0.35 || szP >= 1.05)
-                    ? Math.round(32 + szP * 10)         // Médios: ~42-43 HP
-                    : Math.round(22 + szP * 6);         // Pequenos: ~28 HP
+                    ? Math.round(32 + szP * 10)
+                    : Math.round(22 + szP * 6);
         const hpPeixe = isBaby ? 18 : hpAdulto;
         sim.fish.push({
             id: "f_" + (sim.nextEntityId++),
-            x: opts.x !== undefined ? opts.x : (r.x + Math.random() * r.w),
-            y: opts.y !== undefined ? opts.y : (r.y + Math.random() * r.h),
+            x: posAgua.x,
+            y: posAgua.y,
             r: isBaby ? 8 : 13, hp: hpPeixe, maxHp: hpPeixe, adultMaxHp: hpAdulto, angle: Math.random() * Math.PI * 2,
             color: cor,
             pele: opts.pele !== undefined ? opts.pele : Math.floor(Math.random() * 3),
@@ -489,7 +545,7 @@ export function createWorldSim({ seed, onEmit }) {
 
     function criarOnca(opts = {}) {
         const isBaby = Boolean(opts.isBaby);
-        const pos = opts.x !== undefined ? { x: opts.x, y: opts.y } : acharSpawnLivre();
+        const pos = opts.x !== undefined ? { x: opts.x, y: opts.y } : acharSpawnLivre(sim.layout);
         const now = opts.now || Date.now();
         const novaOnca = {
             id: "j_" + (sim.nextEntityId++),
@@ -557,22 +613,29 @@ export function createWorldSim({ seed, onEmit }) {
 
         const hpMult = luaMod(sim.currentMoonId, "hp");
         const velMult = luaMod(sim.currentMoonId, "vel");
+        const emSangue = Boolean(sim.isBloodMoon);
 
         let mutation = forcedPos && forcedPos.mutation ? forcedPos.mutation : null;
-        if (!mutation && type !== "fire_boss") {
-            if (type === "normal" && Math.random() < 0.10) mutation = "radioactive";
-            else if (type === "spitter" && Math.random() < 0.18) mutation = "radioactive";
-            else if (type === "runner" && Math.random() < 0.10) mutation = "blue_dash";
-            else if (type === "bomber" && Math.random() < 0.15) mutation = "toxic";
-            else if (type === "brute" && Math.random() < 0.10) mutation = "purple_titan";
+        if (!mutation && type !== "fire_boss" && type !== "blood") {
+            if (type === "normal" && Math.random() < (emSangue ? 0.42 : 0.12)) {
+                mutation = (emSangue && Math.random() < 0.35) ? "fire" : "radioactive";
+            } else if (type === "spitter" && Math.random() < (emSangue ? 0.48 : 0.20)) {
+                mutation = "radioactive";
+            } else if (type === "runner" && Math.random() < (emSangue ? 0.40 : 0.14)) {
+                mutation = "blue_dash";
+            } else if (type === "bomber" && Math.random() < (emSangue ? 0.45 : 0.18)) {
+                mutation = "toxic";
+            } else if (type === "brute" && Math.random() < (emSangue ? 0.38 : 0.14)) {
+                mutation = "purple_titan";
+            }
         }
 
-        const isLeader = (type === "normal" && !mutation && Math.random() < 0.08);
+        const isLeader = (type === "normal" && !mutation && Math.random() < 0.10);
 
         const z = {
             id: "z_" + (sim.nextEntityId++),
             x, y, r: 22,
-            hp: sim.isBloodMoon ? 220 : 150,
+            hp: sim.isBloodMoon ? 300 : 150,
             maxHp: sim.isBloodMoon ? 300 : 150,
             speed: sim.isBloodMoon ? 2.85 : 2.3,
             active: true,
@@ -587,7 +650,7 @@ export function createWorldSim({ seed, onEmit }) {
             fuse: -1,
             wanderAng: Math.random() * Math.PI * 2,
             wanderTimer: 0,
-            huntsAnimals: Math.random() < 0.05,
+            huntsAnimals: Math.random() < 0.08,
             mutation,
             isLeader,
             leadTargetPid: null,
@@ -595,7 +658,8 @@ export function createWorldSim({ seed, onEmit }) {
             dashTimer: 0,
             dashCooldown: 0,
             dashAngle: 0,
-            isMad: Math.random() < 0.01,
+            isMad: Math.random() < 0.025,
+            bloodTint: Boolean(emSangue && type !== "blood" && type !== "fire_boss"),
             alertJaguarId: null,
             alertUntil: 0,
             bushKey: null,
@@ -604,7 +668,7 @@ export function createWorldSim({ seed, onEmit }) {
         };
 
         if (type === "blood") {
-            z.r = 66; z.hp = 340; z.maxHp = 340; z.speed = 0.96;
+            z.r = 95; z.hp = 2400; z.maxHp = 2400; z.speed = 1.08;
         } else if (type === "spitter") {
             z.hasDart = (mutation === "radioactive" ? Math.random() < 0.75 : Math.random() < 0.5);
             z.r = 20; z.hp = 120; z.maxHp = 120; z.speed = 1.6;
@@ -916,14 +980,22 @@ export function createWorldSim({ seed, onEmit }) {
         return toca;
     }
     function acharLocalNinho(x, y) {
-        // 90% de preferência por construir em cima/junto a uma árvore próxima
-        if (Math.random() < 0.90) {
-            let melhorArv = null, md = 520;
-            for (const obs of gridNearby(sim.obsGrid, x, y)) {
-                if (obs._moved || obs.type !== "tree" || sim.destroyedResources[obs.mapIdx]) continue;
-                const d = Math.hypot(obs.x - x, obs.y - y);
-                if (d < md && !sim.nests.some(n => Math.hypot(n.x - obs.x, n.y - obs.y) < 140)) {
-                    md = d; melhorArv = obs;
+        // ~96% das vezes em cima de uma árvore/palmeira (busca em área ampla da obsGrid)
+        if (Math.random() < 0.96) {
+            let melhorArv = null, md = 750;
+            const cx0 = Math.floor(x / 250), cy0 = Math.floor(y / 250);
+            for (let ix = -2; ix <= 2; ix++) {
+                for (let iy = -2; iy <= 2; iy++) {
+                    const cel = sim.obsGrid.get(`${cx0 + ix},${cy0 + iy}`);
+                    if (!cel) continue;
+                    for (let k = 0; k < cel.length; k++) {
+                        const obs = cel[k];
+                        if (obs._moved || (obs.type !== "tree" && obs.type !== "palm") || sim.destroyedResources[obs.mapIdx]) continue;
+                        const d = Math.hypot(obs.x - x, obs.y - y);
+                        if (d < md && !sim.nests.some(n => Math.hypot(n.x - obs.x, n.y - obs.y) < 140)) {
+                            md = d; melhorArv = obs;
+                        }
+                    }
                 }
             }
             if (melhorArv) {
@@ -932,8 +1004,8 @@ export function createWorldSim({ seed, onEmit }) {
                 return { x: Math.round(melhorArv.x + Math.cos(ang) * off), y: Math.round(melhorArv.y + Math.sin(ang) * off), onTree: true };
             }
         }
-        // Raro no chão (só ~10% ou se não houver árvores por perto)
-        if (Math.random() >= 0.25) return null;
+        // Bem raro no chão (só se não houver árvore perto)
+        if (Math.random() >= 0.08) return null;
         for (let t = 0; t < 12; t++) {
             const ang = Math.random() * Math.PI * 2;
             const dist = 40 + t * 25;
@@ -1114,7 +1186,7 @@ export function createWorldSim({ seed, onEmit }) {
         const tentarEspalharFogo = (fx, fy, dmgPerSec) => {
             if (chovendoAgora) return;
             const totalFogos = Object.keys(sim.burningBushes).length + Object.keys(sim.burningTrees).length;
-            if (totalFogos >= 18 || Math.random() >= 0.18) return;
+            if (totalFogos >= 16 || Math.random() >= 0.15) return;
             for (const b of gridNearby(sim.bushGrid, fx, fy)) {
                 if (!b.dead && !b.burning && Math.hypot(b.x - fx, b.y - fy) < 115) {
                     b.burning = true; b.burnStart = now; b.burnDuration = 14000;
@@ -1136,7 +1208,10 @@ export function createWorldSim({ seed, onEmit }) {
 
         const harvestBonus = (!sim.isDay && sim.currentMoonId === "harvest") ? 1000 : 0;
         for (const [idx, info] of Object.entries(sim.pickedBushes)) {
-            if (harvestBonus && info.respawnAt) info.respawnAt -= harvestBonus;
+            const extraSoloChuva = (info.fertile ? 350 : 0) + (chovendoAgora ? 350 : 0);
+            if ((harvestBonus || extraSoloChuva) && info.respawnAt) {
+                info.respawnAt -= (harvestBonus + extraSoloChuva);
+            }
             if (now >= info.respawnAt) {
                 delete sim.pickedBushes[idx];
                 emit("bush-respawned", { bushIdx: Number(idx) });
@@ -1239,12 +1314,15 @@ export function createWorldSim({ seed, onEmit }) {
             sim.worldTime = 0;
             sim.zombieSpawnTimer = 0;
 
+            const rNoiteT = Math.random();
+            sim.nightTempProfile = rNoiteT < 0.25 ? "warm" : (rNoiteT < 0.65 ? "mild" : "cold");
+
             if (sim.dayCount >= 5 && (sim.dayCount - (sim.lastBloodMoonDay || -99)) >= 4 && Math.random() < BLOOD_MOON_CHANCE) {
                 sim.isBloodMoon = true;
                 sim.lastBloodMoonDay = sim.dayCount;
                 sim.bloodMoonTimer = 0;
                 sim.currentMoonId = null;
-                for (let i = 0; i < 2; i++) criarZumbi("blood");
+                criarZumbi("blood"); // único Gigante da Lua de Sangue nesta noite
             } else {
                 sim.isBloodMoon = false;
                 const lua = sortearLua(sim.dayCount);
@@ -1260,6 +1338,7 @@ export function createWorldSim({ seed, onEmit }) {
             sim.dayCount++;
             sim.isBloodMoon = false;
             sim.currentMoonId = null;
+            sim.nightTempProfile = "mild";
             sim.zombieSpawnTimer = 0;
         }
 
@@ -1304,16 +1383,33 @@ export function createWorldSim({ seed, onEmit }) {
             if (sim.zombieSpawnTimer >= 45) {
                 const spawnMult = luaMod(sim.currentMoonId, "spawn");
                 const normalCount = Math.round((sim.isBloodMoon ? 6 : 3) * spawnMult);
-                const bloodCount = sim.isBloodMoon ? 1 : 0;
                 spawnarZumbisEmBandos(normalCount);
-                for (let i = 0; i < bloodCount; i++) criarZumbi("blood");
                 sim.zombieSpawnTimer = 0;
             }
         }
 
-        for (const pl of Object.values(sim.plantations)) {
-            if (pl.ready) continue;
-            pl.growTimer++;
+        for (const [plId, pl] of Object.entries(sim.plantations)) {
+            if (pl.burning) {
+                if (chovendoAgora) {
+                    pl.burning = false;
+                    emit("plantation-extinguished", { id: plId });
+                } else {
+                    tentarEspalharFogo(pl.x, pl.y, 4);
+                    if (now - (pl.burnStart || now) >= (pl.burnDuration || 10000)) {
+                        delete sim.plantations[plId];
+                        emit("plantation-removed", { id: plId, x: pl.x, y: pl.y, burned: true });
+                        continue;
+                    }
+                }
+            }
+            if (pl.expiresAt && now >= pl.expiresAt) {
+                delete sim.plantations[plId];
+                emit("plantation-removed", { id: plId, x: pl.x, y: pl.y, expired: true });
+                continue;
+            }
+            if (pl.ready || pl.burning) continue;
+            const taxaSolo = (pl.fertile ? 1.45 : 1.0) * (chovendoAgora ? 1.30 : 1.0);
+            pl.growTimer = Math.min(pl.growTime, pl.growTimer + taxaSolo);
             if (pl.growTimer >= pl.growTime) {
                 pl.ready = true;
                 emit("plantation-ready", { id: pl.id });
@@ -1550,25 +1646,23 @@ export function createWorldSim({ seed, onEmit }) {
         const numCasaisEmerg = Math.min(5, Math.max(1, Object.keys(sim.players).length));
         if (sim.animals.length === 0) {
             for (let c = 0; c < numCasaisEmerg; c++) {
-                const pos = acharSpawnLivre();
+                const pos = acharSpawnLivre(sim.layout);
                 criarCoelho({ x: pos.x - 20, y: pos.y, sex: "M", now });
                 criarCoelho({ x: pos.x + 20, y: pos.y, sex: "F", now });
             }
         }
         if (sim.jaguars.length === 0) {
             for (let c = 0; c < numCasaisEmerg; c++) {
-                const pos = acharSpawnLivre();
+                const pos = acharSpawnLivre(sim.layout);
                 criarOnca({ x: pos.x - 30, y: pos.y, sex: "M", now });
                 criarOnca({ x: pos.x + 30, y: pos.y, sex: "F", now });
             }
         }
         if (sim.fish.length === 0) {
-            const R = RIO_RETANGULO;
             for (let c = 0; c < numCasaisEmerg; c++) {
-                const fx = R.x + 60 + Math.random() * (R.w - 120);
-                const fy = R.y + 40 + Math.random() * (R.h - 80);
-                criarPeixe({ x: fx - 18, y: fy, sex: "M", now });
-                criarPeixe({ x: fx + 18, y: fy, sex: "F", now });
+                const posF = pontoAleatorioNaAgua(Math.random, sim.layout, true);
+                criarPeixe({ x: posF.x - 18, y: posF.y, sex: "M", now });
+                criarPeixe({ x: posF.x + 18, y: posF.y, sex: "F", now });
             }
         }
         if (sim.birds.length === 0) {
@@ -1585,6 +1679,7 @@ export function createWorldSim({ seed, onEmit }) {
             dayCount: sim.dayCount,
             isBloodMoon: sim.isBloodMoon,
             currentMoonId: sim.currentMoonId,
+            nightTempProfile: sim.nightTempProfile,
             weather: sim.weather
         });
     };
@@ -1724,8 +1819,8 @@ export function createWorldSim({ seed, onEmit }) {
                 }
             }
 
-            // 🔥 Chance de 1 em 10.000 a 50.000 de nascer o Boss Zumbi de Fogo no impacto do raio
-            const chanceBoss = 1 / (10000 + Math.random() * 40000);
+            // 🔥 Chance equilibrada (~1 em 320 raios na tempestade) de nascer o Boss Zumbi de Fogo
+            const chanceBoss = 1 / 320;
             if (!sim.zombies.some(z => z.active && z.type === "fire_boss") && Math.random() < chanceBoss) {
                 criarZumbi("fire_boss", { x: rx, y: ry });
                 emit("fire-boss-spawned", { x: rx, y: ry });
@@ -2013,7 +2108,7 @@ export function createWorldSim({ seed, onEmit }) {
                         Math.abs(z.x - res.x) < (res.r || 30) + z.r && Math.abs(z.y - res.y) < (res.r || 30) + z.r &&
                         Math.hypot(z.x - res.x, z.y - res.y) < (res.r || 30) + z.r) {
                         z.attackProgress = 1.0; z.atkCooldown = 55;
-                        res.hp -= (z.type === "blood" ? 18 : z.type === "brute" ? 22 : z.type === "runner" ? 5 : 9);
+                        res.hp -= (z.type === "blood" ? 28 : z.type === "brute" ? 22 : z.type === "runner" ? 5 : 9);
                         if (res.hp <= 0) {
                             destruirEstruturaSim(res);
                         } else {
@@ -2032,10 +2127,10 @@ export function createWorldSim({ seed, onEmit }) {
                     z.y += Math.sin(ang) * (minD - d);
                     if (["wall_wood", "gate_wood", "campfire", "chest"].includes(res.type) && z.atkCooldown <= 0) {
                         z.attackProgress = 1.0; z.atkCooldown = 55;
-                        let danoEst = (z.type === "blood" ? 18 : z.type === "brute" ? 22 : z.type === "runner" ? 5 : 9);
+                        let danoEst = (z.type === "blood" ? 28 : z.type === "brute" ? 22 : z.type === "runner" ? 5 : 9);
                         if (z.mutation === "purple_titan") danoEst = Math.round(danoEst * 1.4);
                         res.hp -= danoEst;                        
-                        if (res.type === "campfire") z.burnTimer = 60;
+                        if (res.type === "campfire" && !imuneSol) z.burnTimer = 60;
                         if (res.hp <= 0) {
                             destruirEstruturaSim(res);
                         } else {
@@ -2083,7 +2178,7 @@ export function createWorldSim({ seed, onEmit }) {
        if (alvoP && z.type !== "bomber" && !(alvoP.inCabin && z.type !== "blood" && z.type !== "fire_boss") && dist < 24 + z.r && z.atkCooldown <= 0) {
            z.attackProgress = 1.0;
            z.atkCooldown = (z.type === "brute") ? 80 : (z.type === "fire_boss" ? 50 : 60);
-           let dmg = (z.type === "fire_boss") ? 24 : (z.type === "blood") ? 12 : (z.type === "brute") ? 16 : (z.type === "runner") ? 3.5 : 5;
+           let dmg = (z.type === "fire_boss") ? 24 : (z.type === "blood") ? 24 : (z.type === "brute") ? 16 : (z.type === "runner") ? 3.5 : 5;
            if (z.mutation === "fire") dmg = 9;
            if (z.mutation === "purple_titan") dmg = Math.round(dmg * 1.15);
 
@@ -2319,7 +2414,7 @@ export function createWorldSim({ seed, onEmit }) {
                         const oldId = a.holeId;
                         a.isInHole = false;
                         a.holeId = null;
-                        a.stamina = 100;
+                        a.stamina = a.maxStamina || 100;
                         a.isExhausted = false;
                         atualizarOcupacaoToca(oldId);
                     }
@@ -2411,7 +2506,7 @@ export function createWorldSim({ seed, onEmit }) {
                         }
                     } else if (a.digCooldown > 0) {
                         a.digCooldown -= dt;
-                    } else if (sim.tocas.length < 95 && !tocaMaisPerto(a.x, a.y, 350) && Math.random() < 0.015 * dt) {
+                    } else if (sim.tocas.length < 75 && !tocaMaisPerto(a.x, a.y, 350) && Math.random() < 0.012 * dt) {
                         const localArbusto = acharLocalCavarPertoArbusto(a.x, a.y);
                         if (localArbusto) {
                             a.digTarget = localArbusto;
@@ -2459,19 +2554,22 @@ export function createWorldSim({ seed, onEmit }) {
                             }
                         }
                     }
-                    a.stamina -= 1.05 * dt;
+                    const maxStamA = a.maxStamina || 100;
+                    a.stamina -= (a.staminaDrain || 1.05) * dt;
                     if (a.stamina <= 0) { a.stamina = 0; a.isExhausted = true; }
                 } else {
-                    spd = 1.8;
-                    a.stamina = Math.min(100, a.stamina + 0.3 * dt);
-                    if (a.stamina >= 50) a.isExhausted = false;
+                    const maxStamA = a.maxStamina || 100;
+                    spd = 1.65;
+                    a.stamina = Math.min(maxStamA, a.stamina + 0.32 * dt);
+                    if (a.stamina >= maxStamA * 0.52) a.isExhausted = false;
                 }
             } else if (a.digTarget) {
                 spd = 2.6;
                 a.angle = Math.atan2(a.digTarget.y - a.y, a.digTarget.x - a.x);
             } else {
-                a.stamina = Math.min(100, a.stamina + 0.45 * dt);
-                if (a.stamina >= 50) a.isExhausted = false;
+                const maxStamA = a.maxStamina || 100;
+                a.stamina = Math.min(maxStamA, a.stamina + 0.45 * dt);
+                if (a.stamina >= maxStamA * 0.52) a.isExhausted = false;
                 const casa = (!sim.isDay && podeUsarToca) ? tocaConhecidaMaisPerto(a, 3500) : null;
                 if (casa) {
                     alvoToca = casa;
@@ -2734,7 +2832,8 @@ for (const b of sim.birds) {
     if (b.resting) {
       b.hovering = false;
       b.restTimer += dtS;
-      b.stamina = Math.min(maxStam, b.stamina + 1.4 * dtS);
+      const derrubado = Boolean(b.groundedUntil && now < b.groundedUntil);
+      b.stamina = Math.min(maxStam, b.stamina + (derrubado ? 0.35 : 1.05) * dtS);
 
       // Anda um pouco e devagar apenas no chão/copa, e nunca na água
       if (b.walkTimer === undefined) b.walkTimer = 1 + Math.random() * 2;
@@ -2744,7 +2843,7 @@ for (const b of sim.birds) {
         b.isWalking = Math.random() < 0.45;
         if (b.isWalking) b.angle += (Math.random() - 0.5) * 1.4;
       }
-      if (b.isWalking && !b.onTree) {
+      if (b.isWalking && !b.onTree && !derrubado && !b.exhausted) {
         b.speed = 0.30;
         b.x += Math.cos(b.angle) * b.speed * dt;
         b.y += Math.sin(b.angle) * b.speed * dt;
@@ -2753,16 +2852,19 @@ for (const b of sim.birds) {
         b.speed = 0;
       }
 
-      if (ameaca || (b.restTimer >= 5.0 && b.stamina >= maxStam * 0.7) || isInRiver(b.x, b.y)) {
+      const recuperouFolego = !derrubado && (!b.exhausted || (b.restTimer >= 2.2 && b.stamina >= maxStam * 0.48));
+      const deveDecolar = isInRiver(b.x, b.y) || (recuperouFolego && (ameaca || (b.restTimer >= 5.0 && b.stamina >= maxStam * 0.7)));
+      if (deveDecolar) {
         b.resting = false;
         b.onTree = false;
+        b.exhausted = false;
         b.restTimer = 0;
         b.treeTarget = null;
         if (ameaca && pP && dP < 230) {
           b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
           for (let k = 0; k < sim.birds.length; k++) {
             const o = sim.birds[k];
-            if (o !== b && o.active && o.resting && Math.abs(o.x - b.x) < 140 && Math.hypot(o.x - b.x, o.y - b.y) < 140) {
+            if (o !== b && o.active && o.resting && !o.exhausted && !(o.groundedUntil && now < o.groundedUntil) && Math.abs(o.x - b.x) < 140 && Math.hypot(o.x - b.x, o.y - b.y) < 140) {
               o.resting = false; o.onTree = false; o.restTimer = 0; o.treeTarget = null;
               o.angle = b.angle + (Math.random() - 0.5) * 0.5;
             }
@@ -2779,21 +2881,18 @@ for (const b of sim.birds) {
         b.speed = b.maxSpeed * 2.3;
       } else if (ameaca) {
         fugindoAgora = true;
-        b.hovering = false; b.flowerTarget = null;
+        b.hovering = false; b.flowerTarget = null; b.treeTarget = null;
         if (pP && dP < 230) b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
         const exausto = b.stamina <= 0.1;
-        b.speed = b.maxSpeed * (exausto ? 1.4 : 2.9);
-        b.stamina = Math.max(0, b.stamina - 1.15 * dtS);
-        // Se cansou enquanto era perseguido, procura uma árvore para pousar!
-        if (exausto && !b.treeTarget) {
-          let melhorArv = null, mdArv = 450;
-          for (const obs of gridNearby(sim.obsGrid, b.x, b.y)) {
-            if (obs._moved || obs.type !== "tree" || sim.destroyedResources[obs.mapIdx]) continue;
-            const dA = Math.hypot(obs.x - b.x, obs.y - b.y);
-            if (dA < mdArv) { mdArv = dA; melhorArv = obs; }
-          }
-          if (melhorArv) b.treeTarget = melhorArv;
-          else if (!isInRiver(b.x, b.y) && !inMountain(b.x, b.y, 10)) { b.resting = true; b.onTree = false; b.restTimer = 0; }
+        b.speed = b.maxSpeed * (exausto ? 1.15 : 2.75);
+        b.stamina = Math.max(0, b.stamina - (b.staminaDrain || 1.25) * dtS);
+        // Se cansou durante a fuga, pousa no chão para tomar fôlego!
+        if (exausto && !isInRiver(b.x, b.y) && !inMountain(b.x, b.y, 10)) {
+          b.resting = true;
+          b.onTree = false;
+          b.exhausted = true;
+          b.restTimer = 0;
+          b.speed = 0;
         }
       } else if (b.treeTarget) {
         b.hovering = false;
@@ -3012,7 +3111,7 @@ resolverColisoesGrupo(
                     if (dono && dono.fishOn === f.id) dono.fishOn = null;
                     f.hookedBy = null;
                 }
-                manterPeixeNaAgua(f, true);
+                manterPeixeNaAgua(f, sim.layout, true);
                 continue;
             }
 
@@ -3256,13 +3355,13 @@ resolverColisoesGrupo(
             const v = f.isBoosting ? 8.5 : (cacandoJogador ? 4.2 : velDesejada);
             f.x += Math.cos(f.angle) * v * dt;
             f.y += Math.sin(f.angle) * v * dt;
-            manterPeixeNaAgua(f, true);
+            manterPeixeNaAgua(f, sim.layout, true);
         }
 
      // Colisão suave entre peixes (via Sweep-and-Prune, mantendo todos dentro da água)
      resolverColisoesGrupo(sim.fish, (f) => f.alive && !f.hookedBy, (f) => f.r + 2, 0.4, null, (f1, f2) => {
-         manterPeixeNaAgua(f1, false);
-         manterPeixeNaAgua(f2, false);
+         manterPeixeNaAgua(f1, sim.layout, false);
+         manterPeixeNaAgua(f2, sim.layout, false);
      });
     };
 
@@ -3354,10 +3453,19 @@ resolverColisoesGrupo(
             }
         }
         if (kind === "bird" && ent.hp > 0) {
-            ent.resting = false;
-            ent.stamina = 5;
-            const p = killerId ? sim.players[killerId] : null;
-            if (p) ent.angle = Math.atan2(ent.y - p.y, ent.x - p.x);
+            ent.stamina = Math.max(0, (ent.stamina || 0) - 3.5);
+            if (ent.stamina <= 1.2 || ent.hp <= (ent.maxHp || 15) * 0.65) {
+                ent.resting = true;
+                ent.onTree = false;
+                ent.exhausted = true;
+                ent.restTimer = 0;
+                ent.groundedUntil = now + 2200;
+                ent.speed = 0;
+            } else {
+                ent.resting = false;
+                const p = killerId ? sim.players[killerId] : null;
+                if (p) ent.angle = Math.atan2(ent.y - p.y, ent.x - p.x);
+            }
             return true;
         }
         if (ent.hp <= 0) {
@@ -3382,34 +3490,39 @@ resolverColisoesGrupo(
         return true;
     };
 
-    // 🌱 PLANTAÇÕES (enxada)
-    const plantacaoPublica = (pl) => ({ id: pl.id, x: pl.x, y: pl.y, r: pl.r, fruitId: pl.fruitId, growTimer: pl.growTimer, growTime: pl.growTime, ready: pl.ready });
+    // 🌱 PLANTAÇÕES (enxada -> arbusto frutífero de 5 a 9 min com bônus de solo fértil)
+    const plantacaoPublica = (pl) => ({ id: pl.id, x: pl.x, y: pl.y, r: pl.r, fruitId: pl.fruitId, growTimer: pl.growTimer, growTime: pl.growTime, ready: pl.ready, fertile: Boolean(pl.fertile) });
 
-    sim.plantSeed = (pid, d) => {
+    sim.plantSeed = (pid, d, now = Date.now()) => {
         const p = sim.players[pid];
         const recusar = () => { if (d && d.fruitId) emit("plant-rejected", { targetId: pid, fruitId: d.fruitId }); return false; };
         if (!p || p.dead || !d) return false;
         const x = Number(d.x), y = Number(d.y);
         if (!Number.isFinite(x) || !Number.isFinite(y) || !FRUTAS_SEMENTE.includes(d.fruitId)) return recusar();
         if (Math.hypot(p.x - x, p.y - y) > 320 || x < 0 || y < 0 || x > MAP || y > MAP) return recusar();
-        if (isInRiver(x, y)) return recusar();
+        if (isInRiver(x, y) || isInSand(x, y)) return recusar();
         for (const o of gridNearby(sim.obsGrid, x, y)) {
             if (o._moved || sim.destroyedResources[o.mapIdx]) continue;
-            if (Math.hypot(x - o.x, y - o.y) < o.r + 15) return recusar();
+            if (Math.hypot(x - o.x, y - o.y) < o.r + 18) return recusar();
         }
-        for (const b of sim.arbustos) if (!b.dead && Math.hypot(x - b.x, y - b.y) < b.r + 15) return recusar();
+        for (const b of gridNearby(sim.bushGrid, x, y)) {
+            if (!b.dead && Math.hypot(x - b.x, y - b.y) < b.r + 18) return recusar();
+        }
         for (const st of Object.values(sim.structures)) {
-            if (["base_marker", "cabin", "bed", "loot_bag"].includes(st.type)) continue;
-            if (Math.hypot(x - st.x, y - st.y) < (st.r || 20) + 15) return recusar();
+            if (["base_marker", "cabin", "bed", "loot_bag", "gravestone", "dropped_item"].includes(st.type)) continue;
+            if (Math.hypot(x - st.x, y - st.y) < (st.r || 20) + 18) return recusar();
         }
-        let minhas = 0;
+        let minhas = 0, totalPl = 0;
         for (const pl of Object.values(sim.plantations)) {
-            if (Math.hypot(x - pl.x, y - pl.y) < 30) return recusar();
+            totalPl++;
+            if (Math.hypot(x - pl.x, y - pl.y) < 42) return recusar();
             if (pl.ownerId === pid) minhas++;
         }
-        if (minhas >= 40) return recusar();
+        if (totalPl >= MAX_PLANTATIONS_TOTAL || minhas >= MAX_PLANTATIONS_PER_PLAYER) return recusar();
         const id = "p_" + (sim.nextEntityId++);
-        const pl = { id, x, y, r: 16, fruitId: d.fruitId, growTimer: 0, growTime: 90, ready: false, ownerId: pid };
+        const fertile = distanciaAgua(x, y) <= 320;
+        const duracaoMs = 300000 + Math.random() * 240000; // 5 a 9 minutos
+        const pl = { id, x, y, r: 22, fruitId: d.fruitId, growTimer: 0, growTime: 55, ready: false, fertile, expiresAt: now + duracaoMs, ownerId: pid };
         sim.plantations[id] = pl;
         emit("plantation-added", plantacaoPublica(pl));
         return true;
@@ -3418,10 +3531,25 @@ resolverColisoesGrupo(
     sim.harvestPlantation = (pid, id) => {
         const p = sim.players[pid];
         const pl = sim.plantations[id];
-        if (!p || p.dead || !pl || !pl.ready) return false;
+        if (!p || p.dead || !pl || !pl.ready || pl.burning) return false;
         if (Math.hypot(p.x - pl.x, p.y - pl.y) > 160) return false;
-        delete sim.plantations[id];
-        emit("plantation-removed", { id, harvesterId: pid, fruitId: pl.fruitId, x: pl.x, y: pl.y });
+        pl.ready = false;
+        pl.growTimer = 0;
+        emit("plantation-harvested", { id, harvesterId: pid, fruitId: pl.fruitId, x: pl.x, y: pl.y });
+        return true;
+    };
+
+    sim.ignitePlantation = (pid, id, now = Date.now()) => {
+        const p = sim.players[pid];
+        const pl = id ? sim.plantations[id] : null;
+        if (!p || p.dead || !pl || pl.burning) return false;
+        if (sim.weather === "rain" || sim.weather === "storm") return false;
+        if (Math.hypot(p.x - pl.x, p.y - pl.y) > 180) return false;
+        pl.burning = true;
+        pl.ready = false;
+        pl.burnStart = now;
+        pl.burnDuration = 10000;
+        emit("plantation-burning", { id: pl.id, duration: pl.burnDuration });
         return true;
     };
 
@@ -3492,7 +3620,7 @@ resolverColisoesGrupo(
     // Despachante único dos eventos que o jogador envia (servidor e singleplayer usam o MESMO caminho)
     sim.clientEvent = (pid, ev, data, now = Date.now()) => {
         switch (ev) {
-            case "plant-seed": return sim.plantSeed(pid, data);
+            case "plant-seed": return sim.plantSeed(pid, data, now);
             case "harvest-plantation": return sim.harvestPlantation(pid, data && data.id);
             case "respawn-bed": return sim.respawnAtBed(pid, data && data.bedId);
             case "struggle": return sim.struggle(pid, now);
@@ -3500,6 +3628,7 @@ resolverColisoesGrupo(
             case "fish-released": return sim.fishReleased(pid, now);
             case "ignite-bush": return sim.igniteBush(pid, data && data.bushIdx, now);
             case "ignite-tree": return sim.igniteTree(pid, data && data.mapIdx, now);
+            case "ignite-plantation": return sim.ignitePlantation(pid, data && data.id, now);
             case "create-gravestone": return sim.createGravestone(pid, data, now);
             case "drop-item": return sim.dropItem(pid, data, now);
             case "collect-drop": return sim.collectDrop(pid, data, now);
@@ -3508,7 +3637,7 @@ resolverColisoesGrupo(
     };
     sim.CLIENT_EVENTS = [
         "plant-seed", "harvest-plantation", "respawn-bed", "struggle",
-        "fish-caught", "fish-released", "ignite-bush", "ignite-tree",
+        "fish-caught", "fish-released", "ignite-bush", "ignite-tree", "ignite-plantation",
         "create-gravestone", "drop-item", "collect-drop"
     ];
 
@@ -3550,6 +3679,13 @@ resolverColisoesGrupo(
         const p = sim.players[pid];
         const item = data?.item;
         if (!p || p.dead || !item || !item.id || !(Number(item.count) > 0)) return false;
+        let totalDrops = 0, meusDrops = 0;
+        for (const st of Object.values(sim.structures)) {
+            if (st.type !== "dropped_item") continue;
+            totalDrops++;
+            if (st.ownerId === pid) meusDrops++;
+        }
+        if (totalDrops >= MAX_DROPS_TOTAL || meusDrops >= MAX_DROPS_PER_PLAYER) return false;
         const count = Math.min(100, Math.floor(Number(item.count)));
         const rawX = Number.isFinite(Number(data?.x)) ? Number(data.x) : p.x;
         const rawY = Number.isFinite(Number(data?.y)) ? Number(data.y) : p.y;
@@ -3635,8 +3771,19 @@ resolverColisoesGrupo(
 
     sim.placeStructure = (obj) => {
         if (!obj || !obj.id || !obj.type) return null;
-        if (obj.type !== "loot_bag" && isInRiver(obj.x, obj.y)) return null;
-        sim.structures[obj.id] = { ...obj };
+        const x = Number(obj.x), y = Number(obj.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > MAP || y < 0 || y > MAP) return null;
+        if (obj.type !== "loot_bag" && isInRiver(x, y)) return null;
+        if (!["loot_bag", "gravestone", "dropped_item"].includes(obj.type)) {
+            let totalSt = 0, minhasSt = 0;
+            for (const st of Object.values(sim.structures)) {
+                if (["loot_bag", "gravestone", "dropped_item"].includes(st.type)) continue;
+                totalSt++;
+                if (obj.ownerId && st.ownerId === obj.ownerId) minhasSt++;
+            }
+            if (totalSt >= MAX_STRUCTURES_TOTAL || (obj.ownerId && minhasSt >= MAX_STRUCTURES_PER_PLAYER)) return null;
+        }
+        sim.structures[obj.id] = { ...obj, x, y };
         return sim.structures[obj.id];
     };
 
@@ -3666,7 +3813,9 @@ resolverColisoesGrupo(
 
     sim.pickBush = (bushIdx, now = Date.now()) => {
         if (bushIdx === undefined) return;
-        sim.pickedBushes[bushIdx] = { respawnAt: now + 120000 };
+        const b = sim.arbustos[bushIdx];
+        const fertile = b ? distanciaAgua(b.x, b.y) <= 320 : false;
+        sim.pickedBushes[bushIdx] = { respawnAt: now + 120000, fertile };
     };
 
     sim.getEntitiesSnapshot = () => {
@@ -3682,7 +3831,8 @@ resolverColisoesGrupo(
                 mutation: z.mutation || null,
                 ld: Boolean(z.isLeader),
                 dashState: z.dashState || "idle",
-                hd: z.hasDart ? 1 : 0
+                hd: z.hasDart ? 1 : 0,
+                bt: z.bloodTint ? 1 : 0
             })),
             jaguars: sim.jaguars.filter(j => j.alive).map(j => ({
                 id: j.id, x: Math.round(j.x), y: Math.round(j.y), r: j.r,
@@ -3766,6 +3916,7 @@ resolverColisoesGrupo(
             res.x = nx; res.y = ny;
             return res;
         }
+        gridRemove(sim.obsGrid, res);
         res._moved = true;
         const novo = { ...res, x: nx, y: ny, _moved: false };
         sim.resByIdx[res.mapIdx] = novo;
@@ -3801,7 +3952,8 @@ resolverColisoesGrupo(
         for (let t = 0; t < 40; t++) {
             let x, y;
             if (tipo === "stone" || tipo === "iron" || tipo === "gold") {
-                const m = MONTANHAS[Math.floor(Math.random() * MONTANHAS.length)];
+                const ms = sim.layout.montanhas;
+                const m = ms[Math.floor(Math.random() * ms.length)];
                 const a = Math.random() * Math.PI * 2;
                 const d = m.r * (0.35 + Math.random() * 0.55);
                 x = Math.round(m.x + Math.cos(a) * d);

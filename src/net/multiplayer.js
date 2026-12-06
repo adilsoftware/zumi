@@ -254,6 +254,7 @@ export function sincronizarEntidadesRede(ent) {
                 if (s.ld !== undefined) item.isLeader = Boolean(s.ld);
                 if (s.dashState !== undefined) item.dashState = s.dashState;
                 if (s.hd !== undefined) item.hasDart = Boolean(s.hd);
+                if (s.bt !== undefined) item.bloodTint = Boolean(s.bt);
                 if (s.isMad !== undefined) item.isMad = s.isMad;
                 if (s.fleeing !== undefined) item.fleeing = s.fleeing;
                 item.inBush = Boolean(s.ib);
@@ -286,7 +287,7 @@ export function sincronizarEntidadesRede(ent) {
             state.avisouBrute = true;
             hintSystem.show("AVISO: Brutamontes! Lento, mas aguenta muito dano e bate forte.", "alert");
         }
-        return { ...s, active: true, atkCooldown: 0, isLeader: Boolean(s.ld), hasDart: Boolean(s.hd) };
+        return { ...s, active: true, atkCooldown: 0, isLeader: Boolean(s.ld), hasDart: Boolean(s.hd), bloodTint: Boolean(s.bt) };
     });
 if (Array.isArray(ent.jaguars)) {
   atualizarLista(jaguars, ent.jaguars, (s) => ({

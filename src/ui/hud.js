@@ -2,9 +2,15 @@
 
 import { GAME_HEIGHT, GAME_WIDTH, MAP, MOUNTAIN_COLOR, SAND_COLOR, SAND_WIDTH } from '../core/constants.js';
 import { drawItemPreview } from './drawings.js';
-import { circularRiver, mountains, rivers } from '../world/map.js';
-import { camX, camY, marcadoresBase, pescaGame, player } from '../entities/player.js';
+import { circularRiver, mapLayout, mountains, rivers } from '../world/map.js';
+import { CONSUMIVEIS, camX, camY, marcadoresBase, pescaGame, player } from '../entities/player.js';
 import { joystick, touchAim, touchMove } from './input.js';
+
+const mobileMinimapCanvas = document.createElement("canvas");
+mobileMinimapCanvas.width = 150;
+mobileMinimapCanvas.height = 150;
+const mobileMinimapCtx = mobileMinimapCanvas.getContext("2d");
+let mobileMinimapKey = "";
 import { otherPlayers } from '../net/multiplayer.js';
 import { breuCanvas, canvas, ctx, isLowPerf, isMobile, isTV, lightCanvas, state } from '../core/state.js';
 import { recipes } from '../data/recipes.js';
@@ -292,15 +298,20 @@ export function drawMobileHUD() {
         ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
         ctx.fillText(`${bar.icon} ${bar.name}`, sx, barY + 12);
         const frac = Math.max(0, Math.min(1, bar.val / bar.max));
+        const extraFrac = (bar.name === "FOOD" && bar.val > bar.max) ? Math.max(0, Math.min(1, (bar.val - bar.max) / 50)) : 0;
         ctx.fillStyle = "rgba(0,0,0,0.55)"; _rr(sx + 90, barY, barW, 16, 8); ctx.fill();
         if (frac > 0) {
             ctx.save(); _rr(sx + 90, barY, barW, 16, 8); ctx.clip();
             ctx.fillStyle = bar.color; ctx.fillRect(sx + 90, barY, Math.max(16, barW * frac), 16);
             ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.fillRect(sx + 90, barY + 1, Math.max(16, barW * frac), 6);
+            if (extraFrac > 0) {
+                ctx.fillStyle = "#ffe066";
+                _rr(sx + 94, barY + 4, Math.max(6, (barW - 8) * extraFrac), 8, 4); ctx.fill();
+            }
             ctx.restore();
         }
         ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.lineWidth = 1; _rr(sx + 90, barY, barW, 16, 8); ctx.stroke();
-        ctx.fillStyle = "#fff"; ctx.font = "bold 10px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillStyle = extraFrac > 0 ? "#2c1e00" : "#fff"; ctx.font = "bold 10px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(Math.round(bar.val) + "/" + Math.round(bar.max), sx + 90 + barW / 2, barY + 9);
         ctx.textBaseline = "alphabetic";
         barY += 28;
@@ -348,9 +359,7 @@ export function drawMobileHUD() {
         ctx.fillStyle = "#fff"; ctx.font = "bold 15px Arial"; ctx.textAlign = "center";
         ctx.fillText("SOLTAR", 375 + 48, 18 + 38);
     }
-    const consumiveisM = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut"];
-
-    if (itemAtivoM && consumiveisM.includes(itemAtivoM.id) && !state.inventoryOpen && !state.craftingOpen) {
+    if (itemAtivoM && CONSUMIVEIS.includes(itemAtivoM.id) && !state.inventoryOpen && !state.craftingOpen) {
         const eatBtnSize = 95, eatBtnX = canvas.width - 150, eatBtnY = canvas.height - 310;
         const iconesAlimentos = { apple: "🍏", grape: "🍇", pepper: "🌶️", meat: "🍖", small_meat: "🍗", fish: "🐟", fish_small: "🐟", fish_big: "🐠", coconut: "🥥" };
         const iconeAtual = iconesAlimentos[itemAtivoM.id] || "🍏";
@@ -377,18 +386,78 @@ export function drawMobileHUD() {
         ctx.restore();
     }
 
+    if (!state.inventoryOpen && !state.craftingOpen) {
+        // Botão manual de Correr (ao lado direito da hotbar)
+        const spX = 960, spY = canvas.height - 95, spS = 75;
+        const spOn = Boolean(state.mobileSprint);
+        ctx.save();
+        ctx.fillStyle = player.exhausted
+            ? "rgba(127, 140, 141, 0.45)"
+            : (spOn ? "rgba(241, 196, 15, 0.52)" : "rgba(20, 28, 40, 0.65)");
+        ctx.strokeStyle = player.exhausted ? "#95a5a6" : (spOn ? "#f1c40f" : "rgba(255,255,255,0.45)");
+        ctx.lineWidth = spOn ? 3.5 : 2;
+        ctx.beginPath(); ctx.arc(spX + spS / 2, spY + spS / 2, spS / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 12px Arial"; ctx.textAlign = "center";
+        ctx.fillText(spOn ? "CORRER" : "ANDAR", spX + spS / 2, spY + spS / 2 - 4);
+        ctx.font = "22px Arial";
+        ctx.fillText("⚡", spX + spS / 2, spY + spS / 2 + 21);
+        ctx.restore();
+
+        // Botão de equipar Tocha no corpo (equivalente à tecla F no PC, ao lado esquerdo da hotbar)
+        if (player.slots.some(s => s && s.id === "torch")) {
+            const trX = 245, trY = canvas.height - 95, trS = 75;
+            const trOn = player.accessory === "torch";
+            ctx.save();
+            ctx.fillStyle = trOn ? "rgba(230, 126, 34, 0.55)" : "rgba(20, 28, 40, 0.65)";
+            ctx.strokeStyle = trOn ? "#ff9800" : "rgba(255,255,255,0.45)";
+            ctx.lineWidth = trOn ? 3.5 : 2;
+            ctx.beginPath(); ctx.arc(trX + trS / 2, trY + trS / 2, trS / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = "#fff"; ctx.font = "bold 12px Arial"; ctx.textAlign = "center";
+            ctx.fillText("TOCHA", trX + trS / 2, trY + trS / 2 - 4);
+            ctx.font = "22px Arial";
+            ctx.fillText("🔥", trX + trS / 2, trY + trS / 2 + 21);
+            ctx.restore();
+        }
+    }
+
     ctx.save();
     if (sPX > canvas.width - 180 && sPY < 180) ctx.globalAlpha = 0.25;
     const sz = 150, p = 15, mx = canvas.width - sz - p, my = p, sc = sz / MAP;
-    ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(mx, my, sz, sz);
-    ctx.fillStyle = SAND_COLOR;
-    ctx.fillRect(mx + rivers[0].x*sc, my + (rivers[0].y-SAND_WIDTH)*sc, rivers[0].w*sc, (rivers[0].h+SAND_WIDTH*2)*sc);
-    ctx.beginPath(); ctx.arc(mx + circularRiver.x*sc, my + circularRiver.y*sc, (circularRiver.r+SAND_WIDTH)*sc, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = "#3498db";
-    ctx.fillRect(mx + rivers[0].x*sc, my + rivers[0].y*sc, rivers[0].w*sc, rivers[0].h*sc);
-    ctx.beginPath(); ctx.arc(mx + circularRiver.x*sc, my + circularRiver.y*sc, circularRiver.r*sc, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = MOUNTAIN_COLOR;
-    mountains.forEach(m => { ctx.beginPath(); ctx.arc(mx + m.x*sc, my + m.y*sc, m.r*sc, 0, Math.PI*2); ctx.fill(); });
+    const mKey = `${state.worldSeed || 0}|${mountains.length}|${mapLayout.aguas.length}`;
+    if (mKey !== mobileMinimapKey) {
+        mobileMinimapKey = mKey;
+        mobileMinimapCtx.clearRect(0, 0, sz, sz);
+        mobileMinimapCtx.fillStyle = "rgba(0,0,0,0.7)";
+        mobileMinimapCtx.fillRect(0, 0, sz, sz);
+        const aguas = mapLayout.aguas || [];
+        mobileMinimapCtx.lineCap = "round";
+        for (let i = 0; i < aguas.length; i++) {
+            const a = aguas[i];
+            if (!(a.sand > 0)) continue;
+            if (a.kind === "circle") {
+                mobileMinimapCtx.fillStyle = SAND_COLOR;
+                mobileMinimapCtx.beginPath(); mobileMinimapCtx.arc(a.x * sc, a.y * sc, (a.r + a.sand) * sc, 0, Math.PI * 2); mobileMinimapCtx.fill();
+            } else {
+                mobileMinimapCtx.strokeStyle = SAND_COLOR;
+                mobileMinimapCtx.lineWidth = (a.r + a.sand) * 2 * sc;
+                mobileMinimapCtx.beginPath(); mobileMinimapCtx.moveTo(a.x1 * sc, a.y1 * sc); mobileMinimapCtx.lineTo(a.x2 * sc, a.y2 * sc); mobileMinimapCtx.stroke();
+            }
+        }
+        for (let i = 0; i < aguas.length; i++) {
+            const a = aguas[i];
+            if (a.kind === "circle") {
+                mobileMinimapCtx.fillStyle = "#3498db";
+                mobileMinimapCtx.beginPath(); mobileMinimapCtx.arc(a.x * sc, a.y * sc, a.r * sc, 0, Math.PI * 2); mobileMinimapCtx.fill();
+            } else {
+                mobileMinimapCtx.strokeStyle = "#3498db";
+                mobileMinimapCtx.lineWidth = Math.max(1.5, a.r * 2 * sc);
+                mobileMinimapCtx.beginPath(); mobileMinimapCtx.moveTo(a.x1 * sc, a.y1 * sc); mobileMinimapCtx.lineTo(a.x2 * sc, a.y2 * sc); mobileMinimapCtx.stroke();
+            }
+        }
+        mobileMinimapCtx.fillStyle = MOUNTAIN_COLOR;
+        mountains.forEach(m => { mobileMinimapCtx.beginPath(); mobileMinimapCtx.arc(m.x*sc, m.y*sc, m.r*sc, 0, Math.PI*2); mobileMinimapCtx.fill(); });
+    }
+    ctx.drawImage(mobileMinimapCanvas, mx, my);
     marcadoresBase.forEach(m => {
         if (!m.alive || !m.color) return;
         ctx.fillStyle = m.color;

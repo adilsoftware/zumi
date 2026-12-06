@@ -301,6 +301,7 @@ io.on("connection", (socket) => {
             dayCount: sim.dayCount,
             isBloodMoon: sim.isBloodMoon,
             currentMoonId: sim.currentMoonId,
+            nightTempProfile: sim.nightTempProfile,
             weather: sim.weather,
             structures: Object.values(sim.structures),
             destroyedResources: Object.keys(sim.destroyedResources).map(Number),
@@ -499,15 +500,39 @@ io.on("connection", (socket) => {
     // 🧱 CONSTRUÇÕES
     socket.on("place-structure", (obj) => {
         const room = rooms[socket.data.roomId];
-        if (!room || !obj || !obj.id || !obj.type || obj.type === "loot_bag" || obj.type === "gravestone" || obj.type === "dropped_item") return;
+        const p = room?.players[socket.id];
+        if (!room || !p || p.dead || !obj || typeof obj.id !== "string") return;
 
-        const p = room.players[socket.id];
-        const st = room.sim.placeStructure({
-            ...obj,
-            ownerId: obj.ownerId || socket.id,
-            clanId: obj.clanId ?? (p ? p.clanId : null)
-        });
-        if (!st) return; // bloqueado se caiu na água
+        const LIMITES_EST = {
+            campfire:    { r: 30, maxHp: 420 },
+            wall_wood:   { r: 24, maxHp: 400 },
+            gate_wood:   { r: 24, maxHp: 450 },
+            base_marker: { r: 14, maxHp: 100 },
+            cabin:       { r: 55, maxHp: 600 },
+            bed:         { r: 26, maxHp: 250 },
+            chest:       { r: 24, maxHp: 400 }
+        };
+        const spec = LIMITES_EST[obj.type];
+        const x = Number(obj.x), y = Number(obj.y);
+        if (!spec || !Number.isFinite(x) || !Number.isFinite(y)) return;
+        if (Math.hypot(p.x - x, p.y - y) > 280) return;
+
+        const payload = {
+            id: obj.id.slice(0, 64),
+            type: obj.type,
+            x, y,
+            r: spec.r,
+            hp: spec.maxHp,
+            maxHp: spec.maxHp,
+            ownerId: socket.id,
+            clanId: p.clanId || null
+        };
+        if (obj.angle !== undefined && Number.isFinite(Number(obj.angle))) payload.angle = Number(obj.angle);
+        if (obj.type === "base_marker" && typeof obj.color === "string") payload.color = obj.color.slice(0, 20);
+        if (obj.type === "chest") payload.slots = new Array(10).fill(null);
+
+        const st = room.sim.placeStructure(payload);
+        if (!st) return;
         socket.to(room.id).emit("structure-placed", st);
     });
 
@@ -620,7 +645,7 @@ io.on("connection", (socket) => {
     });
 
     // 🎮 Eventos do jogador que a simulação compartilhada entende (plantar, colher, cama, debater, pesca, fogo)
-    for (const ev of ["plant-seed", "harvest-plantation", "respawn-bed", "struggle", "fish-caught", "fish-released", "ignite-bush", "ignite-tree", "create-gravestone", "drop-item", "collect-drop"]) {
+    for (const ev of ["plant-seed", "harvest-plantation", "respawn-bed", "struggle", "fish-caught", "fish-released", "ignite-bush", "ignite-tree", "ignite-plantation", "create-gravestone", "drop-item", "collect-drop"]) {
         socket.on(ev, (data) => {
             const room = rooms[socket.data.roomId];
             if (!room || !room.players[socket.id]) return;

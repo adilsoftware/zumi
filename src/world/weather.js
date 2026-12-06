@@ -19,6 +19,31 @@ export const weatherState = {
     mistClouds: []
 };
 
+const mistSprite = document.createElement("canvas");
+mistSprite.width = 256;
+mistSprite.height = 256;
+{
+    const mg = mistSprite.getContext("2d");
+    const grad = mg.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grad.addColorStop(0, "rgba(220, 225, 230, 1)");
+    grad.addColorStop(1, "rgba(220, 225, 230, 0)");
+    mg.fillStyle = grad;
+    mg.fillRect(0, 0, 256, 256);
+}
+
+const fireZoneSprite = document.createElement("canvas");
+fireZoneSprite.width = 128;
+fireZoneSprite.height = 128;
+{
+    const fg = fireZoneSprite.getContext("2d");
+    const grad = fg.createRadialGradient(64, 64, 4, 64, 64, 64);
+    grad.addColorStop(0, "rgba(255, 235, 59, 0.85)");
+    grad.addColorStop(0.5, "rgba(255, 87, 34, 0.55)");
+    grad.addColorStop(1, "rgba(255, 87, 34, 0)");
+    fg.fillStyle = grad;
+    fg.fillRect(0, 0, 128, 128);
+}
+
 // Inicializa as nuvens de névoa
 for (let i = 0; i < 10; i++) {
     weatherState.mistClouds.push({
@@ -239,14 +264,14 @@ export function drawWeather(ctx, canvas, camX, camY) {
         }
 
         ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
-        weatherState.rainSplashes.forEach(sp => {
-            ctx.save();
+        for (let i = 0; i < weatherState.rainSplashes.length; i++) {
+            const sp = weatherState.rainSplashes[i];
             ctx.globalAlpha = sp.alpha;
             ctx.beginPath();
             ctx.ellipse(sp.x, sp.y, sp.r * 1.8, sp.r * 0.7, 0, 0, Math.PI * 2);
             ctx.stroke();
-            ctx.restore();
-        });
+        }
+        ctx.globalAlpha = 1;
 
         if (weatherState.rainTextTimer > 0 && isStorm) {
     if (Math.floor(Date.now() / 350) % 2 === 0) {
@@ -265,22 +290,16 @@ export function drawWeather(ctx, canvas, camX, camY) {
     }
     if (weatherState.fireZones.length > 0) {
         ctx.save();
-        weatherState.fireZones.forEach(fz => {
+        const agoraFz = Date.now();
+        for (let i = 0; i < weatherState.fireZones.length; i++) {
+            const fz = weatherState.fireZones[i];
             const sx = fz.x - camX, sy = fz.y - camY;
-            if (sx < -80 || sx > canvas.width + 80 || sy < -80 || sy > canvas.height + 80) return;
+            if (sx < -80 || sx > canvas.width + 80 || sy < -80 || sy > canvas.height + 80) continue;
             const alpha = Math.max(0.2, Math.min(1, fz.life / 40));
-            const pulse = Math.sin(Date.now() * 0.02 + fz.x) * 4;
+            const rad = fz.r + Math.sin(agoraFz * 0.02 + fz.x) * 4;
             ctx.globalAlpha = alpha * 0.85;
-
-            const grad = ctx.createRadialGradient(sx, sy, 4, sx, sy, fz.r + pulse);
-            grad.addColorStop(0, "rgba(255, 235, 59, 0.85)");
-            grad.addColorStop(0.5, "rgba(255, 87, 34, 0.55)");
-            grad.addColorStop(1, "rgba(255, 87, 34, 0)");
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(sx, sy, fz.r + pulse, 0, Math.PI * 2);
-            ctx.fill();
-        });
+            ctx.drawImage(fireZoneSprite, sx - rad, sy - rad, rad * 2, rad * 2);
+        }
         ctx.restore();
     }
     if (weatherState.activeLightnings.length > 0) {
@@ -326,7 +345,8 @@ export function drawAtmosphereEffects(ctx, canvas, dt, isGameStarted, player, is
 
     if (weatherState.isRaining) {
         ctx.save();
-        weatherState.mistClouds.forEach(c => {
+        for (let i = 0; i < weatherState.mistClouds.length; i++) {
+            const c = weatherState.mistClouds[i];
             c.x += c.vx * dt;
             c.y += c.vy * dt;
             if (c.x < -c.r) c.x = canvas.width + c.r;
@@ -334,17 +354,9 @@ export function drawAtmosphereEffects(ctx, canvas, dt, isGameStarted, player, is
             if (c.y < -c.r) c.y = canvas.height + c.r;
             if (c.y > canvas.height + c.r) c.y = -c.r;
 
-            ctx.save();
             ctx.globalAlpha = c.alpha;
-            let grad = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, c.r);
-            grad.addColorStop(0, "rgba(220, 225, 230, 1)");
-            grad.addColorStop(1, "rgba(220, 225, 230, 0)");
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-        });
+            ctx.drawImage(mistSprite, c.x - c.r, c.y - c.r, c.r * 2, c.r * 2);
+        }
         ctx.restore();
     }
 

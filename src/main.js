@@ -1,10 +1,10 @@
 // 🧟 ZUMI.IO — ponto de entrada
 
 import { getAudioContext } from './audio/sounds.js';
-import { MAP } from './core/constants.js';
+import { MAP, NIGHT_DURATION } from './core/constants.js';
 import { criarPRNG } from './core/seed.js';
 import { gerarFlora } from '../shared/world.js';
-import { findSafeSpawn, gerarAmbienteEstatico, isInRiver, isInSand, mountains } from './world/map.js';
+import { findSafeSpawn, gerarAmbienteEstatico, isInRiver, isInSand, mapLayout, mountains } from './world/map.js';
 import { SpatialGrid } from './world/spatialGrid.js';
 import { resetWeather } from './world/weather.js';
 import { iniciarMusicaProcedural, iniciarVentoMenu } from './audio/music.js';
@@ -62,7 +62,8 @@ setInterval(() => {
   if (player.foodCooldown > 0) {
     player.foodCooldown = Math.max(0, player.foodCooldown - dtSec);
   } else {
-    player.food = Math.max(0, player.food - 0.009 * dtSec);
+    const extraFoodMult = player.food > (player.maxFood || 100) ? 1.10 : 1.0;
+    player.food = Math.max(0, player.food - 0.0068 * extraFoodMult * dtSec);
   }
 
   // Atualiza temperatura também em aba minimizada
@@ -83,12 +84,22 @@ setInterval(() => {
   else {
     let perda = 0.42;
     if (state.isRaining && state.isDay) perda = 1.05;
-    if (!state.isDay && !state.isRaining) perda = 1.95;
-    if (!state.isDay && state.isRaining) perda = 3.5;
+    if (!state.isDay) {
+      const baseNoite = state.isRaining ? 3.2 : 1.85;
+      const progN = Math.max(0, Math.min(1, (state.worldTime || 0) / (NIGHT_DURATION || 180)));
+      const curvaMadrugada = 0.65 + 0.75 * Math.sin(progN * Math.PI);
+      const perfilMult = state.nightTempProfile === "warm" ? 0.50 : (state.nightTempProfile === "cold" ? 1.40 : 1.0);
+      perda = baseNoite * curvaMadrugada * perfilMult;
+    }
     player.temp = Math.max(0, player.temp - perda);
   }
   if (player.temp <= 0) {
-    player.hp -= 0.025 * dtSec;
+    let danoFrio = 0.025;
+    if (!state.isDay) {
+      if (state.nightTempProfile === "cold") danoFrio = 0.045;
+      else if (state.nightTempProfile === "warm") danoFrio = 0.014;
+    }
+    player.hp -= danoFrio * dtSec;
     player.lastDamageCause = "🥶 Você morreu congelado!";
   }
 
@@ -96,7 +107,8 @@ setInterval(() => {
     player.hp -= 0.075 * dtSec;
     player.lastDamageCause = "🍖 Você morreu de fome!";
   } else if (player.food > player.maxFood * 0.75 && player.hp < player.maxHp) {
-    player.hp = Math.min(player.maxHp, player.hp + 0.04 * dtSec);
+    const regenMult = player.food > (player.maxFood || 100) ? 1.05 : 1.0;
+    player.hp = Math.min(player.maxHp, player.hp + 0.04 * regenMult * dtSec);
   }
 
   if (player.stamina < player.maxStamina) {
@@ -221,6 +233,7 @@ function iniciarPartida(worldData = null) {
   state.avisouAnoitecer = false;
   state.avisouAmanhecer = false;
   state.currentMoon = null;
+  state.nightTempProfile = "mild";
   state.moonBannerTimer = 0;
   state.explosions = [];
   state.toxicClouds = [];
@@ -559,7 +572,7 @@ export function inicializarMundo(seed = null) {
 
   // 🌳 Árvores, arbustos, palmeiras e gravetos: a geração mora em shared/world.js (o servidor usa o MESMO código).
   // A ordem dos recursos (e portanto o mapIdx) é: pedras -> árvores -> palmeiras -> gravetos.
-  const flora = gerarFlora(rng, mountains);
+  const flora = gerarFlora(rng, mountains, mapLayout);
   const VARIANTES_ARBUSTO = {
     none:     { color: null,      food: 0, berry: false },
     leafy:    { color: null,      food: 0, berry: false },
@@ -574,9 +587,11 @@ export function inicializarMundo(seed = null) {
     state.resources.push({
       type: "tree", x: a.x, y: a.y,
       r: a.r,
+      grande: Boolean(a.grande),
+      subBioma: a.subBioma || "classic",
       hasHive: Boolean(a.hasHive),
       hasFlowers: Boolean(a.hasFlowers),
-      color: a.grande ? "#1b5e20" : "#2ecc71",
+      color: a.color || (a.grande ? "#1b5e20" : "#2ecc71"),
       hp: a.grande ? 200 : 100,
       maxHp: a.grande ? 200 : 100,
       yield: a.grande ? 3 : 1,

@@ -39,6 +39,7 @@ export const player = {
   exhausted: false,
   food: 100, 
   maxFood: 100,
+  maxFoodExtra: 150,
   foodCooldown: 0,
   wood: 0, 
   feather: 0,
@@ -553,8 +554,8 @@ function usarItem(index) {
     if (comidas[item.id]) {
         const c = comidas[item.id];
         
-        // Recupera comida e vida respeitando o limite máximo
-        player.food = Math.min(player.maxFood, player.food + c.f);
+        // Recupera comida (até 150 na 2ª barra) e vida respeitando o limite máximo
+        player.food = Math.min(player.maxFoodExtra || 150, player.food + c.f);
         player.hp = Math.min(player.maxHp, player.hp + c.h);
 
         // O cooldown não acumula: apenas reseta para o valor da última comida
@@ -571,10 +572,11 @@ function usarItem(index) {
         }
     }
 }
+export const CONSUMIVEIS = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut"];
+
 export function tentarComerFruta() {
     const item = player.slots[state.activeSlot];
-    const consumiveis = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut"];
-    if (item && consumiveis.includes(item.id)) {
+    if (item && CONSUMIVEIS.includes(item.id)) {
         player.eatingItem = item.id;
         player.isLastFruit = (item.count <= 1);
         player.eatAnim = 40;

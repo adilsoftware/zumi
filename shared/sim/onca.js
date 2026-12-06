@@ -697,8 +697,8 @@ function impacto(j, alvo, kind, env) {
   j.atk = 1;
   j.paw *= -1;
   if (kind === "rabbit") {
-    // 5% de chance do coelho escapar do bote sem morrer nem ficar aleijado, continuando a fuga
-    if (Math.random() < 0.05) {
+    // 8% de chance do coelho escapar do bote sem morrer nem ficar aleijado, continuando a fuga
+    if (Math.random() < 0.08) {
       const danoRaspao = alvo.hp > 25 ? 15 : 0;
       if (danoRaspao > 0) acoes.danoCoelho(alvo, danoRaspao);
       const angFuga = atan(alvo.y - j.y, alvo.x - j.x);

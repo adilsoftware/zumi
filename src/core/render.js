@@ -1,7 +1,7 @@
 // 🎨 RENDERIZAÇÃO (um frame)
 import { DAY_DURATION, MAP, MOUNTAIN_COLOR, NIGHT_DURATION, SAND_COLOR, SAND_WIDTH } from './constants.js';
 import { desenharBau, desenharCabana, desenharCama, desenharLapide, desenharMarcadorBase, desenharSacola, desenharFogueiraTroncos, desenharCercaCorpo, desenharPortaoCorpo, desenharFlecha, drawItemPreview } from '../ui/drawings.js';
-import { circularRiver, mountains, rivers } from '../world/map.js';
+import { circularRiver, isInRiver, mapLayout, mountains, rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { drawAtmosphereEffects, drawWeather } from '../world/weather.js';
 import { arrows, bCtx, birdNests, birds, breuCanvas, bushes, canvas, ctx, fireflies, fishes, flowers, groundDetails, isLowPerf, isMobile, jaguars, lCtx, lightCanvas, rabbitHoles, state, bees, zombieSpits } from './state.js';
@@ -231,6 +231,20 @@ function desenharSombraSuave(x, y, w, h, alpha = 1) {
 }
 
 // --- COPAS DAS ÁRVORES (silhueta orgânica / pinheiro), cacheadas por cor+tamanho+variante ---
+const fruitIconCache = new Map();
+function desenharFrutaCacheada(cx, cy, fruitKey, esc = 0.56) {
+  const k = `${fruitKey}|${esc}`;
+  let cv = fruitIconCache.get(k);
+  if (!cv) {
+    const sz = 44;
+    cv = criarCanvas(sz, sz);
+    const g = cv.getContext('2d');
+    drawItemPreview(g, sz / 2, sz / 2, fruitKey, esc);
+    fruitIconCache.set(k, cv);
+  }
+  ctx.drawImage(cv, cx - 22, cy - 22);
+}
+
 const copaCache = new Map();
 const COPA_ESC = 1.5; // supersampling para a copa balançando não serrilhar
 
@@ -820,7 +834,7 @@ function desenharHUDRecursos(now) {
   ctx.textBaseline = "top";
 }
 
-function desenharBarraHUD(x, y, frac, ghost, cor, pulso) {
+function desenharBarraHUD(x, y, frac, ghost, cor, pulso, extraFrac = 0) {
   const base = ctx.globalAlpha;
   const r = BARRA_H / 2;
   ctx.drawImage(barraTrilhoCanvas, x, y, BARRA_W, BARRA_H);
@@ -838,6 +852,13 @@ function desenharBarraHUD(x, y, frac, ghost, cor, pulso) {
     ctx.drawImage(fill, 0, 0, Math.max(1, fill.width * frac), fill.height, x, y, fw, BARRA_H);
     ctx.fillStyle = "rgba(255,255,255,0.4)";
     ctx.fillRect(x + fw - 2, y, 2, BARRA_H);
+  }
+  if (extraFrac > 0) {
+    const ew = Math.max(4, (BARRA_W - 8) * Math.min(1, extraFrac));
+    const eh = Math.max(4, BARRA_H - 6);
+    ctx.fillStyle = "#ffe066";
+    ctx.beginPath(); ctx.roundRect(x + 4, y + 3, ew, eh, eh / 2); ctx.fill();
+    ctx.strokeStyle = "rgba(120,70,0,0.65)"; ctx.lineWidth = 1; ctx.stroke();
   }
   ctx.restore();
   ctx.drawImage(barraMolduraCanvas, x, y, BARRA_W, BARRA_H);
@@ -878,12 +899,16 @@ function desenharHUDBarras(now) {
     ctx.fillText(d.nome, 41, by + 8.5);
     ctx.fillStyle = "#f2f4f7";
     ctx.fillText(d.nome, 40, by + 7.5);
+    const extraFrac = (d.nome === "FOME" && (d.v || 0) > maxV)
+      ? clamp01(((d.v || 0) - maxV) / 50)
+      : 0;
+
     ctx.textAlign = "right";
     ctx.font = "bold 10px Arial";
-    ctx.fillStyle = "#c8cfd8";
+    ctx.fillStyle = extraFrac > 0 ? "#ffe066" : "#c8cfd8";
     ctx.fillText(`${Math.ceil(d.v || 0)}/${Math.round(maxV)}`, 220, by + 7.5);
 
-    desenharBarraHUD(20, by + 14, frac, gh, d.cor, pulso);
+    desenharBarraHUD(20, by + 14, frac, gh, d.cor, pulso, extraFrac);
     by += 34;
   }
   ctx.textAlign = "left";
@@ -1510,7 +1535,7 @@ function desenharPortao(rx, ry, res) {
 }
 
 function desenharArvore(rx, ry, obj, now = Date.now()) {
-  const grande = obj.color === "#1b5e20"; // árvore grande = pinheiro/estrela
+  const grande = Boolean(obj.grande || obj.color === "#1b5e20"); // árvore grande = pinheiro/estrela
   const seed = Math.abs(Math.floor(obj.x * 3 + obj.y * 7));
   const fase = obj.stage ?? 2;
   const esc = fase === 0 ? 0.56 : (fase === 1 ? 0.78 : 1);
@@ -1677,6 +1702,17 @@ function desenharZumbi(rx, ry, z, now) {
   }
   if (z.type === "brute" && z.mutation === "purple_titan") {
     bodyColor = "#6a1b9a"; armColor = "#8e24aa"; handColor = "#4a148c"; eyeColor = "#ea80fc";
+  }
+  if (z.bloodTint && z.type !== "blood") {
+    const tingir = (hex, f) => {
+      const rgb = corParaRGB(hex);
+      if (!rgb) return hex;
+      return `rgb(${Math.round(rgb[0] + (190 - rgb[0]) * f)},${Math.round(rgb[1] * (1 - f * 0.55))},${Math.round(rgb[2] * (1 - f * 0.55))})`;
+    };
+    bodyColor = tingir(bodyColor, 0.45);
+    armColor = tingir(armColor, 0.40);
+    handColor = tingir(handColor, 0.45);
+    if (!z.mutation) eyeColor = "#ff5252";
   }
   if (z.isLeader) {
     eyeColor = "#ff1744";
@@ -2700,7 +2736,7 @@ export function draw() {
 
  ctx.clearRect(0, 0, cWidth, cHeight);
 
-  // Solo verde texturizado (travado nas coordenadas do mundo)
+  // Solo verde texturizado + manchas suaves dos sub-biomas da floresta
   const gx0 = Math.max(0, cLeft);
   const gy0 = Math.max(0, cTop);
   const gx1 = Math.min(MAP, cLeft + cWidth);
@@ -2710,6 +2746,17 @@ export function draw() {
     ctx.translate(-cLeft, -cTop);
     ctx.fillStyle = groundPattern || "#3f8f4d";
     ctx.fillRect(gx0, gy0, gx1 - gx0, gy1 - gy0);
+
+    const fls = mapLayout.florestas || [];
+    for (let i = 0; i < fls.length; i++) {
+      const f = fls[i];
+      if (f.tipo === "classic") continue;
+      if (f.x + f.r < cLeft || f.x - f.r > cLeft + cWidth || f.y + f.r < cTop || f.y - f.r > cTop + cHeight) continue;
+      ctx.fillStyle = f.tipo === "autumn" ? "rgba(185, 145, 55, 0.14)" : "rgba(10, 48, 28, 0.18)";
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r * 0.92, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -2912,25 +2959,58 @@ export function draw() {
     flowers.forEach(renderDecorItem);
   }
 
-  // 2. RIOS, AREIA DECORADA, OCEANO ANIMADO, ALGAS E PEIXES
+  // 2. RIOS GRANDES, MINI-RIOS, AREIA DECORADA, LAGOS ANIMADOS, ALGAS E PEIXES
   const r0 = rivers[0];
   const wavePulse = Math.sin(now * 0.003) * 3;
+  const todasAguas = (mapLayout.aguas && mapLayout.aguas.length > 0)
+    ? mapLayout.aguas
+    : [
+        { kind: "cap", x1: r0.x, y1: r0.y + r0.h / 2, x2: r0.x + r0.w, y2: r0.y + r0.h / 2, r: r0.h / 2, sand: SAND_WIDTH },
+        { kind: "circle", x: circularRiver.x, y: circularRiver.y, r: circularRiver.r, sand: SAND_WIDTH }
+      ];
 
-  // A) Areia com textura granulada
+  const aVisiveis = [];
+  for (let i = 0; i < todasAguas.length; i++) {
+    const a = todasAguas[i];
+    const pad = a.r + (a.sand || 0) + 80;
+    if (a.kind === "circle") {
+      if (a.x + pad < cLeft || a.x - pad > cLeft + cWidth || a.y + pad < cTop || a.y - pad > cTop + cHeight) continue;
+    } else {
+      const minAx = Math.min(a.x1, a.x2) - pad, maxAx = Math.max(a.x1, a.x2) + pad;
+      const minAy = Math.min(a.y1, a.y2) - pad, maxAy = Math.max(a.y1, a.y2) + pad;
+      if (maxAx < cLeft || minAx > cLeft + cWidth || maxAy < cTop || minAy > cTop + cHeight) continue;
+    }
+    aVisiveis.push(a);
+  }
+
+  const tracarFormaAgua = (c, a, extraR = 0) => {
+    const rr = a.r + extraR;
+    if (a.kind === "circle") {
+      c.moveTo(a.x + rr, a.y);
+      c.arc(a.x, a.y, rr, 0, Math.PI * 2);
+      return;
+    }
+    const ang = Math.atan2(a.y2 - a.y1, a.x2 - a.x1);
+    c.moveTo(a.x1 + Math.cos(ang + Math.PI / 2) * rr, a.y1 + Math.sin(ang + Math.PI / 2) * rr);
+    c.arc(a.x1, a.y1, rr, ang + Math.PI / 2, ang - Math.PI / 2, false);
+    c.arc(a.x2, a.y2, rr, ang - Math.PI / 2, ang + Math.PI / 2, false);
+    c.closePath();
+  };
+
+  // A) Areia com textura granulada (apenas nos trechos com sand > 0)
   ctx.save();
   ctx.translate(-cLeft, -cTop);
   ctx.fillStyle = sandPattern || SAND_COLOR;
   ctx.beginPath();
-  ctx.rect(r0.x, r0.y - SAND_WIDTH, r0.w, r0.h + (SAND_WIDTH * 2));
-  ctx.arc(circularRiver.x, circularRiver.y, circularRiver.r + SAND_WIDTH, 0, Math.PI * 2);
+  for (let i = 0; i < aVisiveis.length; i++) {
+    if (aVisiveis[i].sand > 0) tracarFormaAgua(ctx, aVisiveis[i], aVisiveis[i].sand);
+  }
   ctx.fill();
 
   // B) Enfeites na areia seca (conchas, estrelas-do-mar, pedrinhas de praia)
   const desenharItemPraia = (wx, wy, seed) => {
-    // Garante que nunca desenhe dentro da água do rio reto nem do lago circular
-    if (wx >= r0.x && wx <= r0.x + r0.w && wy >= r0.y - 4 && wy <= r0.y + r0.h + 4) return;
-    if (Math.hypot(wx - circularRiver.x, wy - circularRiver.y) < circularRiver.r + 6) return;
     if (wx < cLeft - 30 || wx > cLeft + cWidth + 30 || wy < cTop - 30 || wy > cTop + cHeight + 30) return;
+    if (isInRiver(wx, wy)) return;
 
     const tipo = Math.abs(seed) % 3;
     ctx.save();
@@ -2938,7 +3018,6 @@ export function draw() {
     ctx.rotate((seed % 62) * 0.1);
 
     if (tipo === 0) {
-      // Concha em leque
       ctx.fillStyle = (seed % 2 === 0) ? "#fff3e0" : "#ffd6c9";
       ctx.strokeStyle = "#a1887f";
       ctx.lineWidth = 1.2;
@@ -2949,7 +3028,6 @@ export function draw() {
       ctx.fill();
       ctx.stroke();
     } else if (tipo === 1) {
-      // Estrela-do-mar
       ctx.fillStyle = "#ff7043";
       ctx.strokeStyle = "#bf360c";
       ctx.lineWidth = 1.1;
@@ -2964,7 +3042,6 @@ export function draw() {
       ctx.fill();
       ctx.stroke();
     } else {
-      // Pedrinha de praia polida
       ctx.fillStyle = "#b0bec5";
       ctx.strokeStyle = "#607d8b";
       ctx.lineWidth = 1.1;
@@ -2975,41 +3052,44 @@ export function draw() {
     ctx.restore();
   };
 
-  // Enfeites ao redor do oceano circular
-  const circStep = 95 / (circularRiver.r + SAND_WIDTH * 0.5);
-  let idxC = 0;
-  for (let a = 0; a < Math.PI * 2; a += circStep) {
-    idxC++;
-    const randR = circularRiver.r + 12 + ((idxC * 37) % Math.max(10, SAND_WIDTH - 20));
-    desenharItemPraia(circularRiver.x + Math.cos(a) * randR, circularRiver.y + Math.sin(a) * randR, idxC * 17);
+  for (let i = 0; i < aVisiveis.length; i++) {
+    const a = aVisiveis[i];
+    if (!(a.sand > 0)) continue;
+    if (a.kind === "circle") {
+      const circStep = 105 / (a.r + a.sand * 0.5);
+      let idxC = 0;
+      for (let ang = 0; ang < Math.PI * 2; ang += circStep) {
+        idxC++;
+        const randR = a.r + 12 + ((idxC * 37) % Math.max(10, a.sand - 20));
+        desenharItemPraia(a.x + Math.cos(ang) * randR, a.y + Math.sin(ang) * randR, idxC * 17);
+      }
+    } else {
+      const comp = Math.hypot(a.x2 - a.x1, a.y2 - a.y1) || 1;
+      const ux = (a.x2 - a.x1) / comp, uy = (a.y2 - a.y1) / comp;
+      const nx = -uy, ny = ux;
+      const passos = Math.max(2, Math.floor(comp / 120));
+      for (let p = 0; p <= passos; p++) {
+        const bx = a.x1 + ux * (p * 120), by = a.y1 + uy * (p * 120);
+        const h = Math.abs(Math.floor((bx + by) * 0.53)) + p * 7;
+        const offA = a.r + 12 + (h % Math.max(10, a.sand - 20));
+        const offB = a.r + 12 + ((h * 3) % Math.max(10, a.sand - 20));
+        desenharItemPraia(bx + nx * offA, by + ny * offA, h);
+        desenharItemPraia(bx - nx * offB, by - ny * offB, h + 11);
+      }
+    }
   }
 
-  // Enfeites nas margens do rio (só na parte visível da tela)
-  const rxStart = Math.max(r0.x + 20, Math.floor((cLeft - 40) / 110) * 110);
-  const rxEnd = Math.min(r0.x + r0.w - 20, cLeft + cWidth + 40);
-  for (let gx = rxStart; gx <= rxEnd; gx += 110) {
-    const h = Math.abs(Math.floor(gx * 0.73));
-    const offTop = 10 + (h % Math.max(8, SAND_WIDTH - 18));
-    const offBot = 10 + ((h * 3) % Math.max(8, SAND_WIDTH - 18));
-    desenharItemPraia(gx + (h % 35) - 17, r0.y - offTop, h);
-    desenharItemPraia(gx + ((h * 5) % 35) - 17, r0.y + r0.h + offBot, h + 11);
-  }
-
-  // C) Espuma animada nas margens (desenhada antes da água para a união ficar limpa)
+  // C) Espuma animada nas margens (todos os rios, lagos e mini-rios)
   ctx.strokeStyle = "rgba(255, 255, 255, 0.36)";
   ctx.lineWidth = 7 + wavePulse;
   ctx.beginPath();
-  ctx.rect(r0.x, r0.y, r0.w, r0.h);
-  ctx.moveTo(circularRiver.x + circularRiver.r, circularRiver.y);
-  ctx.arc(circularRiver.x, circularRiver.y, circularRiver.r, 0, Math.PI * 2);
+  for (let i = 0; i < aVisiveis.length; i++) tracarFormaAgua(ctx, aVisiveis[i], 0);
   ctx.stroke();
 
-  // D) Água principal + ondas animadas recortadas na união do rio e oceano
+  // D) Água principal + ondas animadas recortadas na união de todos os rios
   ctx.beginPath();
-  ctx.rect(r0.x, r0.y, r0.w, r0.h);
-  ctx.moveTo(circularRiver.x + circularRiver.r, circularRiver.y);
-  ctx.arc(circularRiver.x, circularRiver.y, circularRiver.r, 0, Math.PI * 2);
-  ctx.fillStyle = r0.color;
+  for (let i = 0; i < aVisiveis.length; i++) tracarFormaAgua(ctx, aVisiveis[i], 0);
+  ctx.fillStyle = r0 ? r0.color : "#3498db";
   ctx.fill();
 
   ctx.clip();
@@ -3246,35 +3326,54 @@ depthSortList.length = 0;
     } else if (rType === "plantacao") {
       const rx = res.x - cLeft;
       const ry = res.y - cTop;
+      const progresso = res.ready ? 1 : Math.min(1, (res.growTimer || 0) / (res.growTime || 55));
+      const burnP = res.burning ? clamp01((now - (res.burnStart || now)) / (res.burnDuration || 10000)) : 0;
+      const rArb = (12 + progresso * 14) * (res.burning ? (1 - burnP * 0.3) : 1);
       ctx.save();
       ctx.translate(rx, ry);
-      ctx.fillStyle = "#5d4037";
+
+      ctx.fillStyle = res.fertile ? "#3e2723" : "#5d4037";
+      ctx.strokeStyle = res.fertile ? "#26a69a" : "#3e2723";
+      ctx.lineWidth = res.fertile ? 1.6 : 1.2;
       ctx.beginPath();
-      ctx.ellipse(0, 4, 16, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 5, 22, 11, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      if (res.ready) {
-        const cores = { apple: "#ff4d4d", grape: "#7d3c98", pepper: "#ff0000" };
-        ctx.fillStyle = cores[res.fruitId] || "#ff4d4d";
-        ctx.beginPath();
-        ctx.arc(0, -6, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#2ecc71";
-        ctx.fillRect(-2, -16, 4, 8);
+      ctx.fillStyle = res.burning ? (burnP < 0.5 ? "#7a5c28" : "#4a3322") : "#218c44";
+      ctx.strokeStyle = res.burning ? "#2d1d12" : "#134d24";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let l = 0; l < 8; l++) {
+        const a0 = (Math.PI * 2 / 8) * l;
+        const aMid = a0 + Math.PI / 8;
+        const a1 = (Math.PI * 2 / 8) * (l + 1);
+        const x0 = Math.cos(a0) * rArb * 0.9;
+        const y0 = Math.sin(a0) * rArb * 0.85;
+        const xc = Math.cos(aMid) * rArb * 1.16;
+        const yc = Math.sin(aMid) * rArb * 1.1;
+        const x1 = Math.cos(a1) * rArb * 0.9;
+        const y1 = Math.sin(a1) * rArb * 0.85;
+        if (l === 0) ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(xc, yc, x1, y1);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      if (res.burning) {
+        const fogoF = Math.max(0.1, 1 - burnP);
+        const balP = Math.sin(now * 0.008 + res.x) * 3 * fogoF;
+        desenharGotaChama(0, 4, 11 * fogoF, 26 * fogoF, balP, "#e65100");
+        desenharGotaChama(0, 4, 6 * fogoF, 16 * fogoF, balP * 0.6, "#ff9800");
+      } else if (res.ready) {
+        desenharFrutaCacheada(0, -1, res.fruitId || "apple", 0.58);
       } else {
-        const progresso = Math.min(1, res.growTimer / res.growTime);
-        ctx.strokeStyle = "#2ecc71";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(0, 2);
-        ctx.lineTo(0, 2 - 14 * progresso);
-        ctx.stroke();
-
-        const barW2 = 26, barH2 = 4;
+        const barW2 = 28, barH2 = 4;
         ctx.fillStyle = "rgba(0,0,0,0.6)";
-        ctx.fillRect(-barW2 / 2, 14, barW2, barH2);
-        ctx.fillStyle = "#8bc34a";
-        ctx.fillRect(-barW2 / 2, 14, barW2 * progresso, barH2);
+        ctx.fillRect(-barW2 / 2, 18, barW2, barH2);
+        ctx.fillStyle = res.fertile ? "#4dd0e1" : "#8bc34a";
+        ctx.fillRect(-barW2 / 2, 18, barW2 * progresso, barH2);
       }
       ctx.restore();
     } else if (
@@ -3490,7 +3589,7 @@ depthSortList.length = 0;
         for (let k = 0; k < 3; k++) {
           const fx = bx + Math.cos(k * 2.1 + rot) * 18;
           const fy = by + Math.sin(k * 2.1 + rot) * 18;
-          drawItemPreview(ctx, fx, fy, fruitKey, 0.58);
+          desenharFrutaCacheada(fx, fy, fruitKey, 0.58);
         }
       }
     if (obj.burning) {
@@ -4120,25 +4219,46 @@ depthSortList.length = 0;
       ctx.globalAlpha = 0.25;
     }
 
-    const r0 = rivers[0];
-    const cacheKey = `${mountains.length}|${r0 ? r0.x : 0}|${r0 ? r0.y : 0}|${circularRiver.x}|${circularRiver.y}`;
+    const cacheKey = `${state.worldSeed || 0}|${mountains.length}|${mapLayout.aguas.length}`;
     if (cacheKey !== minimapCacheKey) {
       minimapCacheKey = cacheKey;
       minimapBgCtx.clearRect(0, 0, sz, sz);
       minimapBgCtx.fillStyle = "rgba(0,0,0,0.6)";
       minimapBgCtx.fillRect(0, 0, sz, sz);
-      if (r0) {
-        minimapBgCtx.fillStyle = SAND_COLOR;
-        minimapBgCtx.beginPath();
-        minimapBgCtx.fillRect(r0.x * sc, (r0.y - SAND_WIDTH) * sc, r0.w * sc, (r0.h + SAND_WIDTH * 2) * sc);
-        minimapBgCtx.arc(circularRiver.x * sc, circularRiver.y * sc, (circularRiver.r + SAND_WIDTH) * sc, 0, Math.PI * 2);
-        minimapBgCtx.fill();
-
-        minimapBgCtx.fillStyle = "#3498db";
-        minimapBgCtx.fillRect(r0.x * sc, r0.y * sc, r0.w * sc, r0.h * sc);
-        minimapBgCtx.beginPath();
-        minimapBgCtx.arc(circularRiver.x * sc, circularRiver.y * sc, circularRiver.r * sc, 0, Math.PI * 2);
-        minimapBgCtx.fill();
+      const aguasM = mapLayout.aguas || [];
+      minimapBgCtx.lineCap = "round";
+      for (let i = 0; i < aguasM.length; i++) {
+        const a = aguasM[i];
+        if (!(a.sand > 0)) continue;
+        if (a.kind === "circle") {
+          minimapBgCtx.fillStyle = SAND_COLOR;
+          minimapBgCtx.beginPath();
+          minimapBgCtx.arc(a.x * sc, a.y * sc, (a.r + a.sand) * sc, 0, Math.PI * 2);
+          minimapBgCtx.fill();
+        } else {
+          minimapBgCtx.strokeStyle = SAND_COLOR;
+          minimapBgCtx.lineWidth = (a.r + a.sand) * 2 * sc;
+          minimapBgCtx.beginPath();
+          minimapBgCtx.moveTo(a.x1 * sc, a.y1 * sc);
+          minimapBgCtx.lineTo(a.x2 * sc, a.y2 * sc);
+          minimapBgCtx.stroke();
+        }
+      }
+      for (let i = 0; i < aguasM.length; i++) {
+        const a = aguasM[i];
+        if (a.kind === "circle") {
+          minimapBgCtx.fillStyle = "#3498db";
+          minimapBgCtx.beginPath();
+          minimapBgCtx.arc(a.x * sc, a.y * sc, a.r * sc, 0, Math.PI * 2);
+          minimapBgCtx.fill();
+        } else {
+          minimapBgCtx.strokeStyle = "#3498db";
+          minimapBgCtx.lineWidth = Math.max(1.5, a.r * 2 * sc);
+          minimapBgCtx.beginPath();
+          minimapBgCtx.moveTo(a.x1 * sc, a.y1 * sc);
+          minimapBgCtx.lineTo(a.x2 * sc, a.y2 * sc);
+          minimapBgCtx.stroke();
+        }
       }
       minimapBgCtx.fillStyle = MOUNTAIN_COLOR;
       for (let i = 0; i < mountains.length; i++) {

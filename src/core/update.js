@@ -4,7 +4,7 @@ import { SONS, atualizarSomFogueira, atualizarSomPassos, iniciarSomChuva, pararS
 import { DAY_DURATION, HOTBAR_SIZE, MAP, NIGHT_DURATION } from './constants.js';
 import { LIMITES, recipes } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
-import { circularRiver, isInRiver, isInSand, rivers } from '../world/map.js';
+import { circularRiver, isInRiver, isInSand, mapLayout, rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { updateWeather, weatherState } from '../world/weather.js';
 import { estaNoBiomaFrio, gerenciarSonsDiurnos, gerenciarSonsNoturnos, iniciarDroneDiurno, iniciarDroneNoturno, pararDroneDiurno, pararDroneNoturno, pararMusicaProcedural } from '../audio/music.js';
@@ -21,6 +21,26 @@ import { localSimHitEntity, tickLocalSim } from './localSim.js';
 
 function aguaMaisPerto(px, py) {
     let dist = Infinity, dx = 0;
+    const aguas = mapLayout.aguas;
+    if (aguas && aguas.length > 0) {
+        for (let i = 0; i < aguas.length; i++) {
+            const a = aguas[i];
+            if (a.kind === "circle") {
+                const dc = Math.hypot(px - a.x, py - a.y);
+                const d = Math.max(0, dc - a.r);
+                if (d < dist) { dist = d; dx = dc > 0 ? (a.x - px) * (d / dc) : 0; }
+            } else {
+                const vx = a.x2 - a.x1, vy = a.y2 - a.y1, len2 = vx * vx + vy * vy;
+                let t = len2 > 0 ? ((px - a.x1) * vx + (py - a.y1) * vy) / len2 : 0;
+                if (t < 0) t = 0; else if (t > 1) t = 1;
+                const sx = a.x1 + t * vx, sy = a.y1 + t * vy;
+                const dc = Math.hypot(px - sx, py - sy);
+                const d = Math.max(0, dc - a.r);
+                if (d < dist) { dist = d; dx = dc > 0 ? (sx - px) * (d / dc) : 0; }
+            }
+        }
+        return { dist, dx };
+    }
     const r0 = rivers[0];
     if (r0) {
         const nx = Math.max(r0.x, Math.min(px, r0.x + r0.w));
@@ -343,7 +363,8 @@ export function update() {
         for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
             const r = state.resources[i];
             if (r.alive && r.type === "plantacao" && !r.ready) {
-                r.growTimer = Math.min(r.growTime || 90, (r.growTimer || 0) + 1);
+                const taxaSolo = (r.fertile ? 1.45 : 1.0) * (state.isRaining ? 1.30 : 1.0);
+                r.growTimer = Math.min(r.growTime || 55, (r.growTimer || 0) + taxaSolo);
             }
         }
     }
@@ -387,9 +408,9 @@ export function update() {
         createParticles(player.x, player.y, "rgba(255, 255, 255, 0.35)", 1, 0.4, null, false, true);
     }
 
-    const isSprinting = isMoving && (
-        (!isMobile && keys.shift && !player.exhausted && player.stamina > 0) ||
-        (isMobile && touchMove.active && Math.hypot(touchMove.dx, touchMove.dy) > joystick.radius * 0.8 && !player.exhausted)
+    const isSprinting = isMoving && !player.exhausted && player.stamina > 0 && (
+        (!isMobile && (keys.shift || (state.gpState && state.gpState.correr))) ||
+        (isMobile && Boolean(state.mobileSprint))
     );
     if (state.isGameStarted && !player.dead) {
         const itemNoSlot = player.slots[state.activeSlot];
@@ -398,8 +419,9 @@ export function update() {
         if (player.foodCooldown > 0) {
             player.foodCooldown -= 1 * state.dt;
         } else {
-            const foodDrain = isSprinting ? 0.018 : 0.009;
-            player.food -= foodDrain * state.dt;
+            const baseDrain = isSprinting ? 0.0123 : 0.0068; // ~2m15s correndo na barra normal
+            const extraFoodMult = player.food > (player.maxFood || 100) ? 1.10 : 1.0; // 2ª barra gasta 10% mais rápido
+            player.food -= baseDrain * extraFoodMult * state.dt;
         }
         if (player.food < 0) player.food = 0;
 
@@ -429,12 +451,27 @@ export function update() {
             } else {
                 let perda = 0.42;
                 if (state.isRaining && state.isDay) perda = 1.05;
-                if (!state.isDay && !state.isRaining) perda = 1.95;
-                if (!state.isDay && state.isRaining) perda = 3.5;
+                if (!state.isDay) {
+                    const baseNoite = state.isRaining ? 3.2 : 1.85;
+                    const progN = Math.max(0, Math.min(1, (state.worldTime || 0) / (NIGHT_DURATION || 180)));
+                    const curvaMadrugada = 0.65 + 0.75 * Math.sin(progN * Math.PI); // início/fim amenos, madrugada mais fria
+                    const perfilMult = state.nightTempProfile === "warm" ? 0.50 : (state.nightTempProfile === "cold" ? 1.40 : 1.0);
+                    perda = baseNoite * curvaMadrugada * perfilMult;
+                }
                 player.temp = Math.max(0, player.temp - perda * (!state.isDay ? luaMult("temp") : 1));
             }
 
-            player.coldSlow = (player.temp < 30) ? 0.85 : 1.0;
+            if (player.temp < 35) {
+                if (!state.isDay && state.nightTempProfile === "cold") {
+                    player.coldSlow = player.temp < 15 ? 0.75 : 0.81;
+                } else if (!state.isDay && state.nightTempProfile === "warm") {
+                    player.coldSlow = 0.93;
+                } else {
+                    player.coldSlow = player.temp < 15 ? 0.82 : 0.86;
+                }
+            } else {
+                player.coldSlow = 1.0;
+            }
             if (player.temp < 30 && !hintSystem.activeAlert) {
                 hintSystem.show("AVISO: Você está com frio! Procure uma fogueira ou use uma tocha.", "alert");
             }
@@ -476,7 +513,12 @@ export function update() {
         }
         if (player.temp <= 0) {
             player.temp = 0;
-            player.hp -= 0.025 * state.dt;
+            let danoFrio = 0.025;
+            if (!state.isDay) {
+                if (state.nightTempProfile === "cold") danoFrio = 0.045;
+                else if (state.nightTempProfile === "warm") danoFrio = 0.014;
+            }
+            player.hp -= danoFrio * state.dt;
             if (passouUmSegundo && !hintSystem.activeAlert) {
                 hintSystem.show("PERIGO: Você está congelando! Aproxime-se de uma fogueira ou equipe uma tocha!", "alert");
             }
@@ -484,7 +526,8 @@ export function update() {
         }
 
         if (player.food > player.maxFood * 0.75 && player.hp < player.maxHp) {
-            player.hp = Math.min(player.maxHp, player.hp + 0.04 * state.dt);
+            const regenMult = player.food > (player.maxFood || 100) ? 1.05 : 1.0; // +5% regen na 2ª barra
+            player.hp = Math.min(player.maxHp, player.hp + 0.04 * regenMult * state.dt);
         }
 
         if (player.food <= 0 && !hintSystem.activeAlert) {
@@ -998,8 +1041,8 @@ export function update() {
             });
 
             birds.forEach(b => {
-                if (!b.active || !b.resting) return;
-                if (Math.hypot(hx - b.x, hy - b.y) < b.r + 15) {
+                if (!b.active) return;
+                if (Math.hypot(hx - b.x, hy - b.y) < (b.r || 10) + 18) {
                     tocarSom(SONS.acerto, { x: b.x, y: b.y });
                     createParticles(hx, hy, "#ff0000", 8, 1.0, player.angle, true);
                     aplicarDanoEnt("bird", b.id, w.damage, comTochaNaMao);
@@ -1054,13 +1097,24 @@ export function update() {
                 }
             });
 
-            if (w.style === "hoe") {
-                // 🌱 plantar e colher são decididos pelo mundo (worldSim): o servidor valida e todos veem a mesma plantação
+            if (w.style === "torch") {
+                const inicioDin = state._staticResCount || 0;
+                for (let i = inicioDin; i < state.resources.length; i++) {
+                    const res = state.resources[i];
+                    if (res.alive && res.type === "plantacao" && !res.burning && Math.hypot(hx - res.x, hy - res.y) < res.r + 22) {
+                        enviarEvento("ignite-plantation", { id: res.id });
+                        break;
+                    }
+                }
+            }
+
+            if (w.style === "hoe" || w.style === "hand") {
+                // 🌱 plantar (enxada) e colher (enxada ou mão) no arbusto frutífero persistente
                 let plantacaoAlvo = null;
                 const inicioDin = state._staticResCount || 0;
                 for (let i = inicioDin; i < state.resources.length; i++) {
                     const res = state.resources[i];
-                    if (res.alive && res.type === "plantacao" && res.ready && Math.hypot(hx - res.x, hy - res.y) < res.r + 15) {
+                    if (res.alive && res.type === "plantacao" && res.ready && !res.burning && Math.hypot(hx - res.x, hy - res.y) < res.r + 18) {
                         plantacaoAlvo = res;
                         break;
                     }
@@ -1068,7 +1122,7 @@ export function update() {
 
                 if (plantacaoAlvo) {
                     enviarEvento("harvest-plantation", { id: plantacaoAlvo.id });
-                } else {
+                } else if (w.style === "hoe") {
                     let slotSemente = -1;
                     const sementesAceitas = ["apple", "grape", "pepper"];
                     for (let i = 0; i < player.slots.length; i++) {
@@ -1100,8 +1154,12 @@ export function update() {
                         }
                     }
                     const naAgua = isInRiver(hx, hy);
+                    const naAreia = isInSand(hx, hy);
 
-                    if (slotSemente !== -1 && !temObstaculo && !naAgua) {
+                    if (naAreia) {
+                        tocarSom(SONS.erro);
+                        hintSystem.show("NÃO DÁ PARA PLANTAR NA AREIA!", "alert");
+                    } else if (slotSemente !== -1 && !temObstaculo && !naAgua) {
                         const item = player.slots[slotSemente];
                         const fruitId = item.id;
                         item.count--;

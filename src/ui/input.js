@@ -6,15 +6,78 @@ import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
 import { isInRiver } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { canvas, gpBotoesAnteriores, isMobile, state } from '../core/state.js';
-import { ESTRUTURAS_BASE, calcularPosicaoEstrutura, camX, camY, cancelarPescaria, colocarEstruturaBase, corPicker, droparItemArrastado, droparItemDaMao, fecharAtaques, gastarDoInventario, pescaGame, pescaPuxar, player, resetPesca, tentarComerFruta } from '../entities/player.js';
+import { CONSUMIVEIS, ESTRUTURAS_BASE, calcularPosicaoEstrutura, camX, camY, cancelarPescaria, colocarEstruturaBase, corPicker, droparItemArrastado, droparItemDaMao, fecharAtaques, gastarDoInventario, pescaGame, pescaPuxar, player, resetPesca, tentarComerFruta } from '../entities/player.js';
 import { hintSystem } from './hud.js';
 import { MENU_TOGGLE_COOLDOWN, abrirPainelConfig, checkCraftClick, fecharInventario, getCraftItemPos, getDisplayRecipes, getInvLayout, handleChestSlotClick, handleSlotMovement, renascerNaCama, tentarAbrirBau, getCraftTotalPages, tratarCliqueSeletorCor, tryCraft } from './menus.js';
-import { abrirChat, abrirPainelCla, enviarEstrutura, fecharPainelCla, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
+import { abrirChat, abrirPainelCla, enviarEstrutura, estaOfflineMultiplayer, fecharPainelCla, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
 
 export let touchMove = { active:false, id:null, startX:0, startY:0, dx:0, dy:0 };
 export let touchAim  = { active:false, id:null, startX:0, startY:0, dx:0, dy:0 };
 export let joystick = { radius: 55, knobRadius: 22 };
 let touchBuildTap = { startX: 0, startY: 0, time: 0 };
+
+function tentarConstruirEstrutura(rawX, rawY, maxDist = Infinity) {
+    if (estaOfflineMultiplayer()) {
+        hintSystem.show("⚠️ Sem conexão! Aguarde reconectar para construir.", "alert");
+        tocarSom(SONS.erro);
+        return false;
+    }
+    const tipo = state.placingStructure;
+    const posEst = calcularPosicaoEstrutura(tipo, rawX, rawY, state.currentStructureAngle);
+    const posX = posEst.x, posY = posEst.y;
+
+    if (posEst.naAgua) {
+        hintSystem.show(tipo === "campfire" ? "NÃO É POSSÍVEL ACENDER FOGUEIRA NA ÁGUA!" : "NÃO É POSSÍVEL CONSTRUIR NA ÁGUA!", "alert");
+        tocarSom(SONS.erro);
+        return false;
+    }
+    if (posEst.bloqueado) {
+        hintSystem.show("ESPAÇO BLOQUEADO POR OUTRO OBJETO!", "alert");
+        tocarSom(SONS.erro);
+        return false;
+    }
+    if (Math.hypot(posX - player.x, posY - player.y) > maxDist) return false;
+
+    if (tipo === "campfire") {
+        const novaFogueira = {
+            type: "campfire", x: posX, y: posY,
+            r: 30, hp: 420, maxHp: 420, alive: true, fuel: 1000, id: gerarIdEstrutura()
+        };
+        state.resources.push(novaFogueira);
+        SpatialGrid.insertStatic(novaFogueira);
+        enviarEstrutura(novaFogueira);
+    } else if (tipo === "wall_wood") {
+        const novaCerca = {
+            type: "wall_wood", x: posX, y: posY,
+            r: 24, hp: 400, maxHp: 400, alive: true,
+            angle: state.currentStructureAngle, id: gerarIdEstrutura()
+        };
+        state.resources.push(novaCerca);
+        SpatialGrid.insertStatic(novaCerca);
+        enviarEstrutura(novaCerca);
+    } else if (tipo === "gate_wood") {
+        const novoPortao = {
+            type: "gate_wood", x: posX, y: posY,
+            r: 24, hp: 450, maxHp: 450, alive: true,
+            angle: state.currentStructureAngle, id: gerarIdEstrutura(),
+            ownerId: getMeuSocketId(), clanId: player.clanId || null
+        };
+        state.resources.push(novoPortao);
+        SpatialGrid.insertStatic(novoPortao);
+        enviarEstrutura(novoPortao);
+    } else if (ESTRUTURAS_BASE.includes(tipo)) {
+        colocarEstruturaBase(tipo, posX, posY);
+    }
+
+    gastarDoInventario(tipo, 1);
+    tocarSom(tipo === "campfire" ? SONS.fogueira_colocar : SONS.carpintaria, { x: posX, y: posY });
+
+    const itemAindaNaMao = player.slots[state.activeSlot];
+    if (!itemAindaNaMao || itemAindaNaMao.id !== tipo) {
+        state.placingStructure = null;
+    }
+    return true;
+}
 
 if(isMobile){
   canvas.addEventListener("touchstart", e => {
@@ -134,11 +197,24 @@ if(isMobile){
       }
 
       const itemAtivoTouch = player.slots[state.activeSlot];
-      const consumiveisTouch = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "coconut"];
       const eatBtnSize = 95, eatBtnX = canvas.width - 150, eatBtnY = canvas.height - 310;
-      if (itemAtivoTouch && consumiveisTouch.includes(itemAtivoTouch.id) &&
+      if (itemAtivoTouch && CONSUMIVEIS.includes(itemAtivoTouch.id) &&
           tx >= eatBtnX && tx <= eatBtnX + eatBtnSize && ty >= eatBtnY && ty <= eatBtnY + eatBtnSize) {
           tentarComerFruta();
+          continue;
+      }
+
+      if (Math.hypot(tx - (960 + 37.5), ty - (canvas.height - 95 + 37.5)) <= 40) {
+          state.mobileSprint = !state.mobileSprint;
+          tocarSom(SONS.selecionar);
+          continue;
+      }
+
+      if (player.slots.some(s => s && s.id === "torch") &&
+          Math.hypot(tx - (245 + 37.5), ty - (canvas.height - 95 + 37.5)) <= 40) {
+          player.accessory = player.accessory === "torch" ? null : "torch";
+          tocarSom(player.accessory === "torch" ? SONS.tocha_equipar : SONS.selecionar);
+          hintSystem.show(player.accessory === "torch" ? "TOCHA EQUIPADA NO CORPO!" : "TOCHA DESEQUIPADA DO CORPO", "tip");
           continue;
       }
 
@@ -267,57 +343,10 @@ canvas.addEventListener("touchend", e => {
 
             if (distMovida < 30 && tempoToque < 300) {
                 const spawnDist = 55;
-                const rawX = player.x + Math.cos(player.angle) * spawnDist;
-                const rawY = player.y + Math.sin(player.angle) * spawnDist;
-                const posEst = calcularPosicaoEstrutura(state.placingStructure, rawX, rawY, state.currentStructureAngle);
-                const posX = posEst.x, posY = posEst.y;
-
-                if (posEst.naAgua) {
-                    hintSystem.show(state.placingStructure === "campfire" ? "NÃO É POSSÍVEL ACENDER FOGUEIRA NA ÁGUA!" : "NÃO É POSSÍVEL CONSTRUIR NA ÁGUA!", "alert");
-                    tocarSom(SONS.erro);
-                } else if (posEst.bloqueado) {
-                    hintSystem.show("ESPAÇO BLOQUEADO POR OUTRO OBJETO!", "alert");
-                    tocarSom(SONS.erro);
-                } else {
-                    if (state.placingStructure === "campfire") {
-                        const novaFogueira = {
-                            type: "campfire", x: posX, y: posY,
-                            r: 30, hp: 420, maxHp: 420, alive: true, fuel: 1000, id: gerarIdEstrutura()
-                        };
-                        state.resources.push(novaFogueira);
-                        SpatialGrid.insertStatic(novaFogueira);
-                        enviarEstrutura(novaFogueira);
-                    } else if (state.placingStructure === "wall_wood") {
-                        const novaCerca = {
-                            type: "wall_wood", x: posX, y: posY,
-                            r: 24, hp: 400, maxHp: 400, alive: true,
-                            angle: state.currentStructureAngle, id: gerarIdEstrutura()
-                        };
-                        state.resources.push(novaCerca);
-                        SpatialGrid.insertStatic(novaCerca);
-                        enviarEstrutura(novaCerca);
-                    } else if (state.placingStructure === "gate_wood") {
-                        const novoPortao = {
-                            type: "gate_wood", x: posX, y: posY,
-                            r: 24, hp: 450, maxHp: 450, alive: true,
-                            angle: state.currentStructureAngle, id: gerarIdEstrutura(),
-                            ownerId: getMeuSocketId(), clanId: player.clanId || null
-                        };
-                        state.resources.push(novoPortao);
-                        SpatialGrid.insertStatic(novoPortao);
-                        enviarEstrutura(novoPortao);
-                    } else if (ESTRUTURAS_BASE.includes(state.placingStructure)) {
-                        colocarEstruturaBase(state.placingStructure, posX, posY);
-                    }
-
-                    gastarDoInventario(state.placingStructure, 1);
-                    tocarSom(state.placingStructure === "campfire" ? SONS.fogueira_colocar : SONS.carpintaria, { x: posX, y: posY });
-
-                    const itemAindaNaMao = player.slots[state.activeSlot];
-                    if (!itemAindaNaMao || itemAindaNaMao.id !== state.placingStructure) {
-                        state.placingStructure = null;
-                    }
-                }
+                tentarConstruirEstrutura(
+                    player.x + Math.cos(player.angle) * spawnDist,
+                    player.y + Math.sin(player.angle) * spawnDist
+                );
             }
         }
         if (t.identifier === touchMove.id) {
@@ -334,7 +363,7 @@ canvas.addEventListener("touchend", e => {
                     const anguloLancar = Math.atan2(dy, dx);
                     const finalX = player.x + Math.cos(anguloLancar) * distFinal;
                     const finalY = player.y + Math.sin(anguloLancar) * distFinal;
-                    if (isInRiver(finalX, finalY)) {
+                    if (!estaOfflineMultiplayer() && isInRiver(finalX, finalY)) {
                         player.angle = anguloLancar;
                         player.anzolDestX = finalX; player.anzolDestY = finalY;
                         player.attacking = true; player.atkTimer = weapons[7].speed;
@@ -392,7 +421,8 @@ confirmar: apertouAgora(0),
 voltar: apertouAgora(1),
 abrirCrafting: apertouAgora(9),
 slotAnterior: apertouAgora(4),
-proximoSlot: apertouAgora(5)
+proximoSlot: apertouAgora(5),
+correr: botoes[10]
 };
     gpBotoesAnteriores[pad.index] = botoes;
     return resultado;
@@ -524,8 +554,7 @@ if (k === "f") {
 window.addEventListener("contextmenu", e => {
     e.preventDefault();
     const itemAtivo = player.slots[state.activeSlot];
-    const consumiveis = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut"];
-    if (!state.inventoryOpen && !state.craftingOpen && itemAtivo && consumiveis.includes(itemAtivo.id)) {
+    if (!state.inventoryOpen && !state.craftingOpen && itemAtivo && CONSUMIVEIS.includes(itemAtivo.id)) {
         tentarComerFruta();
     }
 });
@@ -643,69 +672,18 @@ canvas.addEventListener("mousedown", e => {
     if (tentarAbrirBau(mx + camX(), my + camY())) return;
 
     if (state.placingStructure && !state.inventoryOpen && !state.craftingOpen) {
-        const posEst = calcularPosicaoEstrutura(state.placingStructure, mx + camX(), my + camY(), state.currentStructureAngle);
-        const worldX = posEst.x;
-        const worldY = posEst.y;
-
-        if (posEst.naAgua) {
-            hintSystem.show(state.placingStructure === "campfire" ? "NÃO É POSSÍVEL ACENDER FOGUEIRA NA ÁGUA!" : "NÃO É POSSÍVEL CONSTRUIR NA ÁGUA!", "alert");
-            tocarSom(SONS.erro);
-            return;
-        }
-        if (posEst.bloqueado) {
-            hintSystem.show("ESPAÇO BLOQUEADO POR OUTRO OBJETO!", "alert");
-            tocarSom(SONS.erro);
-            return;
-        }
-
-        const dist = Math.hypot(worldX - player.x, worldY - player.y);
-        if (dist <= 220) {
-            if (state.placingStructure === "campfire") {
-                const novaFogueira = {
-                    type: "campfire", x: worldX, y: worldY,
-                    r: 30, hp: 420, maxHp: 420, alive: true, fuel: 1000, id: gerarIdEstrutura()
-                };
-                state.resources.push(novaFogueira);
-                SpatialGrid.insertStatic(novaFogueira);
-                enviarEstrutura(novaFogueira);
-            } else if (state.placingStructure === "wall_wood") {
-                const novaCerca = {
-                    type: "wall_wood", x: worldX, y: worldY,
-                    r: 24, hp: 400, maxHp: 400, alive: true,
-                    angle: state.currentStructureAngle, id: gerarIdEstrutura()
-                };
-                state.resources.push(novaCerca);
-                SpatialGrid.insertStatic(novaCerca);
-                enviarEstrutura(novaCerca);
-            } else if (state.placingStructure === "gate_wood") {
-                const novoPortao = {
-                    type: "gate_wood", x: worldX, y: worldY,
-                    r: 24, hp: 450, maxHp: 450, alive: true,
-                    angle: state.currentStructureAngle, id: gerarIdEstrutura(),
-                    ownerId: getMeuSocketId(), clanId: player.clanId || null
-                };
-                state.resources.push(novoPortao);
-                SpatialGrid.insertStatic(novoPortao);
-                enviarEstrutura(novoPortao);
-            } else if (ESTRUTURAS_BASE.includes(state.placingStructure)) {
-                colocarEstruturaBase(state.placingStructure, worldX, worldY);
-            }
-
-            gastarDoInventario(state.placingStructure, 1);
-            tocarSom(state.placingStructure === "campfire" ? SONS.fogueira_colocar : SONS.carpintaria, { x: worldX, y: worldY });
-
-            const itemAindaNaMao = player.slots[state.activeSlot];
-            if (!itemAindaNaMao || itemAindaNaMao.id !== state.placingStructure) {
-                state.placingStructure = null;
-            }
-            return;
-        }
+        if (tentarConstruirEstrutura(mx + camX(), my + camY(), 220)) return;
     } else {
         const worldMouseX = mx + camX();
         const worldMouseY = my + camY();
 
         if (weapons[player.weapon].style === "fishing_rod") {
             mouse.down = false;
+            if (estaOfflineMultiplayer()) {
+                hintSystem.show("⚠️ Sem conexão! Aguarde reconectar para pescar.", "alert");
+                tocarSom(SONS.erro);
+                return;
+            }
             if (pescaGame.ativa) { pescaPuxar(); return; }
             if (state.isFishing || player.attacking) return;
             if (isInRiver(worldMouseX, worldMouseY)) {
@@ -832,14 +810,13 @@ export function atualizarControleMenusEAcoes(gp, dt) {
             state.currentStructureAngle = (Math.abs(state.currentStructureAngle) < 0.1) ? Math.PI / 2 : 0;
             tocarSom(SONS.selecionar);
         } else {
-            const consumiveis = ["apple", "grape", "pepper", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut"];
             const itemAtual = player.slots[state.activeSlot];
-            if (itemAtual && consumiveis.includes(itemAtual.id)) {
+            if (itemAtual && CONSUMIVEIS.includes(itemAtual.id)) {
                 tentarComerFruta();
             } else {
                 // Se não estiver segurando comida, come a primeira fruta/carne da hotbar (0..6)
                 for (let i = 0; i < HOTBAR_SIZE; i++) {
-                    if (player.slots[i] && consumiveis.includes(player.slots[i].id)) {
+                    if (player.slots[i] && CONSUMIVEIS.includes(player.slots[i].id)) {
                         const prev = state.activeSlot;
                         state.activeSlot = i;
                         tentarComerFruta();
@@ -853,41 +830,18 @@ export function atualizarControleMenusEAcoes(gp, dt) {
 
     // 3. Colocar estrutura na frente do player com R2 ou X
     if (state.placingStructure && gp.colocarEstrutura) {
-        const posEst = calcularPosicaoEstrutura(
-            state.placingStructure,
+        tentarConstruirEstrutura(
             player.x + Math.cos(player.angle) * 55,
-            player.y + Math.sin(player.angle) * 55,
-            state.currentStructureAngle
+            player.y + Math.sin(player.angle) * 55
         );
-        const posX = posEst.x;
-        const posY = posEst.y;
-        if (posEst.naAgua) {
-            hintSystem.show(state.placingStructure === "campfire" ? "NÃO É POSSÍVEL ACENDER FOGUEIRA NA ÁGUA!" : "NÃO É POSSÍVEL CONSTRUIR NA ÁGUA!", "alert");
-            tocarSom(SONS.erro);
-            return;
-        }
-        if (posEst.bloqueado) {
-            hintSystem.show("ESPAÇO BLOQUEADO POR OUTRO OBJETO!", "alert");
-            tocarSom(SONS.erro);
-            return;
-        }
-        if (state.placingStructure === "campfire") {
-            const fog = { type: "campfire", x: posX, y: posY, r: 30, hp: 420, maxHp: 420, alive: true, fuel: 1000, id: gerarIdEstrutura() };
-            state.resources.push(fog); SpatialGrid.insertStatic(fog); enviarEstrutura(fog);
-        } else if (state.placingStructure === "wall_wood" || state.placingStructure === "gate_wood") {
-            const tipo = state.placingStructure;
-            const est = tipo === "wall_wood"
-                ? { type: "wall_wood", x: posX, y: posY, r: 24, hp: 400, maxHp: 400, alive: true, angle: state.currentStructureAngle, id: gerarIdEstrutura() }
-                : { type: "gate_wood", x: posX, y: posY, r: 24, hp: 450, maxHp: 450, alive: true, angle: state.currentStructureAngle, id: gerarIdEstrutura(), ownerId: getMeuSocketId(), clanId: player.clanId || null };
-            state.resources.push(est); SpatialGrid.insertStatic(est); enviarEstrutura(est);
-        } else if (ESTRUTURAS_BASE.includes(state.placingStructure)) {
-            colocarEstruturaBase(state.placingStructure, posX, posY);
-        }
-        gastarDoInventario(state.placingStructure, 1);
-        tocarSom(state.placingStructure === "campfire" ? SONS.fogueira_colocar : SONS.carpintaria, { x: posX, y: posY });
     }
     // 4. Pescar com a Vara no controle (R2 ou X)
     if (player.weapon === 7 && gp.colocarEstrutura) {
+        if (estaOfflineMultiplayer()) {
+            hintSystem.show("⚠️ Sem conexão! Aguarde reconectar para pescar.", "alert");
+            tocarSom(SONS.erro);
+            return;
+        }
         if (pescaGame.ativa) {
             pescaPuxar();
         } else if (!state.isFishing && !player.attacking) {

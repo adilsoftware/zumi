@@ -1,28 +1,29 @@
 // 🌿 FAUNA E FLORA: recursos, coelhos, peixes, pássaros, onças, vaga-lumes, flores e algas
 
 import { MAP } from '../core/constants.js';
-import { algae, waterDecor, findSafeSpawn, isInRiver, isInSand, mountains, rivers } from '../world/map.js';
+import { algae, waterDecor, findSafeSpawn, isInRiver, isInSand, mapLayout, mountains, rivers } from '../world/map.js';
+import { pontoAleatorioNaAgua } from '../../shared/world.js';
 import { birds, canvas, ctx, fireflies, fishes, flowers, jaguars, state } from '../core/state.js';
 import { player } from './player.js';
 
 export function spawnFishes(amount) {
-    if (!rivers || rivers.length === 0) return; 
+    if ((!mapLayout.aguas || mapLayout.aguas.length === 0) && (!rivers || rivers.length === 0)) return;
 
-    const coresVibrantes = ["#FF8C00", "#FFD700", "#00FF00"]; // Laranja, Ouro, Verde
-    const coresCamufladas = ["#3b78b5", "#2c5d8f", "#4a6b5d"]; // Tons de azul e lodo
+    const coresVibrantes = ["#FF8C00", "#FFD700", "#00FF00"];
+    const coresCamufladas = ["#3b78b5", "#2c5d8f", "#4a6b5d"];
 
     for (let i = 0; i < amount; i++) {
-        const r = rivers[0];
-        let corSorteada = Math.random() > 0.3 ? 
-            coresCamufladas[Math.floor(Math.random() * coresCamufladas.length)] : 
+        const pos = (mapLayout.aguas && mapLayout.aguas.length > 0)
+            ? pontoAleatorioNaAgua(Math.random, mapLayout, Math.random() < 0.82)
+            : { x: rivers[0].x + Math.random() * rivers[0].w, y: rivers[0].y + Math.random() * rivers[0].h };
+        let corSorteada = Math.random() > 0.3 ?
+            coresCamufladas[Math.floor(Math.random() * coresCamufladas.length)] :
             coresVibrantes[Math.floor(Math.random() * coresVibrantes.length)];
-
-        // Sorteia variante de pele: 0 (liso padrão), 1 (Nemo/Palhaço), 2 (Tigre Listrado)
         let pele = Math.floor(Math.random() * 3);
 
         fishes.push({
-            x: r.x + Math.random() * r.w,
-            y: r.y + Math.random() * r.h,
+            x: pos.x,
+            y: pos.y,
             r: 13,
             angle: Math.random() * Math.PI * 2,
             speed: 0.8 + Math.random() * 0.5,
