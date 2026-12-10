@@ -160,7 +160,10 @@ function aplicarAtualizacaoRecurso(d, comEfeito = true) {
     if (d.maxHp !== undefined) res.maxHp = d.maxHp;
     if (d.hp !== undefined) res.hp = d.hp;
     if (comEfeito && Math.hypot(player.x - res.x, player.y - res.y) < 1100) {
-        const cor = (res.type === "tree" || res.type === "palm") ? "#2ecc71" : (res.type === "gold" ? "#f1c40f" : "#95a5a6");
+        const cor = (res.type === "tree" || res.type === "palm") ? "#2ecc71"
+            : (res.type === "diamond" ? "#00e5ff"
+            : (res.type === "coal" ? "#495057"
+            : (res.type === "gold" ? "#f1c40f" : "#95a5a6")));
         createParticles(res.x, res.y, cor, 6, 0.7);
     }
 }
@@ -380,7 +383,16 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             } else if (d.kind === "jaguar") {
                 if (ehRede) { const i = jaguars.findIndex(j => j.id === d.id); if (i !== -1) jaguars.splice(i, 1); }
                 createParticles(d.x, d.y, "#d3a625", 10, 1.0, null, true);
-                if (minha) adicionarAoInventario(d.isBaby ? "small_meat" : "meat", d.isBaby ? 1 : 2);
+                if (minha) {
+                    adicionarAoInventario(d.isBaby ? "small_meat" : "meat", d.isBaby ? 1 : 2);
+                    const multP = (player.weapon === 26) ? 2.0 : ((player.weapon === 13) ? 1.5 : 1.0);
+                    const qtdPele = Math.max(1, Math.round((d.isBaby ? 1 : 2) * multP));
+                    adicionarAoInventario("jaguar_pelt", qtdPele);
+                }
+            } else if (d.kind === "wolf") {
+                if (ehRede) { const i = state.wolves.findIndex(w => w.id === d.id); if (i !== -1) state.wolves.splice(i, 1); }
+                createParticles(d.x, d.y, "#90a4ae", 10, 1.0, null, true);
+                if (minha) adicionarAoInventario("meat", d.isAlpha ? 2 : 1);
             } else if (d.kind === "animal") {
                 if (ehRede) { const i = state.animals.findIndex(a => a.id === d.id); if (i !== -1) state.animals.splice(i, 1); }
                 createParticles(d.x, d.y, "#fce4ec", 8, 1.0, null, true);
@@ -391,7 +403,7 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 createParticles(d.x, d.y, "#ffffff", 5);
                 if (minha) {
                     adicionarAoInventario("small_meat", 1);
-                    const mult = (player.weapon === 13) ? 1.5 : 1.0;
+                    const mult = (player.weapon === 26) ? 2.0 : ((player.weapon === 13) ? 1.5 : 1.0);
                     const basePenas = d.feathers || (d.isBaby ? 3 : 8);
                     const qtd = Math.round(basePenas * mult);
                     adicionarAoInventario("feather", qtd);
@@ -443,6 +455,8 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 player.lastDamageCause = `⚔️ Eliminado por ${otherPlayers[d.attackerId].name || "outro jogador"}!`;
             } else if (d.fromJaguar) {
                 player.lastDamageCause = "🐆 Atacado por uma Onça!";
+            } else if (d.fromWolf) {
+                player.lastDamageCause = "🐺 Atacado por uma matilha de Lobos!";
             } else if (d.fromBomber) {
                 player.lastDamageCause = "💣 Explodido por um Zumbi Explosivo!";
             } else if (d.fromToxic) {
@@ -485,13 +499,17 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             break;
 
         case "structure-damaged": {
-            const r = state.resources.find(item => item.id === d.id && item.alive);
-            if (r) r.hp = d.hp;
+            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                const r = state.resources[i];
+                if (r.id === d.id && r.alive) { r.hp = d.hp; break; }
+            }
             break;
         }
         case "structure-destroyed": {
-            const r = state.resources.find(item => item.id === d.id && item.alive);
-            if (r) destruirEstrutura(r, true);
+            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                const r = state.resources[i];
+                if (r.id === d.id && r.alive) { destruirEstrutura(r, true); break; }
+            }
             break;
         }
 
@@ -575,13 +593,17 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             adicionarPlantacao(d);
             break;
         case "plantation-ready": {
-            const pl = state.resources.find(r => r.type === "plantacao" && r.id === d.id);
-            if (pl) { pl.ready = true; pl.growTimer = pl.growTime; }
+            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                const pl = state.resources[i];
+                if (pl.type === "plantacao" && pl.id === d.id) { pl.ready = true; pl.growTimer = pl.growTime; break; }
+            }
             break;
         }
         case "plantation-harvested": {
-            const pl = state.resources.find(r => r.type === "plantacao" && r.id === d.id);
-            if (pl) { pl.ready = false; pl.growTimer = 0; }
+            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                const pl = state.resources[i];
+                if (pl.type === "plantacao" && pl.id === d.id) { pl.ready = false; pl.growTimer = 0; break; }
+            }
             createParticles(d.x, d.y, "#8bc34a", 8, 1.0);
             if (d.harvesterId === meuId) {
                 adicionarAoInventario(d.fruitId, 1);
@@ -590,25 +612,32 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             break;
         }
         case "plantation-burning": {
-            const pl = state.resources.find(r => r.type === "plantacao" && r.id === d.id);
-            if (pl) {
-                pl.burning = true;
-                pl.ready = false;
-                pl.burnStart = Date.now();
-                pl.burnDuration = d.duration || 10000;
-                createParticles(pl.x, pl.y, "#ff5722", 10, 1.2);
-                tocarSom(SONS.tocha_equipar, { x: pl.x, y: pl.y });
+            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                const pl = state.resources[i];
+                if (pl.type === "plantacao" && pl.id === d.id) {
+                    pl.burning = true;
+                    pl.ready = false;
+                    pl.burnStart = Date.now();
+                    pl.burnDuration = d.duration || 10000;
+                    createParticles(pl.x, pl.y, "#ff5722", 10, 1.2);
+                    tocarSom(SONS.tocha_equipar, { x: pl.x, y: pl.y });
+                    break;
+                }
             }
             break;
         }
         case "plantation-extinguished": {
-            const pl = state.resources.find(r => r.type === "plantacao" && r.id === d.id);
-            if (pl) pl.burning = false;
+            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                const pl = state.resources[i];
+                if (pl.type === "plantacao" && pl.id === d.id) { pl.burning = false; break; }
+            }
             break;
         }
         case "plantation-removed": {
-            const i = state.resources.findIndex(r => r.type === "plantacao" && r.id === d.id);
-            if (i !== -1) state.resources.splice(i, 1);
+            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                const pl = state.resources[i];
+                if (pl.type === "plantacao" && pl.id === d.id) { state.resources.splice(i, 1); break; }
+            }
             createParticles(d.x, d.y, (d.burned || d.expired) ? "#555555" : "#8bc34a", 8, 0.9);
             break;
         }
@@ -673,10 +702,13 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             break;
 
         case "drop-updated": {
-            const dr = state.resources.find(item => item.id === d.id && item.alive);
-            if (dr) {
-                dr.item = d.item;
-                dr._collecting = false;
+            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                const dr = state.resources[i];
+                if (dr.id === d.id && dr.alive) {
+                    dr.item = d.item;
+                    dr._collectingUntil = 0;
+                    break;
+                }
             }
             break;
         }

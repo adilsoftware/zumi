@@ -6,14 +6,16 @@ const TAU = Math.PI * 2;
 // 🧰 PALETAS E AUXILIARES
 // ═══════════════════════════════════════════════════════════════════════════
 export const PALETAS_MATERIAL = {
-    wood:  { base: "#9a7452", luz: "#c19a72", sombra: "#6a4a30", borda: "#3b2616", brilho: "rgba(255,240,210,0.40)" },
-    stone: { base: "#8b979a", luz: "#bcc7ca", sombra: "#5a666a", borda: "#2d3639", brilho: "rgba(255,255,255,0.45)" },
-    iron:  { base: "#c5d0d6", luz: "#f5f9fb", sombra: "#7d8f99", borda: "#34444d", brilho: "rgba(255,255,255,0.80)" },
-    gold:  { base: "#f1c40f", luz: "#fff59d", sombra: "#b07d00", borda: "#6b4a00", brilho: "rgba(255,255,255,0.85)" }
+    wood:    { base: "#9a7452", luz: "#c19a72", sombra: "#6a4a30", borda: "#3b2616", brilho: "rgba(255,240,210,0.40)" },
+    stone:   { base: "#8b979a", luz: "#bcc7ca", sombra: "#5a666a", borda: "#2d3639", brilho: "rgba(255,255,255,0.45)" },
+    iron:    { base: "#c5d0d6", luz: "#f5f9fb", sombra: "#7d8f99", borda: "#34444d", brilho: "rgba(255,255,255,0.80)" },
+    gold:    { base: "#f1c40f", luz: "#fff59d", sombra: "#b07d00", borda: "#6b4a00", brilho: "rgba(255,255,255,0.85)" },
+    diamond: { base: "#00d8f6", luz: "#b2f7ff", sombra: "#0083a8", borda: "#00465e", brilho: "rgba(220,252,255,0.92)" }
 };
 
 export function materialDaChave(key) {
     if (!key) return "wood";
+    if (key.includes("diamond")) return "diamond";
     if (key.includes("gold")) return "gold";
     if (key.includes("iron")) return "iron";
     if (key.includes("stone")) return "stone";
@@ -209,7 +211,7 @@ export function desenharMachado(c, material = "wood") {
     c.fillStyle = "#ffffff";
     c.beginPath(); c.arc(32.5, -58, 1.3, 0, TAU); c.arc(32.5, -12, 1.3, 0, TAU); c.fill();
 
-    if (material === "iron" || material === "gold") {
+    if (material === "iron" || material === "gold" || material === "diamond") {
         c.fillStyle = pal.sombra; c.strokeStyle = pal.borda; c.lineWidth = 1.2;
         c.beginPath(); c.roundRect(-1.8, -46, 9.6, 18, 2); c.fill(); c.stroke();
         rebite(c, 3, -42, 1.5, pal);
@@ -218,7 +220,7 @@ export function desenharMachado(c, material = "wood") {
     } else {
         amarracaoVert(c, -1.5, 7.5, -44, -28);
     }
-    if (material === "gold") brilhinho(c, 30, -55, 5, 0);
+    if (material === "gold" || material === "diamond") brilhinho(c, 30, -55, 5, 0);
     c.restore();
 }
 
@@ -275,7 +277,7 @@ export function desenharPicareta(c, material = "wood") {
     c.fillStyle = "#ffffff";
     c.beginPath(); c.arc(-33, -17.6, 1.3, 0, TAU); c.arc(39, -17.6, 1.3, 0, TAU); c.fill();
 
-    if (material === "iron" || material === "gold") {
+    if (material === "iron" || material === "gold" || material === "diamond") {
         c.fillStyle = pal.sombra; c.strokeStyle = pal.borda; c.lineWidth = 1.2;
         c.beginPath(); c.roundRect(-2.4, -44, 10.8, 20, 2); c.fill(); c.stroke();
         rebite(c, 3, -40, 1.5, pal);
@@ -284,7 +286,7 @@ export function desenharPicareta(c, material = "wood") {
     } else {
         amarracaoVert(c, -1.5, 7.5, -42, -27);
     }
-    if (material === "gold") { brilhinho(c, -30, -19, 5, 1.7); brilhinho(c, 36, -19, 4, 0.5); }
+    if (material === "gold" || material === "diamond") { brilhinho(c, -30, -19, 5, 1.7); brilhinho(c, 36, -19, 4, 0.5); }
     c.restore();
 }
 
@@ -328,7 +330,7 @@ export function desenharMartelo(c, material = "stone") {
     c.strokeStyle = pal.brilho; c.lineWidth = 1.4;
     c.beginPath(); c.moveTo(-11, -43); c.lineTo(18, -43); c.stroke();
 
-    if (material === "iron" || material === "gold") {
+    if (material === "iron" || material === "gold" || material === "diamond") {
         c.fillStyle = pal.sombra; c.strokeStyle = pal.borda; c.lineWidth = 1.2;
         c.beginPath(); c.roundRect(-2, -47, 10, 18, 2); c.fill(); c.stroke();
         rebite(c, 3, -42.5, 1.4, pal);
@@ -337,7 +339,7 @@ export function desenharMartelo(c, material = "stone") {
     } else {
         amarracaoVert(c, -2, 8, -45, -31);
     }
-    if (material === "gold") brilhinho(c, 19, -45, 4.5, 0.7);
+    if (material === "gold" || material === "diamond") brilhinho(c, 19, -45, 4.5, 0.7);
     c.restore();
 }
 
@@ -479,9 +481,10 @@ export function desenharLanca(c, material = "wood", comp = 60) {
         rebite(c, comp - 4.5, -2.2, 1, pal);
         rebite(c, comp - 4.5, 2.2, 1, pal);
         brilhoLamina(c, comp + 4, 0, comp + 32, 0, ouro ? 1.1 : 0);
-        if (ouro) {
-            // gema e borla
-            c.fillStyle = "#e53935"; c.strokeStyle = "#7f1d1d"; c.lineWidth = 1;
+        if (ouro || material === "diamond") {
+            // gema e brilho
+            c.fillStyle = material === "diamond" ? "#e0f7fa" : "#e53935";
+            c.strokeStyle = material === "diamond" ? "#006064" : "#7f1d1d"; c.lineWidth = 1;
             c.beginPath(); c.moveTo(comp + 4, 0); c.lineTo(comp + 7, -2.2); c.lineTo(comp + 10, 0); c.lineTo(comp + 7, 2.2); c.closePath(); c.fill(); c.stroke();
             c.fillStyle = "rgba(255,255,255,0.7)";
             c.beginPath(); c.arc(comp + 6.2, -0.8, 0.7, 0, TAU); c.fill();
@@ -527,7 +530,7 @@ export function desenharFaca(c, material = "gold") {
     c.beginPath(); c.moveTo(19, -0.6); c.lineTo(32, -0.9); c.stroke();
     c.strokeStyle = pal.brilho; c.lineWidth = 1.1;
     c.beginPath(); c.moveTo(19, 2.2); c.quadraticCurveTo(30, 2.6, 38, 1); c.stroke();
-    if (material === "gold") brilhinho(c, 33, -1.5, 4.2, 2.4);
+    if (material === "gold" || material === "diamond") brilhinho(c, 33, -1.5, 4.2, 2.4);
     c.restore();
 }
 
@@ -1199,71 +1202,189 @@ export function desenharSacola(c) {
 }
 
 export function desenharLapide(c) {
+    const agora = Date.now();
     c.save();
-    c.lineJoin = "round";
+    c.lineJoin = "round"; c.lineCap = "round";
 
-    // Monte de terra remexida na base
+    // Monte de terra remexida com torrões e tufos de grama
     c.fillStyle = "#5d4037";
-    c.beginPath(); c.ellipse(0, 14, 18, 6.5, 0, 0, TAU); c.fill();
+    c.beginPath(); c.ellipse(0, 14, 20, 7, 0, 0, TAU); c.fill();
     c.fillStyle = "#4e342e";
-    c.beginPath(); c.ellipse(-3, 14.5, 11, 3.8, 0.1, 0, TAU); c.fill();
+    c.beginPath(); c.ellipse(-3, 14.5, 12, 4, 0.1, 0, TAU); c.fill();
+    c.fillStyle = "#6d4c41";
+    [[-13, 13.5, 2.4, 1.4], [12, 15, 2.2, 1.3], [6, 17.2, 1.8, 1.1], [-6, 17.4, 1.6, 1]].forEach(([x, y, rx, ry]) => {
+        c.beginPath(); c.ellipse(x, y, rx, ry, 0.3, 0, TAU); c.fill();
+    });
+    c.strokeStyle = "#43a047"; c.lineWidth = 1.4;
+    [[-17, 13.5], [16, 14.5], [-9.5, 18.4], [10, 18.8]].forEach(([x, y]) => {
+        c.beginPath();
+        c.moveTo(x, y); c.quadraticCurveTo(x - 1, y - 3, x - 2.5, y - 4.5);
+        c.moveTo(x, y); c.quadraticCurveTo(x + 0.5, y - 3.4, x + 1.6, y - 5);
+        c.moveTo(x, y); c.quadraticCurveTo(x + 2, y - 2, x + 4, y - 3);
+        c.stroke();
+    });
 
-    // Corpo da lápide de pedra
+    // Lápide de pedra levemente torta, com chanfro iluminado
+    c.save();
+    c.translate(0, 13); c.rotate(-0.035); c.translate(0, -13);
+
+    const tracarLapide = (ins = 0) => {
+        c.beginPath();
+        c.moveTo(-14 + ins, 13);
+        c.lineTo(-14 + ins, -8);
+        c.arc(0, -8, 14 - ins, Math.PI, 0, false);
+        c.lineTo(14 - ins, 13);
+        c.closePath();
+    };
+
+    // sombra projetada pela pedra
+    c.fillStyle = "rgba(0,0,0,0.18)";
+    c.beginPath(); c.ellipse(6, 13, 17, 4.5, 0, 0, TAU); c.fill();
+
     const g = c.createLinearGradient(-14, -22, 14, 14);
-    g.addColorStop(0, "#aeb6bf");
-    g.addColorStop(0.55, "#7f8c8d");
-    g.addColorStop(1, "#566573");
+    g.addColorStop(0, "#bcc4cc");
+    g.addColorStop(0.55, "#84919a");
+    g.addColorStop(1, "#4f5d69");
     c.fillStyle = g;
     c.strokeStyle = "#2c3e50";
     c.lineWidth = 2.4;
-    c.beginPath();
-    c.moveTo(-14, 13);
-    c.lineTo(-14, -8);
-    c.arc(0, -8, 14, Math.PI, 0, false);
-    c.lineTo(14, 13);
-    c.closePath();
+    tracarLapide();
     c.fill();
     c.stroke();
 
-    // Borda interna chanfrada e rachadura
-    c.strokeStyle = "rgba(255,255,255,0.22)";
-    c.lineWidth = 1.2;
-    c.beginPath();
-    c.moveTo(-11, 10); c.lineTo(-11, -8); c.arc(0, -8, 11, Math.PI, 0, false);
+    c.save();
+    tracarLapide();
+    c.clip();
+    // faixa de luz na esquerda e sombra na direita (volume)
+    c.fillStyle = "rgba(255,255,255,0.20)";
+    c.fillRect(-14, -24, 6, 40);
+    c.fillStyle = "rgba(0,0,0,0.20)";
+    c.fillRect(8, -24, 8, 40);
+    // textura de pedra (poros)
+    c.fillStyle = "rgba(30,40,50,0.22)";
+    [[-6, -16, 0.9], [5, -12, 0.7], [-2, 8, 0.8], [8, 5, 0.9], [-9, 2, 0.7], [3, -19, 0.7]].forEach(([x, y, r]) => {
+        c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+    });
+    // líquen claro no topo
+    c.fillStyle = "rgba(190, 205, 150, 0.35)";
+    c.beginPath(); c.ellipse(-6, -17, 3.4, 1.6, -0.5, 0, TAU); c.ellipse(7, -15, 2, 1.1, 0.4, 0, TAU); c.fill();
+    c.restore();
+
+    // borda interna chanfrada
+    c.strokeStyle = "rgba(255,255,255,0.26)"; c.lineWidth = 1.2;
+    tracarLapide(3);
     c.stroke();
-    c.strokeStyle = "rgba(30,40,50,0.45)";
-    c.lineWidth = 1.2;
-    c.beginPath(); c.moveTo(7, -14); c.lineTo(3, -7); c.lineTo(6, -3); c.stroke();
 
-    // Musgo discreto
-    c.fillStyle = "rgba(46, 125, 50, 0.6)";
-    c.beginPath(); c.ellipse(-9, 11, 4.5, 2.2, -0.2, 0, TAU); c.fill();
+    // rachadura com lasca
+    c.strokeStyle = "rgba(30,40,50,0.5)"; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(8, -18); c.lineTo(4.5, -11.5); c.lineTo(7, -8); c.lineTo(5, -4.5); c.stroke();
+    c.beginPath(); c.moveTo(4.5, -11.5); c.lineTo(1.5, -10.5); c.stroke();
 
-    // Inscrição R.I.P
-    c.fillStyle = "#2c3e50";
+    // cruz entalhada (sulco escuro + brilho abaixo)
+    const cruz = () => {
+        c.beginPath();
+        c.moveTo(0, -17); c.lineTo(0, -6);
+        c.moveTo(-3.8, -13.2); c.lineTo(3.8, -13.2);
+    };
+    c.lineWidth = 2;
+    c.strokeStyle = "rgba(255,255,255,0.28)";
+    c.save(); c.translate(0.7, 0.9); cruz(); c.stroke(); c.restore();
+    c.strokeStyle = "rgba(28,38,48,0.7)";
+    cruz(); c.stroke();
+
+    // inscrição R.I.P entalhada
     c.font = "bold 9px Arial";
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillText("R.I.P", 0, 1);
+    c.fillStyle = "rgba(255,255,255,0.28)";
+    c.fillText("R.I.P", 0.7, 2.6);
+    c.fillStyle = "#2c3e50";
+    c.fillText("R.I.P", 0, 1.8);
+
+    // musgo escorrendo na base e trepadeira
+    c.fillStyle = "rgba(46, 125, 50, 0.62)";
+    c.beginPath(); c.ellipse(-9, 11, 4.8, 2.3, -0.2, 0, TAU); c.fill();
+    c.beginPath(); c.ellipse(-4, 12, 3, 1.5, 0.1, 0, TAU); c.fill();
+    c.strokeStyle = "rgba(46, 125, 50, 0.8)"; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(-12, 10); c.quadraticCurveTo(-13.5, 3, -11, -3); c.stroke();
+    c.fillStyle = "#43a047";
+    [[-13.2, 6], [-12.8, 0.5], [-11.4, -3]].forEach(([x, y]) => {
+        c.beginPath(); c.ellipse(x, y, 1.9, 1, 0.6, 0, TAU); c.fill();
+    });
+    c.restore();
+
+    // base de pedra assentada no chão
+    c.fillStyle = "#6c7a80"; c.strokeStyle = "#2c3e50"; c.lineWidth = 1.6;
+    c.beginPath(); c.roundRect(-17, 10.5, 34, 6, 2); c.fill(); c.stroke();
+    c.fillStyle = "rgba(255,255,255,0.2)";
+    c.fillRect(-15.5, 11.2, 31, 1.3);
+
+    // buquê de flores murchando à esquerda
+    c.strokeStyle = "#2e7d32"; c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(-20, 15); c.quadraticCurveTo(-21.5, 11, -22, 8.5);
+    c.moveTo(-20, 15); c.quadraticCurveTo(-19.5, 10, -18, 6.5);
+    c.moveTo(-20, 15); c.quadraticCurveTo(-17.5, 12, -15.5, 9.5);
+    c.stroke();
+    c.fillStyle = "#43a047";
+    c.beginPath(); c.ellipse(-21, 12, 2.2, 1, -0.9, 0, TAU); c.ellipse(-17.5, 12.5, 2.2, 1, 0.7, 0, TAU); c.fill();
+    [["#e57373", -22, 8], ["#fff176", -18, 6], ["#f8bbd0", -15.5, 9]].forEach(([cor, x, y]) => {
+        c.fillStyle = cor; c.strokeStyle = "rgba(0,0,0,0.3)"; c.lineWidth = 0.7;
+        for (let p = 0; p < 5; p++) {
+            const a = (TAU / 5) * p + 0.4;
+            c.beginPath(); c.ellipse(x + Math.cos(a) * 1.9, y + Math.sin(a) * 1.9 + 0.4, 1.5, 1.1, a, 0, TAU); c.fill(); c.stroke();
+        }
+        c.fillStyle = "#f9a825";
+        c.beginPath(); c.arc(x, y + 0.4, 1, 0, TAU); c.fill();
+    });
+    // pétala caída
+    c.fillStyle = "#e57373";
+    c.beginPath(); c.ellipse(-12.5, 17.2, 1.4, 0.8, 0.4, 0, TAU); c.fill();
+
+    // vela acesa à direita, tremulando
+    const fl = 1 + Math.sin(agora * 0.017 + 1.3) * 0.18 + Math.sin(agora * 0.041) * 0.1;
+    const brilho = c.createRadialGradient(19.5, 7, 0, 19.5, 7, 15 * fl);
+    brilho.addColorStop(0, "rgba(255, 200, 100, 0.42)");
+    brilho.addColorStop(1, "rgba(255, 140, 40, 0)");
+    c.fillStyle = brilho;
+    c.beginPath(); c.arc(19.5, 7, 15 * fl, 0, TAU); c.fill();
+    c.fillStyle = "#f3e9d2"; c.strokeStyle = "#8d7b5a"; c.lineWidth = 1;
+    c.beginPath(); c.roundRect(17, 9, 5, 7.5, 1.2); c.fill(); c.stroke();
+    c.fillStyle = "#e5d3a6";
+    c.beginPath(); c.ellipse(19.5, 9, 2.5, 1, 0, 0, TAU); c.fill();
+    c.strokeStyle = "#3e2723"; c.lineWidth = 0.9;
+    c.beginPath(); c.moveTo(19.5, 9); c.lineTo(19.5, 7.6); c.stroke();
+    const bal = Math.sin(agora * 0.012) * 0.7;
+    c.fillStyle = "#ff9800";
+    c.beginPath();
+    c.moveTo(19.5, 8);
+    c.bezierCurveTo(17.4, 6.4, 18.4 + bal * 0.3, 4.8, 19.5 + bal, 2.8 * (2 - fl));
+    c.bezierCurveTo(20.8 + bal * 0.3, 4.8, 21.6, 6.4, 19.5, 8);
+    c.fill();
+    c.fillStyle = "#ffe082";
+    c.beginPath(); c.ellipse(19.5 + bal * 0.3, 6.1, 0.9, 1.7, 0, 0, TAU); c.fill();
+
     c.restore();
 }
 
-// Fogueira: anel de pedras, cinzas, brasas e toras cruzadas
-export function desenharFogueiraTroncos(c) {
+// Fogueira: fogueira comum (sem pedras) ou fogueira melhorada de carvão (com anel de pedras + carvão)
+export function desenharFogueiraTroncos(c, comPedras = false) {
     const agora = Date.now();
     c.save();
     c.lineJoin = "round";
 
-    // pedras em volta
-    const N = 10;
-    for (let i = 0; i < N; i++) {
-        const a = (TAU / N) * i + 0.2;
-        const px = Math.cos(a) * 26, py = Math.sin(a) * 25;
-        c.fillStyle = i % 2 ? "#8f9a9c" : "#78848a";
-        c.strokeStyle = "#3e484b"; c.lineWidth = 1.5;
-        c.beginPath(); c.ellipse(px, py, 6.4, 4.8, a, 0, TAU); c.fill(); c.stroke();
-        c.fillStyle = "rgba(255,255,255,0.22)";
-        c.beginPath(); c.ellipse(px - 1.4, py - 1.4, 2.6, 1.6, a, 0, TAU); c.fill();
+    if (comPedras) {
+        // pedras em volta (Fogueira de Carvão)
+        const N = 10;
+        for (let i = 0; i < N; i++) {
+            const a = (TAU / N) * i + 0.2;
+            const px = Math.cos(a) * 26, py = Math.sin(a) * 25;
+            c.fillStyle = i % 2 ? "#8f9a9c" : "#78848a";
+            c.strokeStyle = "#3e484b"; c.lineWidth = 1.5;
+            c.beginPath(); c.ellipse(px, py, 6.4, 4.8, a, 0, TAU); c.fill(); c.stroke();
+            c.fillStyle = "rgba(255,255,255,0.22)";
+            c.beginPath(); c.ellipse(px - 1.4, py - 1.4, 2.6, 1.6, a, 0, TAU); c.fill();
+        }
     }
 
     // cinzas e carvão
@@ -1298,13 +1419,22 @@ export function desenharFogueiraTroncos(c) {
         c.restore();
     });
 
+    if (comPedras) {
+        // pedaços de carvão em brasa no miolo
+        [[-6, -3], [5, -4], [-3, 5], [6, 4], [0, 0]].forEach(([cx, cy], k) => {
+            c.fillStyle = k % 2 ? "#1f2428" : "#2b3036";
+            c.strokeStyle = "#ff6d00"; c.lineWidth = 0.9;
+            c.beginPath(); c.ellipse(cx, cy, 4.2, 3.1, k, 0, TAU); c.fill(); c.stroke();
+        });
+    }
+
     // brasas no miolo
     const p = 0.5 + 0.5 * Math.sin(agora * 0.006);
-    const gb = c.createRadialGradient(0, 0, 0, 0, 0, 11);
-    gb.addColorStop(0, `rgba(255,150,40,${0.45 + 0.3 * p})`);
+    const gb = c.createRadialGradient(0, 0, 0, 0, 0, comPedras ? 15 : 11);
+    gb.addColorStop(0, `rgba(255,150,40,${(comPedras ? 0.65 : 0.45) + 0.3 * p})`);
     gb.addColorStop(1, "rgba(255,80,10,0)");
     c.fillStyle = gb;
-    c.beginPath(); c.arc(0, 0, 11, 0, TAU); c.fill();
+    c.beginPath(); c.arc(0, 0, comPedras ? 15 : 11, 0, TAU); c.fill();
     c.restore();
 }
 
@@ -1544,16 +1674,18 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
         ctx.fillStyle = "#e53935";
         ctx.beginPath(); ctx.arc(90, 34, 4.4, Math.PI, TAU); ctx.fill();
     }
-    else if (key === "campfire") {
+    else if (key === "campfire" || key === "campfire_coal") {
+        const melhorada = key === "campfire_coal";
         ctx.scale(0.62, 0.62);
-        desenharFogueiraTroncos(ctx);
+        desenharFogueiraTroncos(ctx, melhorada);
         ctx.save();
         ctx.translate(0, 2);
         ctx.rotate(-Math.PI / 2);
         const t = Date.now();
-        gotaHoriz(ctx, 0, 11, 34, Math.sin(t * 0.02) * 2, "#e65100");
-        gotaHoriz(ctx, 1, 8, 25, Math.sin(t * 0.03 + 1) * 1.6, "#ff9800");
-        gotaHoriz(ctx, 2, 4.6, 14, Math.sin(t * 0.04 + 2) * 1.2, "#ffe082");
+        const escC = melhorada ? 1.2 : 1;
+        gotaHoriz(ctx, 0, 11 * escC, 34 * escC, Math.sin(t * 0.02) * 2, "#e65100");
+        gotaHoriz(ctx, 1, 8 * escC, 25 * escC, Math.sin(t * 0.03 + 1) * 1.6, "#ff9800");
+        gotaHoriz(ctx, 2, 4.6 * escC, 14 * escC, Math.sin(t * 0.04 + 2) * 1.2, melhorada ? "#fff59d" : "#ffe082");
         ctx.restore();
     }
     else if (key === "wall_wood") {
@@ -1582,10 +1714,10 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
         ctx.translate(-8, 0);
         desenharArco(ctx, 0, false);
     }
-    else if (key === "knife_gold") {
+    else if (key === "knife_gold" || key === "knife_diamond") {
         ctx.scale(0.62, 0.62);
         ctx.translate(-20, 0);
-        desenharFaca(ctx, "gold");
+        desenharFaca(ctx, key === "knife_diamond" ? "diamond" : "gold");
     }
     else if (key === "wood_convert") {
         ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -1613,6 +1745,8 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
     }
     else if (key === "apple") {
         ctx.lineJoin = "round"; ctx.lineCap = "round";
+        ctx.fillStyle = "rgba(0,0,0,0.2)";
+        ctx.beginPath(); ctx.ellipse(1.5, 13.4, 10, 2.8, 0, 0, TAU); ctx.fill();
         const g = ctx.createRadialGradient(-4, -2, 1, 0, 3, 14);
         g.addColorStop(0, "#ff8a80"); g.addColorStop(0.5, "#e53935"); g.addColorStop(1, "#a31515");
         ctx.fillStyle = g; ctx.strokeStyle = "#6e1010"; ctx.lineWidth = 1.5;
@@ -1633,6 +1767,8 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
     else if (key === "grape") {
         ctx.save();
         ctx.lineCap = "round";
+        ctx.fillStyle = "rgba(0,0,0,0.2)";
+        ctx.beginPath(); ctx.ellipse(0, 10.4, 9, 2.6, 0, 0, TAU); ctx.fill();
         ctx.strokeStyle = "#4a2e18"; ctx.lineWidth = 2.4;
         ctx.beginPath(); ctx.moveTo(0, -8); ctx.quadraticCurveTo(1, -12, 4, -15); ctx.stroke();
         ctx.fillStyle = "#43a047"; ctx.strokeStyle = "#1b5e20"; ctx.lineWidth = 1;
@@ -1653,6 +1789,8 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
     }
     else if (key === "pepper") {
         ctx.lineJoin = "round"; ctx.lineCap = "round";
+        ctx.fillStyle = "rgba(0,0,0,0.2)";
+        ctx.beginPath(); ctx.ellipse(2, 15.6, 9, 2.4, 0, 0, TAU); ctx.fill();
         const g = ctx.createLinearGradient(-8, 0, 8, 0);
         g.addColorStop(0, "#ff6b5a"); g.addColorStop(0.45, "#e60000"); g.addColorStop(1, "#8a0000");
         ctx.fillStyle = g; ctx.strokeStyle = "#5a0000"; ctx.lineWidth = 1.4;
@@ -1804,6 +1942,37 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
         ctx.beginPath(); ctx.moveTo(-1, -2); ctx.lineTo(12, 3); ctx.lineTo(5, 10); ctx.lineTo(-5, 9); ctx.closePath(); ctx.fill();
         brilhinho(ctx, 7, -8, 5, 0.3);
     }
+    else if (key === "coal") {
+        ctx.lineJoin = "round";
+        const g = ctx.createLinearGradient(-12, -12, 12, 12);
+        g.addColorStop(0, "#4c535c"); g.addColorStop(0.5, "#262a30"); g.addColorStop(1, "#121518");
+        ctx.fillStyle = g; ctx.strokeStyle = "#090b0d"; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-12, 3); ctx.lineTo(-8, -8); ctx.lineTo(1, -12); ctx.lineTo(11, -7); ctx.lineTo(12, 4); ctx.lineTo(4, 11); ctx.lineTo(-6, 10);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.16)";
+        ctx.beginPath(); ctx.moveTo(-8, -8); ctx.lineTo(1, -12); ctx.lineTo(2, -2); ctx.lineTo(-5, 0); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.2)"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-4, -5); ctx.lineTo(4, -7); ctx.stroke();
+    }
+    else if (key === "diamond") {
+        ctx.lineJoin = "round";
+        const g = ctx.createLinearGradient(-12, -12, 12, 12);
+        g.addColorStop(0, "#d4fcff"); g.addColorStop(0.45, "#00e5ff"); g.addColorStop(1, "#0083a8");
+        ctx.fillStyle = g; ctx.strokeStyle = "#00465e"; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-7, -10); ctx.lineTo(7, -10); ctx.lineTo(13, -2); ctx.lineTo(0, 13); ctx.lineTo(-13, -2);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = "rgba(255,255,255,0.65)"; ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-13, -2); ctx.lineTo(13, -2);
+        ctx.moveTo(-7, -10); ctx.lineTo(-4, -2); ctx.lineTo(0, 13);
+        ctx.moveTo(7, -10); ctx.lineTo(4, -2); ctx.lineTo(0, 13);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.45)";
+        ctx.beginPath(); ctx.moveTo(-7, -10); ctx.lineTo(0, -10); ctx.lineTo(-4, -2); ctx.lineTo(-13, -2); ctx.closePath(); ctx.fill();
+        brilhinho(ctx, 8, -9, 5, 0.2);
+    }
     else if (key === "sticks") {
         ctx.lineCap = "round";
         const graveto = (x0, y0, x1, y1) => {
@@ -1843,6 +2012,52 @@ export function drawItemPreview(ctx, x, y, key, scale = 1) {
         ctx.strokeStyle = "#90a4ae"; ctx.lineWidth = 0.8;
         ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(0, 15); ctx.stroke();
         ctx.restore();
+    }
+    else if (key === "jaguar_pelt") {
+        ctx.lineJoin = "round"; ctx.lineCap = "round";
+        const g = ctx.createLinearGradient(-13, -12, 13, 12);
+        g.addColorStop(0, "#f3cf55"); g.addColorStop(1, "#c4911d");
+        ctx.fillStyle = g; ctx.strokeStyle = "#6e4e0a"; ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-6, -13); ctx.lineTo(0, -10); ctx.lineTo(6, -13);
+        ctx.lineTo(13, -7); ctx.lineTo(9, 0); ctx.lineTo(13, 8);
+        ctx.lineTo(6, 13); ctx.lineTo(0, 10); ctx.lineTo(-6, 13);
+        ctx.lineTo(-13, 8); ctx.lineTo(-9, 0); ctx.lineTo(-13, -7);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // Rosetas da onça
+        [[-5, -4], [5, -3], [0, 2], [-5, 6], [5, 6]].forEach(([rx, ry]) => {
+            ctx.fillStyle = "#4a2c08";
+            ctx.beginPath(); ctx.arc(rx, ry, 2.7, 0, TAU); ctx.fill();
+            ctx.fillStyle = "#d3a625";
+            ctx.beginPath(); ctx.arc(rx, ry, 1.2, 0, TAU); ctx.fill();
+        });
+    }
+    else if (key === "winter_coat") {
+        ctx.lineJoin = "round"; ctx.lineCap = "round";
+        const g = ctx.createLinearGradient(0, -13, 0, 14);
+        g.addColorStop(0, "#e8be42"); g.addColorStop(1, "#b88418");
+        ctx.fillStyle = g; ctx.strokeStyle = "#5c3b08"; ctx.lineWidth = 1.6;
+        // Corpo e mangas do casaco
+        ctx.beginPath();
+        ctx.moveTo(-6, -11); ctx.lineTo(-15, -3); ctx.lineTo(-11, 3); ctx.lineTo(-8, 0);
+        ctx.lineTo(-9, 13); ctx.lineTo(9, 13); ctx.lineTo(8, 0);
+        ctx.lineTo(11, 3); ctx.lineTo(15, -3); ctx.lineTo(6, -11);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // Rosetas no casaco
+        [[-4, 3], [4, 4], [-3, 9], [4, 9]].forEach(([rx, ry]) => {
+            ctx.fillStyle = "#4a2c08";
+            ctx.beginPath(); ctx.arc(rx, ry, 2.2, 0, TAU); ctx.fill();
+            ctx.fillStyle = "#d3a625";
+            ctx.beginPath(); ctx.arc(rx, ry, 0.9, 0, TAU); ctx.fill();
+        });
+        // Gola fofa de penas brancas
+        ctx.fillStyle = "#f5f7fa"; ctx.strokeStyle = "#90a4ae"; ctx.lineWidth = 1.2;
+        [[-5, -10], [0, -11], [5, -10], [-2.5, -8], [2.5, -8]].forEach(([fx, fy]) => {
+            ctx.beginPath(); ctx.arc(fx, fy, 3.6, 0, TAU); ctx.fill(); ctx.stroke();
+        });
+        // Abertura frontal
+        ctx.strokeStyle = "#4a2c08"; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(0, 13); ctx.stroke();
     }
 
     ctx.restore();

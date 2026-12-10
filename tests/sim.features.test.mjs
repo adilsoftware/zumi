@@ -177,5 +177,52 @@ function mundo(seed) {
   sim.tickStep(1, t0 + 1100);
   ok(eventos.some(([e, d]) => e === "take-damage" && d.isRadioactive === true), "zumbi comum radioativo não aplicou radiação no golpe");
 }
+
+// 10. respawn de recurso limpa obsGrid antigo + extras de fogo/dano + lápide + drops + ignição de arbusto
+{
+  const { sim, eventos } = mundo(424242);
+  const t0 = Date.now();
+  sim.players.p1 = novoPlayer(5000, 5000);
+
+  // Lápide com loot
+  ok(sim.clientEvent("p1", "create-gravestone", {
+    x: 5050, y: 5050, ownerName: "Teste",
+    items: [{ id: "wood", count: 12 }, { id: "stone", count: 5 }]
+  }, t0), "falhou ao criar lápide");
+  const lapide = Object.values(sim.structures).find(s => s.type === "gravestone");
+  ok(lapide && lapide.hasLoot && lapide.slots.length === 10 && lapide.slots[0].id === "wood", "lápide sem loot esperado");
+
+  // Drop no chão e coleta
+  ok(sim.clientEvent("p1", "drop-item", { x: 5020, y: 5020, item: { id: "sticks", count: 4 } }, t0), "drop-item falhou");
+  const drop = Object.values(sim.structures).find(s => s.type === "dropped_item");
+  ok(!!drop, "estrutura dropped_item não criada");
+  ok(sim.clientEvent("p1", "collect-drop", { id: drop.id, maxTake: 10 }, t0 + 2000), "collect-drop falhou");
+  ok(!sim.structures[drop.id] && eventos.some(([e, d]) => e === "drop-collected" && d.item.count === 4), "drop não foi coletado e removido");
+
+  // Ignição de arbusto e getWorldExtras com árvore queimando e recurso danificado
+  const arb = sim.arbustos.find(b => !b.dead);
+  sim.players.p1.x = arb.x; sim.players.p1.y = arb.y;
+  ok(sim.clientEvent("p1", "ignite-bush", { bushIdx: arb.idx }, t0 + 2100), "ignite-bush falhou");
+  ok(arb.burning === true, "arbusto não entrou em chamas");
+
+  const arv = Object.values(sim.resByIdx).find(r => r.type === "tree");
+  sim.damageResource(arv.mapIdx, arv.maxHp - 20, t0 + 2100);
+  sim.players.p1.x = arv.x; sim.players.p1.y = arv.y;
+  ok(sim.clientEvent("p1", "ignite-tree", { mapIdx: arv.mapIdx }, t0 + 2100), "ignite-tree falhou");
+  const extras = sim.getWorldExtras();
+  ok(extras.burningTrees.some(t => t.mapIdx === arv.mapIdx), "burningTrees ausente no getWorldExtras");
+  ok(extras.damagedResources.some(r => r.mapIdx === arv.mapIdx), "damagedResources ausente no getWorldExtras");
+
+  // Respawn move o recurso e limpa referência antiga do obsGrid
+  const oldX = arv.x, oldY = arv.y;
+  sim.destroyResource(arv.mapIdx, arv.type, t0 + 2200);
+  sim.tickSecond(t0 + 200000);
+  const novoRes = sim.resByIdx[arv.mapIdx];
+  ok(!sim.destroyedResources[arv.mapIdx] && novoRes.stage === 0, "recurso não renasceu na fase 0");
+  const celulaAntiga = sim.obsGrid.get(`${Math.floor(oldX / 250)},${Math.floor(oldY / 250)}`) || [];
+  if (novoRes.x !== oldX || novoRes.y !== oldY) {
+    ok(!celulaAntiga.some(o => o.mapIdx === arv.mapIdx && o._moved), "recurso antigo _moved vazou no obsGrid");
+  }
+}
 console.log(falhas === 0 ? "\n✅ FEATURES DO MUNDO COMPARTILHADO OK" : `\n❌ ${falhas} falha(s)`);
 process.exit(falhas ? 1 : 0);

@@ -1,7 +1,7 @@
 import { DAY_DURATION, NIGHT_DURATION } from '../core/constants.js';
 import { tocarSomTrovao } from '../audio/sounds.js';
 import { SpatialGrid } from './spatialGrid.js';
-import { isInRiver } from './map.js';
+import { isInColdBiome, isInRiver } from './map.js';
 import { isLowPerf } from '../core/state.js';
 
 // Guarda o estado de todo o clima do jogo
@@ -242,15 +242,24 @@ export function drawWeather(ctx, canvas, camX, camY) {
     if (weatherState.isRaining) {
         ctx.save();
         const isStorm = (weatherState.current === "storm");
+        const naNeveCentro = isInColdBiome(camX + canvas.width * 0.5, camY + canvas.height * 0.5);
         const numDrops = isStorm ? 120 : 65;
         const windTilt = isStorm ? 9 : 4;
 
         ctx.strokeStyle = isStorm ? "rgba(220, 235, 255, 0.45)" : "rgba(200, 220, 240, 0.28)";
         ctx.lineWidth = isStorm ? 2.0 : 1.4;
+        ctx.fillStyle = "rgba(240, 250, 255, 0.80)";
 
         for (let i = 0; i < numDrops; i++) {
             let gx = Math.random() * canvas.width;
             let gy = Math.random() * canvas.height;
+            if (isInColdBiome(gx + camX, gy + camY)) {
+                const tam = isStorm ? (1.8 + Math.random() * 2.2) : (1.2 + Math.random() * 1.6);
+                ctx.beginPath();
+                ctx.arc(gx, gy, tam, 0, Math.PI * 2);
+                ctx.fill();
+                continue;
+            }
             let dropLen = isStorm ? 24 : 16;
 
             ctx.beginPath();
@@ -282,7 +291,7 @@ export function drawWeather(ctx, canvas, camX, camY) {
         }
         ctx.font = "bold 52px Arial Black";
         ctx.textAlign = "center";
-        ctx.fillText("TEMPESTADE COM RAIOS", canvas.width / 2, canvas.height / 2);
+        ctx.fillText(naNeveCentro ? "NEVASCA INTENSA" : "TEMPESTADE COM RAIOS", canvas.width / 2, canvas.height / 2);
         ctx.shadowBlur = 0;
     }
 }

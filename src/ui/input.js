@@ -6,15 +6,15 @@ import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
 import { isInRiver } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { canvas, gpBotoesAnteriores, isMobile, state } from '../core/state.js';
-import { CONSUMIVEIS, ESTRUTURAS_BASE, calcularPosicaoEstrutura, camX, camY, cancelarPescaria, colocarEstruturaBase, corPicker, droparItemArrastado, droparItemDaMao, fecharAtaques, gastarDoInventario, pescaGame, pescaPuxar, player, resetPesca, tentarComerFruta } from '../entities/player.js';
+import { CONSUMIVEIS, ESTRUTURAS_BASE, alternarCasaco, calcularPosicaoEstrutura, camX, camY, cancelarPescaria, colocarEstruturaBase, corPicker, droparItemArrastado, droparItemDaMao, fecharAtaques, gastarDoInventario, pescaGame, pescaPuxar, player, resetPesca, tentarComerFruta } from '../entities/player.js';
 import { hintSystem } from './hud.js';
-import { MENU_TOGGLE_COOLDOWN, abrirPainelConfig, checkCraftClick, fecharInventario, getCraftItemPos, getDisplayRecipes, getInvLayout, handleChestSlotClick, handleSlotMovement, renascerNaCama, tentarAbrirBau, getCraftTotalPages, tratarCliqueSeletorCor, tryCraft } from './menus.js';
+import { MENU_TOGGLE_COOLDOWN, abrirPainelConfig, bauMaisProximo, checkCraftClick, fecharInventario, getCraftItemPos, getDisplayRecipes, getInvLayout, handleChestSlotClick, handleSlotMovement, renascerNaCama, solicitarAberturaBau, tentarAbrirBau, getCraftTotalPages, tratarCliqueSeletorCor, tryCraft } from './menus.js';
 import { abrirChat, abrirPainelCla, enviarEstrutura, estaOfflineMultiplayer, fecharPainelCla, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
 
 export let touchMove = { active:false, id:null, startX:0, startY:0, dx:0, dy:0 };
 export let touchAim  = { active:false, id:null, startX:0, startY:0, dx:0, dy:0 };
 export let joystick = { radius: 55, knobRadius: 22 };
-let touchBuildTap = { startX: 0, startY: 0, time: 0 };
+let touchBuildTap = { startX: 0, startY: 0, time: 0, ativo: false };
 
 function tentarConstruirEstrutura(rawX, rawY, maxDist = Infinity) {
     if (estaOfflineMultiplayer()) {
@@ -27,7 +27,7 @@ function tentarConstruirEstrutura(rawX, rawY, maxDist = Infinity) {
     const posX = posEst.x, posY = posEst.y;
 
     if (posEst.naAgua) {
-        hintSystem.show(tipo === "campfire" ? "NÃO É POSSÍVEL ACENDER FOGUEIRA NA ÁGUA!" : "NÃO É POSSÍVEL CONSTRUIR NA ÁGUA!", "alert");
+        hintSystem.show((tipo === "campfire" || tipo === "campfire_coal") ? "NÃO É POSSÍVEL ACENDER FOGUEIRA NA ÁGUA!" : "NÃO É POSSÍVEL CONSTRUIR NA ÁGUA!", "alert");
         tocarSom(SONS.erro);
         return false;
     }
@@ -38,10 +38,14 @@ function tentarConstruirEstrutura(rawX, rawY, maxDist = Infinity) {
     }
     if (Math.hypot(posX - player.x, posY - player.y) > maxDist) return false;
 
-    if (tipo === "campfire") {
+    if (tipo === "campfire" || tipo === "campfire_coal") {
+        const ehCarvao = tipo === "campfire_coal";
         const novaFogueira = {
-            type: "campfire", x: posX, y: posY,
-            r: 30, hp: 420, maxHp: 420, alive: true, fuel: 1000, id: gerarIdEstrutura()
+            type: tipo, x: posX, y: posY,
+            r: ehCarvao ? 32 : 30,
+            hp: ehCarvao ? 650 : 420,
+            maxHp: ehCarvao ? 650 : 420,
+            alive: true, fuel: ehCarvao ? 2000 : 1000, id: gerarIdEstrutura()
         };
         state.resources.push(novaFogueira);
         SpatialGrid.insertStatic(novaFogueira);
@@ -70,7 +74,7 @@ function tentarConstruirEstrutura(rawX, rawY, maxDist = Infinity) {
     }
 
     gastarDoInventario(tipo, 1);
-    tocarSom(tipo === "campfire" ? SONS.fogueira_colocar : SONS.carpintaria, { x: posX, y: posY });
+    tocarSom((tipo === "campfire" || tipo === "campfire_coal") ? SONS.fogueira_colocar : SONS.carpintaria, { x: posX, y: posY });
 
     const itemAindaNaMao = player.slots[state.activeSlot];
     if (!itemAindaNaMao || itemAindaNaMao.id !== tipo) {
@@ -204,17 +208,28 @@ if(isMobile){
           continue;
       }
 
-      if (Math.hypot(tx - (960 + 37.5), ty - (canvas.height - 95 + 37.5)) <= 40) {
+      const hotbarTotalW_T = 7 * 75 + 6 * 12;
+      const hotbarStartX_T = (canvas.width - hotbarTotalW_T) / 2;
+      const spCX = Math.round(hotbarStartX_T + hotbarTotalW_T + 22) + 37.5;
+      const trCX = Math.round(hotbarStartX_T - 96) + 37.5;
+
+      if (Math.hypot(tx - spCX, ty - (canvas.height - 95 + 37.5)) <= 40) {
           state.mobileSprint = !state.mobileSprint;
           tocarSom(SONS.selecionar);
           continue;
       }
 
       if (player.slots.some(s => s && s.id === "torch") &&
-          Math.hypot(tx - (245 + 37.5), ty - (canvas.height - 95 + 37.5)) <= 40) {
+          Math.hypot(tx - trCX, ty - (canvas.height - 95 + 37.5)) <= 40) {
           player.accessory = player.accessory === "torch" ? null : "torch";
           tocarSom(player.accessory === "torch" ? SONS.tocha_equipar : SONS.selecionar);
           hintSystem.show(player.accessory === "torch" ? "TOCHA EQUIPADA NO CORPO!" : "TOCHA DESEQUIPADA DO CORPO", "tip");
+          continue;
+      }
+
+      if (player.slots.some(s => s && s.id === "winter_coat") &&
+          Math.hypot(tx - trCX, ty - (canvas.height - 185 + 37.5)) <= 40) {
+          alternarCasaco();
           continue;
       }
 
@@ -228,7 +243,9 @@ if(isMobile){
           continue;
       }
 
-      if (player.slots[state.activeSlot] && tx >= 375 && tx <= 471 && ty >= 18 && ty <= 82) {
+      const dropX_T = canvas.width >= 1140 ? Math.round((canvas.width / 2) - 265) : 20;
+      const dropY_T = canvas.width >= 1140 ? 18 : 172;
+      if (player.slots[state.activeSlot] && tx >= dropX_T && tx <= dropX_T + 96 && ty >= dropY_T && ty <= dropY_T + 64) {
           droparItemDaMao(state.activeSlot, false);
           continue;
       }
@@ -237,8 +254,13 @@ if(isMobile){
       if (tx >= bx_i && tx <= bx_i + bw_i && ty >= by_i && ty <= by_i + bh_i) {
           if (Date.now() - state.lastMenuToggleTime >= MENU_TOGGLE_COOLDOWN) {
               state.lastMenuToggleTime = Date.now();
-              state.inventoryOpen = true;
-              fecharAtaques();
+              const bauPerto = state.placingStructure ? null : bauMaisProximo();
+              if (bauPerto) {
+                  solicitarAberturaBau(bauPerto);
+              } else {
+                  state.inventoryOpen = true;
+                  fecharAtaques();
+              }
           }
           continue;
       }
@@ -281,6 +303,7 @@ if(isMobile){
       touchBuildTap.startX = tx;
       touchBuildTap.startY = ty;
       touchBuildTap.time = Date.now();
+      touchBuildTap.ativo = true;
 
       if (tx < canvas.width / 2) {
           if (!touchMove.active) {
@@ -332,7 +355,7 @@ canvas.addEventListener("touchend", e => {
     if (!state.isGameStarted) return;
     e.preventDefault();
     for (const t of e.changedTouches) {
-        if (state.placingStructure && !state.inventoryOpen && !state.craftingOpen) {
+        if (touchBuildTap.ativo && state.placingStructure && !state.inventoryOpen && !state.craftingOpen) {
             const rect = canvas.getBoundingClientRect();
             const scaleX = canvas.width / rect.width;
             const scaleY = canvas.height / rect.height;
@@ -349,6 +372,7 @@ canvas.addEventListener("touchend", e => {
                 );
             }
         }
+        touchBuildTap.ativo = false;
         if (t.identifier === touchMove.id) {
             touchMove.active = false; touchMove.id = null; touchMove.dx = 0; touchMove.dy = 0;
         }
@@ -380,11 +404,13 @@ canvas.addEventListener("touchend", e => {
   canvas.addEventListener("touchcancel", () => {
       touchMove.active = false; touchMove.dx = 0; touchMove.dy = 0;
       touchAim.active = false; touchAim.dx = 0; touchAim.dy = 0;
+      touchBuildTap.ativo = false;
       state.touchAttack = false;
   });
   window.addEventListener("blur", () => {
       touchMove.active = false; touchMove.dx = 0; touchMove.dy = 0;
       touchAim.active = false; touchAim.dx = 0; touchAim.dy = 0;
+      touchBuildTap.ativo = false;
       state.touchAttack = false;
   });
 }
@@ -527,6 +553,11 @@ if (k === "f") {
       }
   }
 
+  if (k === "v" && !state.inventoryOpen && !state.craftingOpen) {
+      alternarCasaco();
+      return;
+  }
+
   if (k === "g" && !state.inventoryOpen && !state.craftingOpen) {
       droparItemDaMao(state.activeSlot, e.shiftKey);
       return;
@@ -553,9 +584,11 @@ if (k === "f") {
 
 window.addEventListener("contextmenu", e => {
     e.preventDefault();
+    if (!state.isGameStarted || player.dead || state.chatOpen) return;
     const itemAtivo = player.slots[state.activeSlot];
-    if (!state.inventoryOpen && !state.craftingOpen && itemAtivo && CONSUMIVEIS.includes(itemAtivo.id)) {
-        tentarComerFruta();
+    if (!state.inventoryOpen && !state.craftingOpen && itemAtivo) {
+        if (itemAtivo.id === "winter_coat") alternarCasaco();
+        else if (CONSUMIVEIS.includes(itemAtivo.id)) tentarComerFruta();
     }
 });
 
@@ -572,7 +605,7 @@ if(!isMobile){
 }
 
 canvas.addEventListener("mousedown", e => {
-    if (!state.isGameStarted || player.dead) return;
+    if (!state.isGameStarted || player.dead || state.chatOpen) return;
     if (e.button === 2) return;
 
     const rect = canvas.getBoundingClientRect();
@@ -811,7 +844,9 @@ export function atualizarControleMenusEAcoes(gp, dt) {
             tocarSom(SONS.selecionar);
         } else {
             const itemAtual = player.slots[state.activeSlot];
-            if (itemAtual && CONSUMIVEIS.includes(itemAtual.id)) {
+            if (itemAtual && itemAtual.id === "winter_coat") {
+                alternarCasaco();
+            } else if (itemAtual && CONSUMIVEIS.includes(itemAtual.id)) {
                 tentarComerFruta();
             } else {
                 // Se não estiver segurando comida, come a primeira fruta/carne da hotbar (0..6)
@@ -834,6 +869,7 @@ export function atualizarControleMenusEAcoes(gp, dt) {
             player.x + Math.cos(player.angle) * 55,
             player.y + Math.sin(player.angle) * 55
         );
+        fecharAtaques();
     }
     // 4. Pescar com a Vara no controle (R2 ou X)
     if (player.weapon === 7 && gp.colocarEstrutura) {

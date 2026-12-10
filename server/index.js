@@ -3,7 +3,7 @@ import { Server } from "socket.io";
 import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
-import { MAX_PLAYERS_PER_ROOM } from "../shared/constants.js";
+import { MAP, MAX_PLAYERS_PER_ROOM } from "../shared/constants.js";
 import { createWorldSim } from "../shared/sim/worldSim.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -134,7 +134,7 @@ app.get("/api/servers", (req, res) => {
     res.json(info);
 });
 
-["brasil", "argentina", "eua", "europa", "japao"].forEach(id => getRoom(id));
+getRoom("brasil");
 
 function serializarClas(room) {
     return Object.values(room.clans).map(c => ({
@@ -277,9 +277,9 @@ io.on("connection", (socket) => {
         }
 
         room.players[socket.id] = {
-            x: restoredPlayer ? restoredPlayer.x : 13000,
-            y: restoredPlayer ? restoredPlayer.y : 10500,
-            angle: 0, weapon: 0, accessory: null,
+            x: restoredPlayer ? restoredPlayer.x : 19000,
+            y: restoredPlayer ? restoredPlayer.y : 20000,
+            angle: 0, weapon: 0, accessory: null, coat: null,
             attacking: false, attackProgress: 0,
             hp: restoredPlayer ? restoredPlayer.hp : 100,
             maxHp: restoredPlayer ? restoredPlayer.maxHp : 100,
@@ -321,11 +321,12 @@ io.on("connection", (socket) => {
 
         const p = room.players[socket.id];
         const estavaNoMato = Boolean(p.hidden && !p.inCabin);
-        if (Number.isFinite(data.x)) p.x = Math.max(0, Math.min(30000, data.x));
-        if (Number.isFinite(data.y)) p.y = Math.max(0, Math.min(30000, data.y));
+        if (Number.isFinite(data.x)) p.x = Math.max(0, Math.min(MAP, data.x));
+        if (Number.isFinite(data.y)) p.y = Math.max(0, Math.min(MAP, data.y));
         if (Number.isFinite(data.angle)) p.angle = data.angle;
         p.weapon = data.weapon || 0;
         p.accessory = data.accessory || null;
+        p.coat = data.coat || null;
         p.attacking = Boolean(data.attacking);
         p.attackProgress = Number.isFinite(data.attackProgress) ? data.attackProgress : 0;
         if (Number.isFinite(data.hp)) p.hp = Math.max(0, data.hp);
@@ -504,7 +505,8 @@ io.on("connection", (socket) => {
         if (!room || !p || p.dead || !obj || typeof obj.id !== "string") return;
 
         const LIMITES_EST = {
-            campfire:    { r: 30, maxHp: 420 },
+            campfire:      { r: 30, maxHp: 420 },
+            campfire_coal: { r: 32, maxHp: 650 },
             wall_wood:   { r: 24, maxHp: 400 },
             gate_wood:   { r: 24, maxHp: 450 },
             base_marker: { r: 14, maxHp: 100 },
@@ -691,7 +693,7 @@ setInterval(() => {
             io.to(room.id).emit("players-update", room.players);
         }
     });
-}, 30);
+}, 50);
 
 setInterval(() => {
     const agora = Date.now();
@@ -723,9 +725,11 @@ setInterval(() => {
 setInterval(() => {
     const agora = Date.now();
     Object.values(rooms).forEach((room) => {
-        const dt = Math.min((agora - room.lastTick) / 16.67, 3.3);
         room.lastTick = agora;
-        room.sim.tickStep(dt, agora);
+        if (Object.keys(room.players).length === 0) return;
+        const dt = Math.min((agora - (room._prevStepAt || agora)) / 16.67, 3.3);
+        room._prevStepAt = agora;
+        room.sim.tickStep(dt || 1, agora);
         if (Object.keys(room.players).length > 0) {
             io.to(room.id).emit("entities-update", room.sim.getEntitiesSnapshot());
             // pássaros e peixes: só para quem está perto, a 10 Hz (rede leve)

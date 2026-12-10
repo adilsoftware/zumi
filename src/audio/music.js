@@ -92,7 +92,7 @@ export function gerenciarSonsDiurnos(passouUmSegundo) {
             state.passaroSoundTimer = 0;
             if (Math.random() < 0.7) {
                 tocarPioPassaro();
-                if (Math.random() < 0.4) setTimeout(tocarPioPassaro, 220);
+                if (Math.random() < 0.4) setTimeout(() => { if (state.isGameStarted && !player.dead) tocarPioPassaro(); }, 220);
             }
         }
         // novos sons do dia: vento leve, cigarras e sabiás
@@ -138,6 +138,7 @@ const TRILHAS_DIA = [
         ritmos: RITMOS_DIA, probMel: 0.92, harm: 0.5,
         extra: [{ tipo: 'hatAberto', passos: [14], vol: 0.03 }],
         fill: { tipo: 'clap', passos: [14, 15], vol: 0.07 },
+        contra: { tipo: 'flauta', oit: 12, vol: 0.045, notas: [[6, 1, 3], [10, 2, 5]] },
         v: { lead: 0.20, arp: 0.07, baixo: 0.20, pad: 0.045, kick: 0.20, snare: 0.10, hat: 0.04 }
     },
     {
@@ -149,6 +150,7 @@ const TRILHAS_DIA = [
         kick: [0, 10], snare: [8], hat: [4, 12], shaker: [2, 6, 10, 14],
         ritmos: RITMOS_DIA, probMel: 0.85, harm: 0.5,
         extra: [{ tipo: 'madeira', passos: [2, 10], vol: 0.04 }],
+        contra: { tipo: 'violoncelo', oit: 0, vol: 0.045, notas: [[0, 2, 8], [8, 1, 8]] },
         v: { lead: 0.20, arp: 0.075, baixo: 0.19, pad: 0.05, kick: 0.17, snare: 0.08, hat: 0.035 }
     },
     {
@@ -257,6 +259,7 @@ const TRILHAS_NOITE = [
         leadTipo: 'sino', leadCorte: 1800, padCorte: 650,
         kick: [0, 8], kickTipo: 'kickSuave', snare: [], hat: [], shaker: [4, 12],
         ritmos: RITMOS_NOITE, probMel: 0.65,
+        contra: { tipo: 'coro', oit: 12, vol: 0.018, notas: [[4, 2, 11]] },
         v: { lead: 0.16, arp: 0.05, baixo: 0.20, pad: 0.06, kick: 0.16, snare: 0, hat: 0.03 }
     },
     {
@@ -267,6 +270,8 @@ const TRILHAS_NOITE = [
         leadTipo: 'sino', leadCorte: 1600, padCorte: 600,
         kick: [0, 8], kickTipo: 'kickSuave', snare: [], hat: [], shaker: [6, 14],
         ritmos: RITMOS_NOITE, probMel: 0.6,
+        contra: { tipo: 'kalimba', oit: 12, vol: 0.032, notas: [[5, 1, 2], [11, 2, 2], [13, 0, 3]] },
+        extra: [{ tipo: 'madeira', passos: [3, 11], vol: 0.022 }],
         v: { lead: 0.15, arp: 0.045, baixo: 0.20, pad: 0.06, kick: 0.15, snare: 0, hat: 0.03 }
     },
     {   // 🌫️ névoa fria: sinos esparsos e taiko distante
@@ -277,6 +282,7 @@ const TRILHAS_NOITE = [
         leadTipo: 'ocarina', leadCorte: 1400, padCorte: 600,
         kick: [0, 10], kickTipo: 'taiko', snare: [], hat: [], shaker: [],
         ritmos: RITMOS_NOITE, probMel: 0.55,
+        contra: { tipo: 'flautaPan', oit: 12, vol: 0.038, notas: [[6, 2, 9]] },
         v: { lead: 0.15, arp: 0.045, baixo: 0.2, pad: 0.065, kick: 0.12, snare: 0, hat: 0.02 }
     },
     {   // 🕳️ cavernas: escala frígia, violoncelo grave e pulso tenso
@@ -1078,6 +1084,202 @@ TRILHAS_FRIO_NOITE.push(...porNome(TODAS_VOLTA, ['inverno-do-viajante']));
 TRILHAS_FRIO_DIA.push(...porNome(TODAS_VOLTA, ['flocos-dancantes']));
 TRILHAS_DIA.push(...TODAS_VOLTA.filter(c => ![...NOTURNAS_EXTRA, ...FRIAS_EXTRA, 'chuva-de-verao'].includes(c.nome)));
 
+// ═════════════════════ OBRAS: 6 COMPOSIÇÕES COMPLETAS ═════════════════════
+// Diferente das outras trilhas: têm começo, desenvolvimento, clímax e final.
+// Acordes por nome (D, Bm, A/C#, Gmaj7...). Melodias por nota:duração em semicolcheias ("F#5:4", "r:2" = pausa).
+const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function nota(txt) {
+    const [, l, ac, o] = txt.match(/^([A-G])([#b]?)(\d)$/);
+    return (Number(o) + 1) * 12 + SEMI[l] + (ac === '#' ? 1 : ac === 'b' ? -1 : 0);
+}
+const QUALIDADE = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], add9: [0, 4, 7, 14], madd9: [0, 3, 7, 14], dim: [0, 3, 6] };
+function acorde(txt) {
+    const [corpo, baixo] = txt.split('/');
+    const [, l, ac, q] = corpo.match(/^([A-G])([#b]?)(.*)$/);
+    const raiz = (SEMI[l] + (ac === '#' ? 1 : ac === 'b' ? -1 : 0) + 12) % 12;
+    const bx = baixo ? (SEMI[baixo[0]] + (baixo[1] === '#' ? 1 : baixo[1] === 'b' ? -1 : 0) + 12) % 12 : raiz;
+    return { raiz, baixo: bx, pcs: QUALIDADE[q].map(x => (raiz + x) % 12) };
+}
+function frases(txt) {
+    if (!txt) return [];
+    return txt.split('|').map(c => {
+        let p = 0;
+        const notas = [];
+        for (const x of c.trim().split(/\s+/)) {
+            const [n, d] = x.split(':');
+            if (n !== 'r') notas.push({ p, m: nota(n), len: Number(d) });
+            p += Number(d);
+        }
+        notas.total = p;
+        return notas;
+    });
+}
+// desenhos de acompanhamento: [passo, voz do acorde (0 = mais grave), duração]
+const DESENHOS = {
+    nada: [],
+    dedilhado: [[0, 0, 6], [2, 2, 4], [4, 3, 4], [6, 4, 4], [8, 1, 6], [10, 3, 4], [12, 4, 4], [14, 3, 2]],
+    harpejo: [[0, 0, 8], [2, 1, 6], [4, 2, 6], [6, 3, 6], [8, 4, 6], [10, 5, 4], [12, 3, 4], [14, 2, 2]],
+    calmo: [[0, 0, 12], [4, 2, 8], [8, 3, 8], [12, 4, 4]],
+    valsa: [[4, 1, 3], [4, 2, 3], [4, 3, 3], [8, 1, 3], [8, 2, 3], [8, 3, 3]],
+    valsaFluida: [[0, 0, 4], [2, 2, 4], [4, 3, 4], [6, 4, 4], [8, 3, 4], [10, 2, 2]],
+    marcha: [[0, 0, 2], [2, 2, 2], [4, 3, 2], [6, 2, 2], [8, 1, 2], [10, 3, 2], [12, 4, 2], [14, 3, 2]],
+    ostinato: [[0, 0, 2], [2, 3, 2], [3, 3, 1], [4, 1, 2], [6, 3, 2], [8, 0, 2], [10, 4, 2], [11, 4, 1], [12, 3, 2], [14, 1, 2]]
+};
+// percussão por intensidade: [instrumento, passos, volume]
+const BATERIAS = {
+    nada: [],
+    leve: [['shaker', [4, 12], 0.022], ['madeira', [8], 0.022]],
+    media: [['kickSuave', [0, 8], 0.1], ['shaker', [2, 6, 10, 14], 0.025], ['madeira', [4, 12], 0.03]],
+    cheia: [['kick', [0, 8, 10], 0.12], ['clap', [4, 12], 0.05], ['hat', [2, 6, 10, 14], 0.022], ['shaker', [1, 5, 9, 13], 0.018], ['pandeiro', [7, 15], 0.022]],
+    valsaLeve: [['madeira', [4, 8], 0.02]],
+    valsaCheia: [['kickSuave', [0], 0.1], ['shaker', [4, 8], 0.028], ['pandeiro', [10], 0.02]],
+    guerra: [['taiko', [0, 3, 8, 11], 0.13], ['tribal', [6, 7, 14], 0.05], ['snare', [4, 12], 0.05]],
+    pulsar: [['kickSuave', [0, 3], 0.14], ['sinoGrave', [0], 0.018]]
+};
+function obra(nome, bpm, compasso, secoes) {
+    const compassos = [];
+    for (const s of secoes) {
+        const acs = s.acordes.split(/\s+/).map(acorde), mel = frases(s.mel), contra = frases(s.contra);
+        acs.forEach((ac, i) => compassos.push({ ac, s, i, n: acs.length, mel: mel[i] || [], contra: contra[i] || [] }));
+    }
+    return { nome, bpm, comp: compasso, compassos, acordes: compassos.map(c => c.ac), vezes: 1 };
+}
+// condução de vozes: cada nota do acorde vai para a oitava mais próxima do centro anterior (sem saltos)
+function vozes(ac, centro) {
+    return ac.pcs.map(pc => { let m = pc; while (m < centro - 6) m += 12; return m; }).sort((a, b) => a - b);
+}
+function escada(ac) { // vozes abertas para o acompanhamento
+    const r = [];
+    let m = 48 + ac.baixo;
+    r.push(m);
+    while (r.length < 6) { m++; if (ac.pcs.includes(m % 12)) r.push(m); }
+    return r;
+}
+function linhaBaixo(estilo, ac, prox, comp) {
+    const r = 36 + ac.baixo, q = r + ((ac.pcs[2] - ac.baixo + 12) % 12), t = r + ((ac.pcs[1] - ac.baixo + 12) % 12);
+    const alvo = 36 + prox.baixo, passagem = alvo === r ? q : alvo + (alvo > r ? -1 : 1); // nota que conduz ao próximo acorde
+    if (estilo === 'longo') return [[0, r, comp]];
+    if (estilo === 'andante') return [[0, r, 7], [8, q, 5], [14, passagem, 2]];
+    if (estilo === 'caminha') return [[0, r, 4], [4, t, 4], [8, q, 4], [12, passagem, 4]];
+    if (estilo === 'valsa') return [[0, r, 8], [8, passagem, 4]];
+    if (estilo === 'pulso') return [0, 2, 4, 6, 8, 10, 12, 14].map(p => [p, p === 14 ? passagem : (p % 8 === 6 ? r + 12 : r), 1.7]);
+    return [];
+}
+function agendarObra(cfg, fator) {
+    const idx = barra % cfg.compassos.length, c = cfg.compassos[idx], s = c.s, comp = cfg.comp;
+    const restam = cfg.compassos.length - idx;
+    const sp = 60 / cfg.bpm / 4 * (restam === 1 ? 1.45 : restam === 2 ? 1.12 : 1); // o final desacelera
+    const [d0, d1] = s.din;
+    const din = (d0 + (d1 - d0) * (c.i / Math.max(1, c.n - 1))) * fator; // crescendo/diminuendo da seção
+    const h = () => (Math.random() - 0.5) * 0.012, v = x => x * din * (0.93 + Math.random() * 0.14); // toque humano
+    const toca = (inst, m, vol, len, t, corte = 2400) => tocarInstrumento(inst, mtof(m), v(vol), len * sp, true, corte, Math.max(tProx, t + h()));
+    const prox = cfg.compassos[(idx + 1) % cfg.compassos.length].ac;
+    if (passo === 0 && s.pad) {
+        vozes(c.ac, 62).forEach(m => tocarInstrumento(s.pad, mtof(m), (s.padVol ?? 0.026) * din, comp * sp * (restam === 1 ? 2.2 : 1.12), true, 950, tProx));
+    }
+    for (let k = 0; k < 4; k++) {
+        const i = passo + k, t = tProx + k * sp;
+        if (restam === 1) {
+            if (i === 0) escada(c.ac).forEach((m, j) => toca(s.acomp || 'harpa', m, 0.055, comp * 1.8, t + j * 0.07)); // acorde final rolado
+        } else {
+            for (const [p, voz, len] of DESENHOS[s.desenho || 'nada']) {
+                if (p === i) toca(s.acomp, escada(c.ac)[voz], (s.acompVol ?? 0.06) * (i === 0 ? 1.15 : 0.92), len, t + (s.desenho === 'valsa' ? (voz - 1) * 0.014 : 0));
+            }
+        }
+        for (const [p, m, len] of linhaBaixo(s.baixo, c.ac, prox, comp)) {
+            if (p === i) toca('baixo', m, s.baixoVol ?? 0.14, restam === 1 ? comp * 1.6 : len, t, 750);
+        }
+        for (const n of c.mel) {
+            if (n.p !== i) continue;
+            const len = n.len * (restam === 1 ? 1.8 : 1.08);
+            toca(s.lead, n.m, s.leadVol ?? 0.16, len, t, s.corte || 2400);
+            if (s.dobra) toca(s.dobra[0], n.m + s.dobra[1], (s.leadVol ?? 0.16) * s.dobra[2], len, t + 0.018, 2200);
+        }
+        for (const n of c.contra) if (n.p === i) toca(s.voz2, n.m, s.voz2Vol ?? 0.075, n.len * (restam === 1 ? 1.8 : 1.08), t, 1500);
+        if (restam > 1) {
+            for (const [inst, passos, vol] of BATERIAS[s.bat || 'nada']) if (passos.includes(i)) tocarPercussao(inst, v(vol), t);
+            if (s.virada && c.i === c.n - 1 && (i === comp - 4 || i === comp - 2 || i === comp - 1)) tocarPercussao(s.virada, v(0.06), t);
+        }
+        if (i === 0 && c.i === 0 && s.brilho) toca(s.brilho, escada(c.ac)[5] + 12, 0.03, comp, t, 3500);
+    }
+    return sp;
+}
+
+// ───── 1. O PRIMEIRO AMANHECER (dia) — flauta sobre violão, cresce até a orquestra ─────
+const A1 = 'F#5:6 E5:2 D5:4 A4:4 | C#5:6 D5:2 E5:8 | D5:6 C#5:2 B4:4 F#4:4 | G4:4 B4:4 D5:8 | F#5:6 G5:2 A5:4 F#5:4 | E5:6 F#5:2 E5:4 C#5:4 | D5:4 B4:4 G4:4 B4:4 | A4:8 C#5:4 E5:4';
+const B1 = 'D5:4 G5:4 B5:6 A5:2 | A5:6 F#5:2 D5:8 | G5:4 F#5:4 E5:4 D5:4 | C#5:8 A4:4 C#5:4 | D5:4 G5:4 B5:4 D6:4 | C#6:6 B5:2 A5:8 | B5:4 A5:4 G5:4 E5:4 | E5:8 C#5:8';
+const OBRA_AMANHECER = obra('o-primeiro-amanhecer', 84, 16, [
+    { acordes: 'D Dmaj7 Gmaj7 Asus4', desenho: 'harpejo', acomp: 'violao', pad: 'pad', din: [0.6, 0.85], brilho: 'sinoVidro' },
+    { acordes: 'D A/C# Bm G D A G A', mel: A1, lead: 'flautaPan', desenho: 'dedilhado', acomp: 'violao', baixo: 'longo', pad: 'pad', din: [0.82, 0.95] },
+    { acordes: 'D A/C# Bm G D A G A', mel: A1, lead: 'flauta', dobra: ['ocarina', 0, 0.3], voz2: 'violoncelo', contra: 'A3:16 | A3:8 C#4:8 | D4:16 | D4:8 B3:8 | A3:16 | C#4:16 | B3:8 D4:8 | C#4:16', desenho: 'dedilhado', acomp: 'violao', baixo: 'andante', bat: 'leve', pad: 'pad', din: [0.9, 1.05], virada: 'madeira' },
+    { acordes: 'G D/F# Em A G D/F# Em A', mel: B1, lead: 'violoncelo', corte: 1700, voz2: 'celesta', voz2Vol: 0.04, contra: 'r:8 D6:4 B5:4 | r:8 A5:4 F#5:4 | r:8 B5:4 G5:4 | r:8 E5:4 A5:4 | r:8 D6:4 B5:4 | r:8 A5:4 D6:4 | r:8 G5:4 B5:4 | r:8 A5:4 C#6:4', desenho: 'harpejo', acomp: 'harpa', baixo: 'andante', bat: 'media', pad: 'pad', din: [0.85, 1.05], virada: 'tom', brilho: 'sino' },
+    { acordes: 'D A/C# Bm G D A G A', mel: A1, lead: 'metais', leadVol: 0.085, corte: 2000, dobra: ['flauta', 12, 0.9], voz2: 'violoncelo', voz2Vol: 0.09, contra: 'D4:8 F#4:8 | E4:8 A4:8 | F#4:8 D4:8 | G4:8 B4:8 | A4:8 F#4:8 | E4:8 C#4:8 | D4:8 G4:8 | E4:8 A4:8', desenho: 'marcha', acomp: 'pizzicato', baixo: 'caminha', bat: 'cheia', pad: 'coro', padVol: 0.02, din: [1.0, 1.1], virada: 'tom', brilho: 'sino' },
+    { acordes: 'G A D D', mel: 'B4:4 D5:4 G5:8 | A5:8 E5:4 C#5:4 | D5:16 | D5:16', lead: 'flautaPan', desenho: 'calmo', acomp: 'harpa', baixo: 'longo', pad: 'pad', din: [0.85, 0.55] }
+]);
+
+// ───── 2. VALSA DO LAGO SERENO (dia) ─────
+const A2 = 'A4:4 C5:4 F5:4 | E5:8 C5:4 | D5:4 F5:4 A5:4 | G5:8 E5:4 | F5:4 D5:4 Bb4:4 | C5:8 A4:4 | Bb4:4 D5:4 G5:4 | E5:8 G5:4';
+const B2 = 'A5:6 G5:2 F5:4 | F5:6 E5:2 D5:4 | D5:4 F5:4 Bb5:4 | A5:8 F5:4 | G5:6 F5:2 E5:4 | F5:4 A5:4 D6:4 | C6:4 Bb5:4 G5:4 | E5:12';
+const OBRA_VALSA = obra('valsa-do-lago-sereno', 104, 12, [
+    { acordes: 'F Fmaj7 Bbadd9 C7', desenho: 'valsaFluida', acomp: 'harpa', din: [0.65, 0.85], brilho: 'sinoVidro' },
+    { acordes: 'F C/E Dm C Bb F/A Gm C7', mel: A2, lead: 'celesta', desenho: 'valsa', acomp: 'violao', acompVol: 0.045, baixo: 'valsa', pad: 'pad', din: [0.8, 0.95] },
+    { acordes: 'F C/E Dm C Bb F/A Gm C7', mel: A2, lead: 'flauta', voz2: 'violoncelo', contra: 'C4:12 | C4:8 E4:4 | F4:12 | E4:12 | D4:12 | C4:8 F4:4 | D4:12 | E4:8 Bb3:4', desenho: 'valsa', acomp: 'pizzicato', baixo: 'valsa', bat: 'valsaLeve', pad: 'pad', din: [0.9, 1.05] },
+    { acordes: 'Dm Bbmaj7 Bb F/A C Dm Gm7 C7', mel: B2, lead: 'violoncelo', corte: 1600, voz2: 'celesta', voz2Vol: 0.035, contra: 'r:4 D6:4 A5:4 | r:4 A5:4 F5:4 | r:4 F5:4 D6:4 | r:4 C6:4 A5:4 | r:4 E5:4 C6:4 | r:4 A5:4 F5:4 | r:4 D6:4 F5:4 | r:4 G5:4 Bb5:4', desenho: 'valsaFluida', acomp: 'harpa', baixo: 'valsa', pad: 'pad', din: [0.85, 1.05], virada: 'madeira' },
+    { acordes: 'F C/E Dm C Bb F/A Gm C7', mel: A2, lead: 'flauta', leadVol: 0.15, dobra: ['sinoVidro', 12, 0.3], voz2: 'violoncelo', voz2Vol: 0.085, contra: 'F4:8 A4:4 | G4:12 | A4:8 F4:4 | G4:8 C4:4 | F4:12 | A4:8 F4:4 | G4:8 Bb4:4 | G4:8 E4:4', desenho: 'valsa', acomp: 'violao', baixo: 'valsa', bat: 'valsaCheia', pad: 'coro', padVol: 0.018, din: [1.0, 1.1], brilho: 'sino' },
+    { acordes: 'Bb C7 F F', mel: 'D5:4 F5:4 D5:4 | E5:8 G5:4 | F5:12 | F5:12', lead: 'celesta', desenho: 'valsaFluida', acomp: 'harpa', baixo: 'valsa', pad: 'pad', din: [0.85, 0.55] }
+]);
+
+// ───── 3. CAMINHOS DA SERRA (dia, aventura) ─────
+const A3 = 'D5:3 D5:1 G5:4 F#5:2 E5:2 D5:4 | E5:6 C5:2 G4:8 | B4:3 C5:1 D5:4 G5:4 B5:4 | A5:8 F#5:4 D5:4 | E5:3 F#5:1 G5:4 B5:4 G5:4 | E5:6 G5:2 C6:8 | B5:4 A5:4 G5:4 D5:4 | F#5:8 A5:8';
+const B3 = 'B5:8 G5:4 E5:4 | F#5:6 D5:2 B4:8 | C5:4 E5:4 G5:4 C6:4 | B5:8 D5:8 | E5:4 G5:4 B5:8 | D6:6 B5:2 F#5:8 | E6:4 D6:4 C6:4 G5:4 | A5:8 F#5:4 A5:4';
+const OBRA_SERRA = obra('caminhos-da-serra', 108, 16, [
+    { acordes: 'G G C D', desenho: 'marcha', acomp: 'pizzicato', baixo: 'andante', bat: 'leve', din: [0.65, 0.95], virada: 'tom' },
+    { acordes: 'G C G D Em C G D', mel: A3, lead: 'ocarina', desenho: 'dedilhado', acomp: 'violao', baixo: 'andante', bat: 'media', pad: 'pad', din: [0.9, 1.0], virada: 'madeira' },
+    { acordes: 'G C G D Em C G D', mel: A3, lead: 'flauta', dobra: ['marimba', 0, 0.45], voz2: 'violoncelo', contra: 'B3:8 D4:8 | C4:8 E4:8 | D4:16 | D4:8 A3:8 | G3:8 B3:8 | C4:16 | D4:8 B3:8 | A3:8 D4:8', desenho: 'marcha', acomp: 'pizzicato', baixo: 'caminha', bat: 'cheia', pad: 'pad', din: [0.95, 1.05], virada: 'tom' },
+    { acordes: 'Em Bm C G Em Bm C D', mel: B3, lead: 'violoncelo', corte: 1800, voz2: 'flautaPan', voz2Vol: 0.05, contra: 'r:8 B5:8 | r:8 F#5:8 | r:8 E5:8 | r:8 G5:8 | r:8 E5:8 | r:8 B5:8 | r:8 G5:8 | r:8 D5:8', desenho: 'harpejo', acomp: 'harpa', baixo: 'longo', bat: 'leve', pad: 'coro', padVol: 0.02, din: [0.75, 1.05], virada: 'tom', brilho: 'sinoVidro' },
+    { acordes: 'G C G D Em C G D', mel: A3, lead: 'metais', leadVol: 0.09, dobra: ['flauta', 12, 0.85], voz2: 'violoncelo', voz2Vol: 0.085, contra: 'G4:8 B4:8 | G4:8 C5:8 | B4:8 G4:8 | A4:8 F#4:8 | G4:8 E4:8 | E4:8 G4:8 | D4:8 G4:8 | F#4:8 A4:8', desenho: 'marcha', acomp: 'pluck', acompVol: 0.045, baixo: 'caminha', bat: 'cheia', pad: 'pad', din: [1.02, 1.12], virada: 'tom', brilho: 'sino' },
+    { acordes: 'C D G G', mel: 'E5:4 G5:4 C6:8 | A5:8 F#5:8 | G5:16 | G5:16', lead: 'ocarina', desenho: 'harpejo', acomp: 'violao', baixo: 'longo', pad: 'pad', din: [0.95, 0.65] }
+]);
+
+// ───── 4. CANÇÃO DA FOGUEIRA (noite) — íntima: violão, violoncelo e flauta ─────
+const A4 = 'E5:6 D5:2 C5:4 A4:4 | B4:6 C5:2 B4:4 G4:4 | A4:6 B4:2 C5:4 F5:4 | E5:12 r:4 | D5:6 E5:2 F5:4 D5:4 | E5:6 D5:2 C5:4 A4:4 | B4:4 C5:4 D5:4 B4:4 | G#4:8 B4:8';
+const B4 = 'G5:8 E5:4 C5:4 | D5:6 E5:2 G5:8 | A5:8 F5:4 C5:4 | E5:6 G5:2 C6:8 | A5:6 G5:2 F5:4 D5:4 | G5:6 E5:2 B4:8 | C5:4 D5:4 F5:4 A5:4 | G#5:8 E5:8';
+const OBRA_FOGUEIRA = obra('cancao-da-fogueira', 70, 16, [
+    { acordes: 'Am Am Fmaj7 E', desenho: 'dedilhado', acomp: 'violao', din: [0.65, 0.85] },
+    { acordes: 'Am G F C/E Dm Am E E7', mel: A4, lead: 'violoncelo', leadVol: 0.17, corte: 1500, desenho: 'dedilhado', acomp: 'violao', din: [0.82, 0.95] },
+    { acordes: 'Am G F C/E Dm Am E E7', mel: A4, lead: 'flautaPan', voz2: 'violoncelo', voz2Vol: 0.085, contra: 'C4:16 | B3:16 | A3:8 C4:8 | C4:8 G3:8 | F3:8 A3:8 | E3:8 C4:8 | B3:16 | B3:8 D4:8', desenho: 'dedilhado', acomp: 'violao', baixo: 'longo', pad: 'pad', din: [0.9, 1.0] },
+    { acordes: 'C G/B F C Dm Em F E', mel: B4, lead: 'flauta', dobra: ['ocarina', -12, 0.4], voz2: 'violoncelo', voz2Vol: 0.085, contra: 'E4:8 G4:8 | D4:16 | C4:8 F4:8 | E4:16 | F4:8 D4:8 | B3:8 E4:8 | A3:8 C4:8 | B3:8 G#3:8', desenho: 'harpejo', acomp: 'harpa', baixo: 'andante', bat: 'leve', pad: 'pad', padVol: 0.032, din: [0.95, 1.1], brilho: 'sinoVidro' },
+    { acordes: 'Am G F C/E Dm Am E Am', mel: 'E5:6 D5:2 C5:4 A4:4 | B4:6 C5:2 B4:4 G4:4 | A4:6 B4:2 C5:4 F5:4 | E5:12 r:4 | D5:6 E5:2 F5:4 D5:4 | E5:6 D5:2 C5:4 A4:4 | B4:8 G#4:8 | A4:16', lead: 'violoncelo', corte: 1400, voz2: 'celesta', voz2Vol: 0.028, contra: 'r:8 A5:8 | r:8 D5:8 | r:8 A5:8 | r:12 G5:4 | r:8 A5:8 | r:8 E5:8 | r:8 B5:8 | E5:16', desenho: 'calmo', acomp: 'violao', baixo: 'longo', pad: 'pad', din: [0.88, 0.55] }
+]);
+
+// ───── 5. SOB O CÉU DE INVERNO (frio e noite) ─────
+const A5 = 'B4:8 E5:4 G5:4 | G5:6 F#5:2 E5:8 | D5:8 G5:4 B5:4 | A5:12 F#5:4 | G5:8 E5:4 B4:4 | C5:6 E5:2 G5:8 | F#5:8 E5:4 C5:4 | D#5:8 F#5:8';
+const OBRA_INVERNO = obra('sob-o-ceu-de-inverno', 64, 16, [
+    { acordes: 'Emadd9 Cmaj7 Emadd9 Cmaj7', desenho: 'calmo', acomp: 'cristal', acompVol: 0.035, pad: 'padGelo', din: [0.6, 0.85], brilho: 'sinoGelo' },
+    { acordes: 'Em Cmaj7 G D Em C Am B7', mel: A5, lead: 'celesta', leadVol: 0.12, desenho: 'calmo', acomp: 'harpa', baixo: 'longo', pad: 'padGelo', din: [0.8, 0.95] },
+    { acordes: 'Em Cmaj7 G D Em C Am B7', mel: A5, lead: 'violoncelo', corte: 1500, voz2: 'celesta', voz2Vol: 0.035, contra: 'r:8 G5:4 B5:4 | r:8 B5:4 G5:4 | r:8 D6:4 B5:4 | r:8 D6:4 A5:4 | r:8 B5:4 E6:4 | r:8 E6:4 C6:4 | r:8 C6:4 A5:4 | r:8 B5:4 F#5:4', desenho: 'harpejo', acomp: 'harpa', baixo: 'andante', pad: 'pad', din: [0.92, 1.05] },
+    { acordes: 'C D Bm Em C D B7 B7', mel: 'E5:4 G5:4 C6:8 | D6:6 C6:2 A5:8 | B5:6 A5:2 F#5:4 D5:4 | G5:12 B5:4 | C6:4 B5:4 G5:4 E5:4 | F#5:4 A5:4 D6:8 | D#6:12 B5:4 | B5:16', lead: 'flauta', dobra: ['sinoGelo', 12, 0.1], voz2: 'violoncelo', voz2Vol: 0.09, contra: 'G3:8 C4:8 | A3:8 D4:8 | D4:16 | B3:8 E4:8 | E4:16 | D4:8 F#4:8 | D#4:16 | F#4:8 A3:8', desenho: 'harpejo', acomp: 'harpa', baixo: 'andante', bat: 'leve', pad: 'coro', padVol: 0.025, din: [0.98, 1.12], virada: 'sininhos', brilho: 'sinoGelo' },
+    { acordes: 'Em Cmaj7 Am B7 Em Em', mel: 'B4:8 E5:4 G5:4 | G5:6 F#5:2 E5:8 | C5:8 E5:8 | D#5:8 F#5:8 | E5:16 | E5:16', lead: 'celesta', leadVol: 0.12, desenho: 'calmo', acomp: 'cristal', acompVol: 0.032, baixo: 'longo', pad: 'padGelo', din: [0.85, 0.5] }
+]);
+
+// ───── 6. A ÚLTIMA MURALHA (Lua de Sangue) ─────
+const A6 = 'D5:6 E5:2 F5:4 A5:4 | Bb5:8 A5:4 F5:4 | G5:6 A5:2 Bb5:4 D6:4 | C#6:8 A5:8 | D6:6 C6:2 A5:4 F5:4 | F5:4 G5:4 Bb5:8 | G5:4 F5:4 E5:4 D5:4 | C#5:8 E5:8';
+const B6 = 'F5:8 A5:8 | G5:8 E5:4 C5:4 | D5:6 F5:2 A5:8 | Bb5:8 D6:8 | C6:8 A5:4 F5:4 | E5:6 G5:2 C6:8 | D6:4 Bb5:4 G5:4 D5:4 | E5:8 C#6:8';
+const OBRA_MURALHA = obra('a-ultima-muralha', 100, 16, [
+    { acordes: 'Dm Dm Bb A', desenho: 'ostinato', acomp: 'violoncelo', acompVol: 0.05, bat: 'pulsar', din: [0.6, 1.0], virada: 'taiko' },
+    { acordes: 'Dm Bb Gm A Dm Bb Gm A', mel: A6, lead: 'violoncelo', leadVol: 0.18, corte: 1800, desenho: 'ostinato', acomp: 'pizzicato', baixo: 'andante', bat: 'pulsar', pad: 'pad', din: [0.85, 1.0], virada: 'tom' },
+    { acordes: 'Dm Bb Gm A Dm Bb Gm A', mel: A6, lead: 'metais', leadVol: 0.09, voz2: 'violoncelo', voz2Vol: 0.085, contra: 'A3:8 D4:8 | D4:8 F4:8 | D4:16 | E4:8 C#4:8 | F4:8 A4:8 | D4:16 | Bb3:8 D4:8 | A3:8 C#4:8', desenho: 'ostinato', acomp: 'pizzicato', baixo: 'pulso', baixoVol: 0.11, bat: 'guerra', pad: 'pad', din: [0.9, 1.0], virada: 'taiko' },
+    { acordes: 'F C Dm Bb F C Gm A', mel: B6, lead: 'flauta', dobra: ['coro', -12, 0.45], voz2: 'violoncelo', voz2Vol: 0.085, contra: 'C4:8 F4:8 | E4:16 | F4:8 D4:8 | F4:16 | A4:8 C4:8 | G4:8 E4:8 | D4:16 | C#4:16', desenho: 'harpejo', acomp: 'harpa', baixo: 'longo', pad: 'coro', padVol: 0.025, din: [0.65, 1.05], virada: 'taiko', brilho: 'sino' },
+    { acordes: 'Dm Bb Gm A Dm Bb Gm A', mel: A6, lead: 'metais', leadVol: 0.095, dobra: ['coro', 0, 0.6], voz2: 'violoncelo', voz2Vol: 0.09, contra: 'F4:4 A4:4 D4:8 | D4:4 F4:4 Bb4:8 | G4:4 Bb4:4 D4:8 | E4:4 A4:4 C#4:8 | A4:4 F4:4 D4:8 | Bb4:4 F4:4 D4:8 | D4:4 G4:4 Bb4:8 | A4:8 C#5:8', desenho: 'ostinato', acomp: 'pluck', acompVol: 0.04, baixo: 'pulso', baixoVol: 0.11, bat: 'guerra', pad: 'pad', din: [1.0, 1.1], virada: 'taiko', brilho: 'sinoGrave' },
+    { acordes: 'Bb A Dm Dm', mel: 'D6:8 Bb5:8 | C#6:8 E5:8 | D5:16 | D5:16', lead: 'violoncelo', corte: 1600, desenho: 'calmo', acomp: 'harpa', baixo: 'longo', bat: 'pulsar', pad: 'coro', din: [0.95, 0.6] }
+]);
+OBRA_MURALHA.sangue = true;
+
+const OBRAS_DIA = [OBRA_AMANHECER, OBRA_VALSA, OBRA_SERRA];
+const OBRAS_NOITE = [OBRA_FOGUEIRA, OBRA_INVERNO];
+TRILHAS_SANGUE.unshift(OBRA_MURALHA);
+TRILHAS_FRIO_NOITE.push(OBRA_INVERNO);
+
 // ───────── REGIÕES: escolhem a coletânea de acordo com o lugar ─────────
 // definirRegiaoMusical('outono' | 'mata' | 'rio' | 'montanha') força uma região; null volta ao automático
 let regiaoForcada = null;
@@ -1120,9 +1322,16 @@ function escolherTrilha(base, noturno, normal) {
     const inicio = barra === 0 && repeticoesCiclo === 0;
     // troca só no começo de uma música, ou na hora se mudou o período/clima
     if (cfgAtual && !inicio && base === baseAtual) return cfgAtual;
+    if (cfgAtual && base !== baseAtual) { barra = 0; repeticoesCiclo = 0; } // música nova sempre do começo
     baseAtual = base;
     if (pedirVitoria && !noturno) { pedirVitoria = false; return FINAL_VITORIA; }
+    // ⭐ uma a cada três músicas é uma das obras completas (inclusive a primeira da partida)
+    if (normal && musicaIdx % 3 === 0) {
+        const obras = embaralhada(noturno ? OBRAS_NOITE : OBRAS_DIA);
+        return obras[(musicaIdx / 3) % obras.length];
+    }
     const lista = normal ? listaDaRegiao(base, noturno) : base;
+    if (base === TRILHAS_SANGUE && !ordens.has(base)) { embaralhada(base); const o = ordens.get(base); o.splice(o.indexOf(OBRA_MURALHA), 1); o.splice(musicaIdx % base.length, 0, OBRA_MURALHA); }
     return embaralhada(lista)[musicaIdx % lista.length];
 }
 
@@ -1155,37 +1364,76 @@ function perto(arr, ref) {
     return arr.reduce((a, b) => (Math.abs(b - ref) < Math.abs(a - ref) ? b : a));
 }
 
-// Gera uma melodia nova a cada compasso: começa/termina em notas do acorde, anda por graus conjuntos
-function gerarMelodia(cfg, ac) {
-    if (Math.random() > cfg.probMel) return {};
+let motivo = null; // ideia musical da trilha atual: ritmo + desenho, repetida e respondida
+
+// desenho do motivo em graus da escala: quase sempre grau conjunto, no máximo um salto, sempre voltando ao centro
+function criarMotivo(cfg) {
     const ritmo = cfg.ritmos[(Math.random() * cfg.ritmos.length) | 0];
-    const pool = [];
-    for (let o = 0; o < 3; o++) {
-        for (const d of cfg.escala) pool.push(cfg.raiz + 12 + o * 12 + d);
+    const contorno = [0];
+    let grau = 0, saltou = false;
+    let direcao = Math.random() < 0.65 ? 1 : -1;
+    for (let k = 1; k < ritmo.length; k++) {
+        if (k === Math.ceil(ritmo.length / 2) || Math.abs(grau) >= 3) direcao = grau > 0 ? -1 : 1;
+        let delta = direcao;
+        if (!saltou && Math.random() < 0.2) { delta = direcao * 2; saltou = true; }
+        else if (Math.random() < 0.12) delta = 0;
+        grau += delta;
+        contorno.push(grau);
     }
-    pool.sort((a, b) => a - b);
+    return { nome: cfg.nome, ritmo, contorno, ativo: true };
+}
+
+// Compassos pares fazem a PERGUNTA (terminam em suspenso); ímpares dão a RESPOSTA (repousam na fundamental)
+function gerarMelodia(cfg, ac) {
+    const pergunta = barra % 2 === 0;
+    if (!motivo || motivo.nome !== cfg.nome) {
+        motivo = criarMotivo(cfg);
+        motivo.ativo = Math.random() <= cfg.probMel;
+    } else if (pergunta) {
+        motivo.ativo = Math.random() <= cfg.probMel; // a frase inteira toca ou descansa
+    }
+    if (!motivo.ativo) return {};
+
     const lo = cfg.raiz + 12, hi = cfg.raiz + 31;
-    const faixa = pool.filter(m => m >= lo && m <= hi);
+    const notas = [];
+    for (let o = 0; o < 2; o++) {
+        for (const d of cfg.escala) {
+            const m = cfg.raiz + 12 + o * 12 + d;
+            if (m >= lo && m <= hi) notas.push(m);
+        }
+    }
+    notas.sort((a, b) => a - b);
+    const pcDe = m => (m - cfg.raiz + 120) % 12;
     const pcs = ac.q.map(x => (ac.r + x + 120) % 12);
-    const tonsAcorde = faixa.filter(m => pcs.includes((m - cfg.raiz + 120) % 12));
+    const tonsAcorde = notas.filter(m => pcs.includes(pcDe(m)));
     if (!tonsAcorde.length) return {};
 
+    const base = notas.indexOf(perto(tonsAcorde, cfg.raiz + 19));
+    const pcFund = (ac.r + 120) % 12;
+    const fundamentais = tonsAcorde.filter(m => pcDe(m) === pcFund);
+    const suspensas = tonsAcorde.filter(m => pcDe(m) !== pcFund);
+
     const resultado = {};
-    let atual = perto(tonsAcorde, ultimoM ?? cfg.raiz + 19);
-    ritmo.forEach(([step, len], k) => {
-        let m;
-        if (k === 0) {
-            m = atual;
-        } else if (k === ritmo.length - 1 || Math.random() < 0.3) {
-            m = perto(tonsAcorde, atual + (Math.random() < 0.5 ? -2 : 2));
-        } else {
-            const delta = [-2, -1, -1, 1, 1, 2][(Math.random() * 6) | 0];
-            const pi = Math.max(0, Math.min(faixa.length - 1, faixa.indexOf(atual) + delta));
-            m = faixa[pi];
+    const total = motivo.ritmo.length;
+    let atual = notas[base];
+    motivo.ritmo.forEach(([step, len], k) => {
+        const idx = Math.max(0, Math.min(notas.length - 1, base + motivo.contorno[k]));
+        let m = notas[idx];
+        let dur = len;
+        if (k === total - 1) {
+            const alvos = pergunta ? suspensas : fundamentais;
+            m = perto(alvos.length ? alvos : tonsAcorde, atual);
+            if (!pergunta) dur = Math.max(len, 16 - step); // a resposta respira
+        } else if (step % 8 === 0) {
+            m = perto(tonsAcorde, m); // tempo forte apoiado no acorde
+        } else if (!pergunta && k === total - 2) {
+            // nota de passagem: prepara a chegada na fundamental por grau conjunto
+            const alvo = perto(fundamentais.length ? fundamentais : tonsAcorde, atual);
+            const i = notas.indexOf(alvo);
+            m = notas[i + 1 < notas.length ? i + 1 : i - 1] ?? alvo;
         }
         atual = m;
-        if (k > 0 && Math.random() < 0.12) return; // pausa ocasional
-        resultado[step] = { m, len };
+        resultado[step] = { m, len: dur };
     });
     ultimoM = atual;
     return resultado;
@@ -1200,7 +1448,18 @@ function harmonizar(cfg, nota) {
     return null;
 }
 
+// 🥁 dinâmica natural: tempo 1 mais forte, tempo 3 em seguida, contratempos mais leves, com micro-variação
+function acento(i) {
+    const base = i === 0 ? 1.12 : i === 8 ? 1.05 : i % 4 === 0 ? 0.98 : i % 2 === 0 ? 0.9 : 0.8;
+    return base * (0.95 + Math.random() * 0.1);
+}
+// leve imprecisão de quem toca (±5 ms); nunca antes do beat que está sendo agendado
+const humano = t => Math.max(tProx, t + (Math.random() - 0.5) * 0.01);
+// timbres que ficam estridentes no registro agudo
+const AGUDOS = ['cristal', 'sinoVidro', 'sinoGelo', 'celesta', 'sino'];
+
 function agendarBeat(cfg, fator, noturno) {
+    if (cfg.compassos) { avancar(cfg, agendarObra(cfg, fator), noturno); return; }
     const sp = 60 / cfg.bpm / 4; // duração de 1/16
     const ac = cfg.acordes[barra % cfg.acordes.length];
     const v = cfg.v;
@@ -1210,7 +1469,9 @@ function agendarBeat(cfg, fator, noturno) {
         arpK = 0;
         const durBar = sp * (cfg.comp || 16) * 1.08;
         if (v.pad > 0) ac.q.forEach(q => {
-            tocarInstrumento(cfg.padTipo || 'pad', mtof(cfg.raiz + ac.r + q), v.pad * fator, durBar, true, cfg.padCorte, tProx);
+            let m = cfg.raiz + ac.r + q;
+            if (m < 50) m += 12; // abaixo disso o acorde embola com o baixo
+            tocarInstrumento(cfg.padTipo || 'pad', mtof(m), v.pad * fator * Math.min(1, 3.3 / ac.q.length), durBar, true, cfg.padCorte, tProx);
         });
         if (noturno && v.pad > 0) {
             tocarInstrumento(cfg.padTipo || 'pad', mtof(cfg.raiz + ac.r + 12), v.pad * 0.5 * fator, durBar, true, cfg.padCorte * 1.4, tProx);
@@ -1221,53 +1482,70 @@ function agendarBeat(cfg, fator, noturno) {
     for (let s = 0; s < 4; s++) {
         const i = passo + s;
         const t = tProx + s * sp + ((i % 2 === 1) ? sp * (cfg.swing || 0) : 0);
+        const ac1 = acento(i);
+        const bumbo = cfg.kick.includes(i);
 
         // Baixo
         const off = cfg.baixo[i];
         if (off !== undefined) {
-            tocarInstrumento('baixo', mtof(cfg.raiz - 12 + ac.r + off), v.baixo * fator, sp * (cfg.baixoLen || 2), true, 900, t);
+            let mb = cfg.raiz - 12 + ac.r + off;
+            if (mb < 33) mb += 12;
+            const abre = !bumbo ? 1 : cfg.kickTipo === 'taiko' ? 0.8 : 0.88; // cede espaço ao bumbo
+            tocarInstrumento('baixo', mtof(mb), v.baixo * fator * abre * (0.5 + ac1 * 0.5), sp * (cfg.baixoLen || 2), true, 800, t);
         }
 
         // Arpejo
         if (cfg.arp.includes(i)) {
             const idx = ARP_TONS[arpK % ARP_TONS.length];
             const oit = (arpK % 8 >= 4) ? 12 : 0;
-            tocarInstrumento(cfg.arpTipo, mtof(cfg.raiz + 12 + ac.r + ac.q[idx] + oit), v.arp * fator, sp * 3, true, 2200, t);
+            let ma = cfg.raiz + 12 + ac.r + ac.q[idx] + oit;
+            const agudo = AGUDOS.includes(cfg.arpTipo);
+            if (agudo && ma > 88) ma -= 12;
+            tocarInstrumento(cfg.arpTipo, mtof(ma), v.arp * fator * ac1 * (agudo ? 0.88 : 1), sp * 3, true, 2200, humano(t));
             arpK++;
         }
 
         // Melodia
         const n = melodiaBar[i];
+        const tm = n ? humano(t) : t;
+        const vm = 0.45 + ac1 * 0.55; // a melodia acentua com mais delicadeza
         if (n) {
-            tocarInstrumento(cfg.leadTipo, mtof(n.m), v.lead * fator, n.len * sp * 1.1, true, cfg.leadCorte, t);
+            tocarInstrumento(cfg.leadTipo, mtof(n.m), v.lead * fator * vm, n.len * sp * 1.1, true, cfg.leadCorte, tm);
             if (cfg.harm) {
                 const hm = harmonizar(cfg, n.m);
-                if (hm) tocarInstrumento(cfg.leadTipo, mtof(hm), v.lead * cfg.harm * fator, n.len * sp * 1.05, true, cfg.leadCorte, t + 0.012);
+                if (hm) tocarInstrumento(cfg.leadTipo, mtof(hm), v.lead * cfg.harm * fator * vm * 0.85, n.len * sp * 1.05, true, cfg.leadCorte, tm + 0.012);
             }
         }
 
         // 🎻 Dobra da melodia e camadas extras (aparelhos fracos ficam só com a 1ª camada)
         const cheio = repeticoesCiclo > 0 && !isLowPerf;
         if (n && cfg.dobra && cheio) {
-            tocarInstrumento(cfg.dobra.tipo, mtof(n.m + cfg.dobra.oit), v.lead * cfg.dobra.vol * fator, n.len * sp * 1.05, true, cfg.leadCorte, t + 0.014);
+            tocarInstrumento(cfg.dobra.tipo, mtof(n.m + cfg.dobra.oit), v.lead * cfg.dobra.vol * fator * vm, n.len * sp * 1.05, true, cfg.leadCorte, tm + 0.014);
         }
         if (cfg.camadas) {
             cfg.camadas.forEach((c, k) => {
                 if (!c.passos.includes(i) || (k > 0 && (isLowPerf || (k === cfg.camadas.length - 1 && !cheio)))) return;
-                tocarInstrumento(c.tipo, mtof(cfg.raiz + ac.r + ac.q[c.grau] + c.oit), c.vol * fator, c.len * sp, true, 2000, t);
+                tocarInstrumento(c.tipo, mtof(cfg.raiz + ac.r + ac.q[c.grau] + c.oit), c.vol * fator * ac1, c.len * sp, true, 2000, humano(t));
             });
         }
 
+        // 🎼 Contramelodia: entra só nos compassos de resposta (aparelhos fracos pulam)
+        if (cfg.contra && !isLowPerf && barra % 2 === 1) {
+            for (const [p, grau, len] of cfg.contra.notas) {
+                if (p === i) tocarInstrumento(cfg.contra.tipo, mtof(cfg.raiz + ac.r + ac.q[grau] + cfg.contra.oit), cfg.contra.vol * fator, len * sp, true, 1800, humano(t));
+            }
+        }
+
         // Percussão
-        if (cfg.kick.includes(i)) tocarPercussao(cfg.kickTipo || 'kick', v.kick * fator, t);
-        if (cfg.snare.length && cfg.snare.includes(i)) tocarPercussao(noturno ? 'snare' : 'clap', v.snare * fator, t);
-        if (cfg.hat.length && cfg.hat.includes(i)) tocarPercussao('hat', v.hat * fator, t);
-        if (cfg.shaker.includes(i)) tocarPercussao('shaker', v.hat * 0.55 * fator, t);
+        if (cfg.kick.includes(i)) tocarPercussao(cfg.kickTipo || 'kick', v.kick * fator * (i === 0 ? 1.08 : 0.94), t);
+        if (cfg.snare.length && cfg.snare.includes(i)) tocarPercussao(noturno ? 'snare' : 'clap', v.snare * fator * (0.95 + Math.random() * 0.1), t);
+        if (cfg.hat.length && cfg.hat.includes(i)) tocarPercussao('hat', v.hat * fator * ac1, humano(t));
+        if (cfg.shaker.includes(i)) tocarPercussao('shaker', v.hat * 0.55 * fator * ac1, humano(t));
 
         // Percussões extras da trilha (bongô, conga, madeira...)
         if (cfg.extra) {
             for (const e of cfg.extra) {
-                if (e.passos.includes(i)) tocarPercussao(e.tipo, e.vol * fator, t);
+                if (e.passos.includes(i)) tocarPercussao(e.tipo, e.vol * fator * ac1, humano(t));
             }
         }
         // Virada de bateria no último compasso do ciclo
@@ -1289,6 +1567,10 @@ function agendarBeat(cfg, fator, noturno) {
         }
     }
 
+    avancar(cfg, sp, noturno);
+}
+
+function avancar(cfg, sp, noturno) {
     passo += 4;
     tProx += sp * 4;
 
@@ -1298,7 +1580,7 @@ function agendarBeat(cfg, fator, noturno) {
         if (barra >= cfg.acordes.length) {
             barra = 0;
             repeticoesCiclo++;
-            if (repeticoesCiclo >= 2) {
+            if (repeticoesCiclo >= (cfg.vezes || 2)) {
                 repeticoesCiclo = 0;
                 musicaIdx++;
                 if (!cfg.sangue) {
@@ -1479,7 +1761,8 @@ function planejar(oncaAtiva) {
 // ───────── SONS NOVOS DEDUZIDOS DO ESTADO DO JOGO ─────────
 const oncasVistas = new Map(), abelhasVistas = new Map();
 let inventarioAntes = null, tinhaVaga = false, houveLuaSangue = false;
-const RARO = /diam|gold|ouro|ruby|rubi|esmeralda|emerald|cristal|crystal|rar[oe]|lend[aá]ri|legend|boss|core|n[uú]cleo/i;
+// ouro comum fica de fora: o som dele é o da picareta (picareta_ouro)
+const RARO = /diam|ruby|rubi|esmeralda|emerald|cristal|crystal|rar[oe]|lend[aá]ri|legend|boss|core|n[uú]cleo/i;
 
 function reiniciarNovosSons() {
     oncasVistas.clear(); abelhasVistas.clear();
@@ -1526,7 +1809,7 @@ function gerenciarCacaAbelhas() {
     for (const [k, p] of abelhasVistas) if (!vistas.has(k)) { sumidas.push(p); abelhasVistas.delete(k); }
     if (sumidas.length > 3) return; // lista recriada: não é caçada
     for (const p of sumidas) {
-        if (birds.some(a => a && a.active !== false && Math.hypot(a.x - p.x, a.y - p.y) < 40)) tocarPassaroPegaAbelha(p.x, p.y);
+        if (birds.some(a => a && a.active !== false && (a.x - p.x) * (a.x - p.x) + (a.y - p.y) * (a.y - p.y) < 40 * 40)) tocarPassaroPegaAbelha(p.x, p.y);
     }
 }
 
@@ -1545,7 +1828,7 @@ function gerenciarInventario() {
         for (const [id, n] of agora) {
             if (n <= (inventarioAntes.get(id) || 0)) continue;
             tocarMineracaoAutomatica(id);
-            if (RARO.test(String(id))) raro = true;
+            if (!inventarioAntes.has(id) && RARO.test(String(id))) raro = true; // só quando entra um item que não estava na mochila
         }
         if (raro) tocarItemRaro();
         if (tinhaVaga && vagas === 0) tocarInventarioCheio();
@@ -1581,6 +1864,9 @@ function tipoZumbi(z) {
 const vozesZumbi = new Map(); // chave -> { x, y, tipo, d, prox }
 let ultimaVozZumbi = 0, zumbiIniciado = false, mordeuAntes = false;
 
+// além deste raio nenhum som ou música de zumbi/chefe reage (maior limite usado: chegada do chefe de lava)
+const RAIO_ZUMBI = 2400, RAIO_ZUMBI2 = RAIO_ZUMBI * RAIO_ZUMBI;
+
 function gerenciarZumbis(agoraMs) {
     const px = Number(player.x), py = Number(player.y);
     const lista = state.zombies;
@@ -1609,7 +1895,9 @@ function gerenciarZumbis(agoraMs) {
             vozesZumbi.set(chave, reg);
         }
         reg.x = x; reg.y = y; reg.tipo = tipo;
-        reg.d = Math.hypot(x - px, y - py);
+        const dx = x - px, dy = y - py;
+        const d2 = dx * dx + dy * dy;
+        reg.d = d2 < RAIO_ZUMBI2 ? Math.hypot(dx, dy) : Infinity;
         if (reg.d < 500) cont++;
         if (reg.d < minD) minD = reg.d;
         if (ehChefe(tipo)) {
@@ -1627,7 +1915,7 @@ function gerenciarZumbis(agoraMs) {
         // zumbi que surgiu colado no chefe de lava = invocação
         if (novo && zumbiIniciado && String(z.mutation) === 'fire') {
             for (const r of vozesZumbi.values()) {
-                if (r.tipo === 'lava' && Math.hypot(r.x - x, r.y - y) < 180) { tocarSomChefe('lava', 'invocar', r.x, r.y); break; }
+                if (r.tipo === 'lava' && (r.x - x) * (r.x - x) + (r.y - y) * (r.y - y) < 180 * 180) { tocarSomChefe('lava', 'invocar', r.x, r.y); break; }
             }
         }
         if (reg.d < 750 && agoraMs >= reg.prox && agoraMs - ultimaVozZumbi > 250) {
@@ -1804,16 +2092,16 @@ function gerenciarCabana() {
 // 🐝 ABELHAS: usa a lista `bees` importada de state.js
 function gerenciarAbelhas() {
     const px = Number(player.x), py = Number(player.y);
-    let minD = Infinity, dx = 0;
+    let minD2 = 380 * 380, minD = Infinity, dx = 0; // 380 = alcance do zumbido
     if (Number.isFinite(px) && Number.isFinite(py)) {
         for (let i = 0; i < bees.length; i++) {
             const b = bees[i];
             if (!b) continue;
-            const x = Number(b.x), y = Number(b.y);
-            if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-            const d = Math.hypot(x - px, y - py);
-            if (d < minD) { minD = d; dx = x - px; }
+            const ex = Number(b.x) - px, ey = Number(b.y) - py;
+            const d2 = ex * ex + ey * ey;
+            if (d2 < minD2) { minD2 = d2; dx = ex; } // NaN nunca passa
         }
+        if (minD2 < 380 * 380) minD = Math.sqrt(minD2);
     }
     // abelhas só zumbem de dia, sem chuva, fora da cabana e fora do frio
     const ativo = state.isDay && !state.isRaining && !player.inCabin && !estaNoBiomaFrio();
@@ -1837,7 +2125,11 @@ function gerenciarBandos() {
         const antes = estadoPassaros.get(chave);
         estadoPassaros.set(chave, voa);
         const x = Number(b.x), y = Number(b.y);
-        if (voa && antes === false && Number.isFinite(x) && Number.isFinite(y)) { novos++; cx += x; cy += y; }
+        if (voa && antes === false && Number.isFinite(x) && Number.isFinite(y)) {
+            const dx = x - Number(player.x), dy = y - Number(player.y);
+            if (dx * dx + dy * dy > 900 * 900) continue; // fora do alcance do bater de asas
+            novos++; cx += x; cy += y;
+        }
     }
     for (const chave of estadoPassaros.keys()) if (!vistos.has(chave)) estadoPassaros.delete(chave);
     if (novos >= 2) tocarBateAsas(cx / novos, cy / novos, novos);
@@ -1897,7 +2189,7 @@ function tick() {
             if (sangue) houveLuaSangue = true;
             const venceuLua = houveLuaSangue && state.isDay && !sangue;
             if (venceuLua) { houveLuaSangue = false; pedirVitoria = true; cfgAtual = null; tocarSobreviveuLuaDeSangue(); }
-            if (mudouDia && state.isDay) setTimeout(() => tocarCoroDaManha(), venceuLua ? 5500 : 3200);
+            if (mudouDia && state.isDay) setTimeout(() => { if (state.isGameStarted && !player.dead) tocarCoroDaManha(); }, venceuLua ? 5500 : 3200);
             const chuvaAgora = !!state.isRaining;
             if (ultimaChuva === null) ultimaChuva = chuvaAgora;
             if (chuvaAgora !== ultimaChuva) {
@@ -1989,7 +2281,7 @@ export function iniciarMusicaProcedural() {
     musicaIdx = 0; barra = 0; passo = 0; repeticoesCiclo = 0; notaIdx = 0;
     reiniciarNovosSons();
     ordens.clear(); misturas.clear(); baseAtual = null; pedirVitoria = false; barrasMorte = 0;
-    tProx = 0; melodiaBar = {}; arpK = 0; ultimoM = null; ultimoDia = null; ultimoSangue = false;
+    tProx = 0; melodiaBar = {}; arpK = 0; ultimoM = null; motivo = null; ultimoDia = null; ultimoSangue = false;
     cfgAtual = null; ultimoFrio = null; chefeMusica = null; chefeAnterior = null; chefeDerrotado = false; ultimaChegadaSangue = 0; zumbisPerto = 0; zumbiMaisPerto = Infinity; hpBaixo = false; proxCoracao = 0; ultimaChuva = null;
     state.estadoPerseguicao = "normal";
     state.passoPerseguicao = 0;

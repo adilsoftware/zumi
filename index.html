@@ -15,52 +15,79 @@
     :root{
       --z-green:#2ecc71; --z-green-d:#1fa85a; --z-gold:#f1c40f; --z-orange:#e67e22;
       --z-purple:#9b59b6; --z-blue:#3498db; --z-red:#e74c3c;
-      --z-bg:#0b1220; --z-card:rgba(14,22,36,.78); --z-line:rgba(255,255,255,.12);
+      --z-bg:#0b1220; --z-card:rgba(14,22,36,.84); --z-line:rgba(255,255,255,.12);
+      --z-font-ui:system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+      --z-font-title:'Arial Black', 'Trebuchet MS', system-ui, sans-serif;
+      --z-flies:1; --z-content:2; --z-manual:20;
+      --z-chat:9990; --z-toast:9992; --z-gameover:9995; --z-modal:9999;
     }
 
+    html, body{ overscroll-behavior:none; }
+    #game{ touch-action:none; display:block; }
+    button{ touch-action:manipulation; }
+
     /* ---------- fundo animado do menu ---------- */
-    #overlay{ overflow:hidden; }
+    #overlay{
+      overflow-x:hidden;
+      overflow-y:auto;
+      -webkit-overflow-scrolling:touch;
+    }
     #overlay::before{
-      content:""; position:absolute; inset:-20%; z-index:0; pointer-events:none;
+      content:""; position:fixed; inset:-20%; z-index:0; pointer-events:none;
       background:
         radial-gradient(60% 50% at 20% 25%, rgba(46,204,113,.16), transparent 70%),
         radial-gradient(50% 45% at 85% 80%, rgba(155,89,182,.16), transparent 70%),
         radial-gradient(40% 40% at 70% 15%, rgba(241,196,15,.08), transparent 70%);
+      will-change:transform;
       animation: zDrift 22s ease-in-out infinite alternate;
     }
     #overlay::after{
-      content:""; position:absolute; inset:0; z-index:0; pointer-events:none;
+      content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
       background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.55) 100%);
     }
     @keyframes zDrift{ from{transform:translate3d(-2%,-1%,0) scale(1)} to{transform:translate3d(2%,2%,0) scale(1.06)} }
 
-    #container-central{ animation: zRise .6s cubic-bezier(.2,.8,.2,1) both; }
+    #container-central{
+      position:relative; z-index:var(--z-content); margin:auto;
+      animation: zRise .6s cubic-bezier(.2,.8,.2,1) both;
+    }
     @keyframes zRise{ from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none} }
 
     /* vagalumes */
-    .z-fly{ position:absolute; z-index:1; width:5px; height:5px; border-radius:50%; pointer-events:none;
+    #z-flies{ position:fixed; inset:0; z-index:var(--z-flies); pointer-events:none; overflow:hidden; }
+    .z-fly{ position:absolute; width:5px; height:5px; border-radius:50%; pointer-events:none;
       background:#c8ff9e; box-shadow:0 0 10px 3px rgba(200,255,158,.65); opacity:0;
+      will-change:transform, opacity;
       animation: zFly var(--d,12s) ease-in-out var(--dl,0s) infinite; }
     @keyframes zFly{
-      0%{opacity:0; transform:translate(0,0)} 15%{opacity:.9}
-      50%{opacity:.35; transform:translate(var(--dx,40px),-60px)}
-      85%{opacity:.9} 100%{opacity:0; transform:translate(calc(var(--dx,40px)*-.6),-130px)} }
+      0%{opacity:0; transform:translate3d(0,0,0)} 15%{opacity:.9}
+      50%{opacity:.35; transform:translate3d(var(--dx,40px),-60px,0)}
+      85%{opacity:.9} 100%{opacity:0; transform:translate3d(calc(var(--dx,40px)*-.6),-130px,0)} }
 
-    /* ---------- logotipo ---------- */
+    /* ---------- logotipo (GPU friendly) ---------- */
+    .z-logo-wrap{ position:relative; display:inline-block; }
+    .z-logo-wrap::before{
+      content:""; position:absolute; inset:-10px -24px; border-radius:50%; pointer-events:none;
+      background:radial-gradient(closest-side, rgba(46,204,113,.38), transparent 72%);
+      animation: zLogoGlow 4s ease-in-out infinite;
+    }
+    @keyframes zLogoGlow{
+      0%,100%{opacity:.45; transform:scale(.95)}
+      50%{opacity:1; transform:scale(1.08)}
+    }
     #main-panel h1{
-      font-family:'Arial Black','Segoe UI',Arial,sans-serif; font-size:56px; line-height:1; letter-spacing:1px; margin:0 0 2px;
+      position:relative;
+      font-family:var(--z-font-title); font-size:56px; line-height:1; letter-spacing:1px; margin:0 0 2px;
       background:linear-gradient(180deg,#b6ffcf 0%,#2ecc71 55%,#16a05a 100%);
       -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; color:transparent;
-      filter: drop-shadow(0 3px 0 rgba(0,0,0,.45)) drop-shadow(0 0 18px rgba(46,204,113,.45));
-      animation: zLogo 4s ease-in-out infinite;
+      filter: drop-shadow(0 3px 0 rgba(0,0,0,.45));
     }
-    @keyframes zLogo{ 0%,100%{filter:drop-shadow(0 3px 0 rgba(0,0,0,.45)) drop-shadow(0 0 14px rgba(46,204,113,.35))}
-                      50%{filter:drop-shadow(0 3px 0 rgba(0,0,0,.45)) drop-shadow(0 0 26px rgba(46,204,113,.7))} }
     .z-tagline{ font-size:12px; font-weight:700; letter-spacing:3px; text-transform:uppercase; color:#9fb3c8; margin:0 0 4px; text-align:center; }
     .z-tagline b{ color:var(--z-gold); }
 
     /* ---------- cartão principal ---------- */
-    #main-panel{
+    #overlay #main-panel{
+      display:flex; flex-direction:column; align-items:center; gap:9px;
       background:var(--z-card); border:1px solid var(--z-line); border-radius:26px; padding:22px 22px 18px;
       backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
       box-shadow:0 18px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.07);
@@ -72,7 +99,8 @@
     .z-field svg{ position:absolute; left:14px; top:50%; transform:translateY(-50%); width:18px; height:18px; opacity:.65; pointer-events:none; }
     #playerNameInput, #serverSelect{
       width:100%; box-sizing:border-box; padding:12px 14px 12px 42px; font-size:16px; font-weight:700; text-align:left;
-      border-radius:14px; border:2px solid rgba(255,255,255,.14); background:rgba(10,17,29,.85); color:#fff; outline:none;
+      font-family:var(--z-font-ui);
+      border-radius:14px; border:2px solid rgba(255,255,255,.14); background:rgba(10,17,29,.88); color:#fff; outline:none;
       transition:border-color .2s, box-shadow .2s, background .2s;
     }
     #playerNameInput{ border-color:rgba(46,204,113,.55); }
@@ -80,27 +108,33 @@
       background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239fb3c8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
       background-repeat:no-repeat; background-position:right 12px center; background-size:16px; padding-right:36px; }
     #playerNameInput:focus, #serverSelect:focus{ border-color:var(--z-green); box-shadow:0 0 0 4px rgba(46,204,113,.18); }
-    #playerNameInput::placeholder{ color:#6f8296; }
-    #nameErrorMsg{ animation: zShake .35s; }
+    #playerNameInput::placeholder{ color:#7e94ab; }
+    #nameErrorMsg{ color:#ff6b6b; font-size:13px; font-weight:700; text-align:center; animation: zShake .35s; }
     @keyframes zShake{ 20%,60%{transform:translateX(-5px)} 40%,80%{transform:translateX(5px)} }
 
     .z-btns{ display:flex; flex-direction:column; gap:9px; width:100%; margin-top:4px; }
-    #startBtn, #manualBtn{
+    #overlay #startBtn, #overlay #manualBtn{
       width:100%; border:none; border-radius:16px; color:#fff; font-weight:900; cursor:pointer; position:relative; overflow:hidden;
-      transition:transform .12s, box-shadow .2s, filter .2s; font-family:inherit;
+      transition:transform .12s, box-shadow .2s, filter .2s; font-family:var(--z-font-ui);
     }
-    #startBtn{ font-size:24px; padding:15px 20px; letter-spacing:.5px; text-shadow:0 2px 0 rgba(0,0,0,.25);
-      background:linear-gradient(180deg,#3ddc84,#1fa85a); box-shadow:0 5px 0 #14753d, 0 10px 24px rgba(46,204,113,.35); }
-    #startBtn::after{ content:""; position:absolute; top:0; left:-60%; width:40%; height:100%;
+    #overlay #startBtn{
+      font-size:24px; padding:15px 20px; letter-spacing:.5px; text-shadow:0 2px 0 rgba(0,0,0,.25);
+      background:linear-gradient(180deg,#3ddc84,#1fa85a); box-shadow:0 5px 0 #14753d, 0 10px 24px rgba(46,204,113,.35);
+    }
+    #overlay #startBtn::after{ content:""; position:absolute; top:0; left:-60%; width:40%; height:100%;
       background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent); transform:skewX(-20deg); animation:zShine 3.4s ease-in-out infinite; }
     @keyframes zShine{ 0%,55%{left:-60%} 100%{left:130%} }
-    #manualBtn{ font-size:16px !important; padding:11px 20px !important; background:linear-gradient(180deg,#4aa8e8,#2b82c0) !important; box-shadow:0 4px 0 #1d5d8c; }
-    #startBtn:hover, #manualBtn:hover{ filter:brightness(1.08); transform:translateY(-2px); }
-    #startBtn:active{ transform:translateY(3px); box-shadow:0 2px 0 #14753d; }
-    #manualBtn:active{ transform:translateY(3px); box-shadow:0 1px 0 #1d5d8c; }
+    #overlay #manualBtn{
+      font-size:16px !important; padding:11px 20px !important;
+      background:linear-gradient(180deg,#4aa8e8,#2b82c0) !important; box-shadow:0 4px 0 #1d5d8c;
+    }
+    #overlay #startBtn:hover, #overlay #manualBtn:hover{ filter:brightness(1.08); transform:translateY(-2px); }
+    #overlay #startBtn:active{ transform:translateY(3px); box-shadow:0 2px 0 #14753d; }
+    #overlay #manualBtn:active{ transform:translateY(3px); box-shadow:0 1px 0 #1d5d8c; }
 
-   /* ---------- sala privada ---------- */
-    #privateRoomBox{
+    /* ---------- sala privada ---------- */
+    #overlay #privateRoomBox{
+      display:flex; flex-direction:column; gap:7px; box-sizing:border-box;
       width:100% !important; max-width:none !important; margin-top:6px !important; padding:13px !important; border-radius:18px !important;
       background:linear-gradient(155deg, rgba(155,89,182,.22), rgba(14,20,34,.75)) !important;
       border:1px solid rgba(175,112,204,.48) !important;
@@ -109,69 +143,108 @@
     .z-room-title{ display:flex; align-items:center; justify-content:center; gap:7px; font-size:12px; font-weight:900; letter-spacing:1.6px; color:#e5c8f5; }
     .z-room-title svg{ width:15px; height:15px; color:#d291f0; }
     .z-room-hint{ font-size:11px; color:#a9bdd1; text-align:center; margin-top:-2px; }
-    #privateCodeInput{
-      letter-spacing:3.5px; border-radius:12px !important;
-      border:1.5px dashed rgba(175,112,204,.55) !important;
-      background:rgba(8,14,26,.92) !important;
+    .z-room-row{ display:flex; gap:6px; }
+    #overlay #privateCodeInput{
+      flex:1; min-width:0; padding:8px 10px; font-size:14px; font-weight:700; text-transform:uppercase; text-align:center; color:#fff; outline:none;
+      letter-spacing:3.5px; border-radius:12px;
+      border:1.5px dashed rgba(175,112,204,.55);
+      background:rgba(8,14,26,.92);
       transition:border-color .2s, box-shadow .2s;
     }
-    #privateCodeInput:focus{ border-style:solid !important; border-color:var(--z-purple) !important; box-shadow:0 0 0 3px rgba(155,89,182,.28); }
-    #joinPrivateBtn, #createPrivateBtn, #copyCodeBtn{ transition:transform .12s, filter .2s; font-family:inherit; }
-    #joinPrivateBtn{ border-radius:12px !important; background:linear-gradient(180deg,#af69cd,#883da8) !important; box-shadow:0 3px 0 #5b2573; }
-    #createPrivateBtn{ border-radius:12px !important; background:linear-gradient(180deg,#f5a244,#d4690f) !important; box-shadow:0 3px 0 #9a4c08; }
+    #overlay #privateCodeInput::placeholder{ color:#7e94ab; letter-spacing:1px; font-size:12px; }
+    #overlay #privateCodeInput:focus{ border-style:solid; border-color:var(--z-purple); box-shadow:0 0 0 3px rgba(155,89,182,.28); }
+    #overlay #privateCodeInput.err{ border-color:var(--z-red); animation:zShake .32s; }
+    #joinPrivateBtn, #createPrivateBtn, #copyCodeBtn{ transition:transform .12s, filter .2s, background .2s, border-color .2s; font-family:var(--z-font-ui); }
+    #overlay #joinPrivateBtn{
+      padding:7px 13px; font-size:13px; font-weight:700; border:none; color:#fff; cursor:pointer; display:inline-flex; align-items:center; gap:5px;
+      border-radius:12px; background:linear-gradient(180deg,#af69cd,#883da8); box-shadow:0 3px 0 #5b2573;
+    }
+    #overlay #createPrivateBtn{
+      width:100%; padding:9px 12px; font-size:14px; font-weight:700; border:none; color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:7px;
+      border-radius:12px; background:linear-gradient(180deg,#f5a244,#d4690f); box-shadow:0 3px 0 #9a4c08;
+    }
     #copyCodeBtn{ border:1px solid rgba(255,255,255,.22); background:rgba(255,255,255,.09); color:#fff; border-radius:12px; width:38px; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; }
     #copyCodeBtn svg{ width:16px; height:16px; }
     #copyCodeBtn.ok{ background:rgba(46,204,113,.35); border-color:var(--z-green); }
+    #copyCodeBtn.err{ background:rgba(231,76,60,.3); border-color:var(--z-red); }
     #joinPrivateBtn:hover, #createPrivateBtn:hover, #copyCodeBtn:hover{ filter:brightness(1.12); transform:translateY(-1px); }
     #joinPrivateBtn:active, #createPrivateBtn:active{ transform:translateY(2px); box-shadow:none; }
 
     /* ---------- painel de novidades ---------- */
-    #news-panel{
+    #overlay #news-panel{
       background:var(--z-card) !important; border:1px solid var(--z-line) !important; border-radius:22px !important;
       backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); box-shadow:0 18px 50px rgba(0,0,0,.5);
       max-height:min(560px, 86vh); overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(46,204,113,.5) transparent;
     }
     #news-panel .news-title{ display:flex; align-items:center; gap:8px; letter-spacing:2px; color:var(--z-green); }
-    #news-panel .news-title::before{ content:""; width:8px; height:8px; border-radius:50%; background:#ff4d4d; box-shadow:0 0 0 0 rgba(255,77,77,.7); animation:zPing 1.6s infinite; }
-    @keyframes zPing{ 70%{box-shadow:0 0 0 9px rgba(255,77,77,0)} 100%{box-shadow:0 0 0 0 rgba(255,77,77,0)} }
+    .z-live-dot{
+      position:relative; width:8px; height:8px; border-radius:50%; background:#ff4d4d; flex:none;
+    }
+    .z-live-dot::after{
+      content:""; position:absolute; inset:0; border-radius:50%; background:rgba(255,77,77,.75);
+      will-change:transform, opacity; animation:zPing 1.6s ease-out infinite;
+    }
+    @keyframes zPing{
+      0%{transform:scale(1); opacity:.85}
+      75%,100%{transform:scale(2.5); opacity:0}
+    }
     #news-panel .news-item{ transition:transform .18s, background .18s; border-radius:14px; }
     #news-panel .news-item:hover{ transform:translateX(4px); background:rgba(255,255,255,.05); }
     .news-new{ display:inline-block; margin-left:6px; padding:1px 7px; font-size:10px; font-weight:900; letter-spacing:1px; border-radius:8px; background:var(--z-gold); color:#3a2c00; vertical-align:middle; }
-    
-    /* ---------- rodapé do card (recorde + config) ---------- */
-    .z-menu-foot{ width:100%; display:flex; gap:8px; margin-top:2px; }
-    .z-record-pill, .z-cfg-pill{
-      flex:1; display:flex; align-items:center; justify-content:center; gap:6px;
+
+    /* ---------- rodapé do card (recorde + config + tela cheia) ---------- */
+    .z-menu-foot{ width:100%; display:flex; gap:7px; margin-top:2px; }
+    .z-record-pill, .z-cfg-pill, .z-fs-pill{
+      display:flex; align-items:center; justify-content:center; gap:6px;
       padding:7px 10px; border-radius:12px; font-size:12px; font-weight:700; color:#dfe9f3;
       background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
     }
+    .z-record-pill, .z-cfg-pill{ flex:1; }
     .z-record-pill b{ color:var(--z-gold); }
-    .z-cfg-pill{ cursor:pointer; font-family:inherit; transition:background .18s, border-color .18s, transform .12s; }
-    .z-cfg-pill:hover{ background:rgba(46,204,113,.16); border-color:rgba(46,204,113,.5); transform:translateY(-1px); }
-    .z-cfg-pill:active{ transform:translateY(1px); }
+    .z-cfg-pill, .z-fs-pill{ cursor:pointer; font-family:var(--z-font-ui); transition:background .18s, border-color .18s, transform .12s, color .18s; }
+    .z-fs-pill{ flex:0 0 auto; width:38px; padding:7px 0; }
+    .z-fs-pill svg{ width:16px; height:16px; }
+    .z-cfg-pill:hover, .z-fs-pill:hover{ background:rgba(46,204,113,.16); border-color:rgba(46,204,113,.5); transform:translateY(-1px); }
+    .z-cfg-pill:active, .z-fs-pill:active{ transform:translateY(1px); }
+    .z-fs-pill.is-active{ background:rgba(46,204,113,.22); border-color:var(--z-green); color:#b6ffcf; }
+    .z-fs-pill:disabled{ opacity:.42; cursor:not-allowed; transform:none; }
 
     /* ---------- dicas de teclas ---------- */
-    .z-keys{ display:flex; flex-wrap:wrap; justify-content:center; gap:6px 10px; margin-top:8px; font-size:11px; color:#8aa0b6; }
+    .z-keys{ display:flex; flex-wrap:wrap; justify-content:center; gap:6px 10px; margin-top:8px; font-size:11px; color:#9bb0c4; }
     .z-keys span{ display:inline-flex; align-items:center; gap:4px; }
-    .z-keys kbd{ font:700 10px 'Segoe UI',Arial,sans-serif; color:#dfe9f3; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.2);
+    .z-keys kbd{ font:700 10px var(--z-font-ui); color:#dfe9f3; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.2);
       border-bottom-width:2px; border-radius:5px; padding:1px 6px; }
-    .z-credit{ text-align:center; font-size:10px; color:#5f748a; margin-top:6px; letter-spacing:.5px; }
+    .z-credit{ text-align:center; font-size:10px; color:#8aa0b6; margin-top:6px; letter-spacing:.5px; }
 
     /* ---------- painéis (manual, config, clã) ---------- */
-    #manualPanel, #configPanel, #clanPanel{ backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+    #manualPanel, #configPanel, #clanPanel{
+      position:fixed; inset:0; padding:20px; color:#fff;
+      flex-direction:column; align-items:center; justify-content:center;
+      background:rgba(11, 18, 32, 0.78);
+      backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+    }
+    #manualPanel{ z-index:var(--z-manual); overflow-y:auto; justify-content:flex-start; }
+    #configPanel, #clanPanel{ z-index:var(--z-modal); overflow-y:auto; }
     #manualPanel[style*="flex"], #configPanel[style*="flex"], #clanPanel[style*="flex"]{ animation:zFade .22s ease-out; }
     @keyframes zFade{ from{opacity:0} to{opacity:1} }
-    #manualPanel h2{ font-family:'Arial Black','Segoe UI',sans-serif; letter-spacing:2px; text-shadow:0 0 18px rgba(46,204,113,.45); }
-    #closeManualBtn{ background:linear-gradient(180deg,#3ddc84,#1fa85a) !important; box-shadow:0 4px 0 #14753d; font-family:inherit; transition:transform .12s, filter .2s; }
+
+    #manualPanel h2{ color:#2ecc71; font-size:40px; margin:auto 0 10px; font-family:var(--z-font-title); letter-spacing:2px; text-shadow:0 0 18px rgba(46,204,113,.45); }
+    #guiaConteudo{ width:100%; max-width:900px; text-align:left; }
+    #closeManualBtn{
+      margin:30px 0 auto; padding:15px 40px; border-radius:30px; border:none; color:#fff; font-weight:700; cursor:pointer; font-size:20px;
+      background:linear-gradient(180deg,#3ddc84,#1fa85a); box-shadow:0 4px 0 #14753d; font-family:var(--z-font-ui); transition:transform .12s, filter .2s;
+    }
     #closeManualBtn:hover{ filter:brightness(1.1); transform:translateY(-2px); }
 
     /* configurações */
-    #configPanel h2{ font-family:'Arial Black','Segoe UI',sans-serif; letter-spacing:3px; display:flex; align-items:center; gap:12px; }
+    #configPanel h2{ color:#2ecc71; font-size:36px; margin:0 0 20px; font-weight:700; text-shadow:0 0 15px rgba(46,204,113,.5); font-family:var(--z-font-title); letter-spacing:3px; display:flex; align-items:center; gap:12px; }
     #configPanel h2 svg{ width:34px; height:34px; color:var(--z-green); filter:drop-shadow(0 0 8px rgba(46,204,113,.6)); animation:zSpin 14s linear infinite; }
     @keyframes zSpin{ to{transform:rotate(360deg)} }
-    #configPanel > div{
-      background:linear-gradient(180deg, rgba(22,33,52,.96), rgba(11,17,28,.98)) !important;
-      border:1px solid rgba(46,204,113,.38) !important;
+    .z-config-card{
+      width:100%; max-width:450px; text-align:left; padding:22px; border-radius:22px;
+      display:flex; flex-direction:column; gap:14px; box-sizing:border-box;
+      background:linear-gradient(180deg, rgba(22,33,52,.96), rgba(11,17,28,.98));
+      border:1px solid rgba(46,204,113,.38);
       box-shadow:0 24px 60px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.08);
     }
     .z-set{ background:rgba(0,0,0,.30); border:1px solid rgba(255,255,255,.09); border-left:3px solid rgba(46,204,113,.65); border-radius:16px; padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
@@ -180,64 +253,125 @@
     .z-set-name svg{ width:21px; height:21px; color:var(--z-green); flex:none; }
     .z-vol{ display:flex; align-items:center; gap:10px; font-size:12px; color:#8aa0b6; }
     .z-vol svg{ width:16px; height:16px; opacity:.75; flex:none; }
+    .z-vol-label{ min-width:36px; text-align:right; font-weight:800; color:#dfe9f3; }
     #configPanel input[type=checkbox]{
-      -webkit-appearance:none; appearance:none; width:50px !important; height:28px !important; border-radius:20px; background:#34414f;
+      -webkit-appearance:none; appearance:none; width:50px; height:28px; border-radius:20px; background:#34414f;
       position:relative; cursor:pointer; transition:background .2s; flex:none; border:1px solid rgba(255,255,255,.15); outline:none;
     }
     #configPanel input[type=checkbox]::after{ content:""; position:absolute; top:2px; left:2px; width:22px; height:22px; border-radius:50%;
       background:#fff; box-shadow:0 2px 5px rgba(0,0,0,.4); transition:transform .2s; }
     #configPanel input[type=checkbox]:checked{ background:var(--z-green); }
     #configPanel input[type=checkbox]:checked::after{ transform:translateX(22px); }
-    #configPanel input[type=range]{ -webkit-appearance:none; appearance:none; height:8px; border-radius:6px; background:rgba(255,255,255,.14); outline:none; }
+    #configPanel input[type=range]{ -webkit-appearance:none; appearance:none; flex:1; height:8px; border-radius:6px; background:rgba(255,255,255,.14); outline:none; cursor:pointer; }
     #configPanel input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:20px; height:20px; border-radius:50%; background:#fff; border:3px solid var(--z-green); box-shadow:0 2px 6px rgba(0,0,0,.5); cursor:pointer; }
     #configPanel input[type=range]::-moz-range-thumb{ width:16px; height:16px; border-radius:50%; background:#fff; border:3px solid var(--z-green); cursor:pointer; }
     #layoutSelect{
-      border-radius:12px !important; background-color:#0f1928 !important; font-weight:700;
-      border:1.5px solid rgba(255,255,255,.16) !important;
-      appearance:none; -webkit-appearance:none; padding-right:36px !important;
+      width:100%; padding:12px 36px 12px 12px; font-size:16px; color:#fff; cursor:pointer; outline:none;
+      border-radius:12px; background-color:#0f1928; font-weight:700;
+      border:1.5px solid rgba(255,255,255,.16);
+      appearance:none; -webkit-appearance:none;
       background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232ecc71' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
       background-repeat:no-repeat; background-position:right 12px center; background-size:16px;
     }
-    #layoutSelect:focus{ border-color:var(--z-green) !important; box-shadow:0 0 0 3px rgba(46,204,113,.2); }
-    #closeConfigBtn{ background:linear-gradient(180deg,#3ddc84,#1fa85a) !important; box-shadow:0 4px 0 #14753d !important; font-family:inherit; letter-spacing:.5px; }
+    #layoutSelect:focus{ border-color:var(--z-green); box-shadow:0 0 0 3px rgba(46,204,113,.2); }
+    #configFullscreenBtn{
+      padding:8px 14px; border-radius:12px; border:1px solid rgba(46,204,113,.55);
+      background:rgba(46,204,113,.16); color:#eef3f7; font-size:13px; font-weight:800;
+      font-family:var(--z-font-ui); cursor:pointer; display:inline-flex; align-items:center; gap:6px;
+      transition:background .18s, border-color .18s, transform .12s;
+    }
+    #configFullscreenBtn svg{ width:15px; height:15px; }
+    #configFullscreenBtn:hover{ background:rgba(46,204,113,.28); transform:translateY(-1px); }
+    #configFullscreenBtn.is-active{ background:linear-gradient(180deg,#3ddc84,#1fa85a); border-color:#3ddc84; color:#fff; }
+    #configFullscreenBtn:disabled{ opacity:.45; cursor:not-allowed; transform:none; }
+
+    #closeConfigBtn{
+      margin-top:28px; padding:15px 50px; border-radius:40px; border:none; color:#fff; font-weight:700; cursor:pointer; font-size:22px; transition:.3s;
+      background:linear-gradient(180deg,#3ddc84,#1fa85a); box-shadow:0 4px 0 #14753d; font-family:var(--z-font-ui); letter-spacing:.5px;
+    }
     #closeConfigBtn:hover{ filter:brightness(1.1); transform:translateY(-2px); }
 
     /* clãs */
-    #clanPanel > div{
-      background:linear-gradient(180deg, rgba(22,34,54,.98), rgba(11,17,28,.99)) !important;
-      border:1.5px solid rgba(46,204,113,.55) !important;
+    .z-clan-card{
+      width:100%; max-width:440px; border-radius:20px; padding:22px;
+      display:flex; flex-direction:column; gap:14px; box-sizing:border-box;
+      background:linear-gradient(180deg, rgba(22,34,54,.98), rgba(11,17,28,.99));
+      border:1.5px solid rgba(46,204,113,.55);
       box-shadow:0 24px 64px rgba(0,0,0,.68), inset 0 1px 0 rgba(255,255,255,.08);
     }
-    .z-clan-title{ display:flex; align-items:center; gap:10px; margin:0; color:var(--z-green); font-size:21px; letter-spacing:2px; font-family:'Arial Black','Segoe UI',sans-serif; }
+    .z-clan-head{ display:flex; justify-content:space-between; align-items:center; }
+    .z-clan-title{ display:flex; align-items:center; gap:10px; margin:0; color:var(--z-green); font-size:21px; letter-spacing:2px; font-family:var(--z-font-title); }
     .z-clan-title svg{ width:26px; height:26px; flex:none; filter:drop-shadow(0 0 6px rgba(46,204,113,.5)); }
-    #closeClanBtn{ background:linear-gradient(180deg,#ef5b4c,#c93729) !important; box-shadow:0 2px 0 #8a2016; transition:filter .2s, transform .12s; font-family:inherit; }
-    #leaveClanBtn{ background:linear-gradient(180deg,#ef5b4c,#c93729) !important; box-shadow:0 3px 0 #8a2016; font-family:inherit; }
+    #clanErrorMsg{ color:#ff6b6b; font-size:13px; font-weight:700; text-align:center; }
+    #closeClanBtn{ border:none; color:#fff; border-radius:10px; padding:6px 14px; font-weight:700; cursor:pointer; background:linear-gradient(180deg,#ef5b4c,#c93729); box-shadow:0 2px 0 #8a2016; transition:filter .2s, transform .12s; font-family:var(--z-font-ui); }
+    #leaveClanBtn{ border:none; color:#fff; padding:10px; border-radius:12px; font-weight:700; cursor:pointer; font-size:15px; background:linear-gradient(180deg,#ef5b4c,#c93729); box-shadow:0 3px 0 #8a2016; font-family:var(--z-font-ui); }
     #closeClanBtn:hover, #leaveClanBtn:hover, #createClanBtn:hover{ filter:brightness(1.12); transform:translateY(-1px); }
-    #clanGuestView > div:first-child{
-      background:rgba(0,0,0,.28) !important; border:1px solid rgba(255,255,255,.09);
-      border-top:2.5px solid rgba(241,196,15,.65); border-radius:14px !important; padding:14px !important;
+
+    #clanMemberView, #clanGuestView{ flex-direction:column; gap:12px; }
+    #clanGuestView{ display:flex; }
+    .z-clan-create{
+      display:flex; flex-direction:column; gap:8px;
+      background:rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.09);
+      border-top:2.5px solid rgba(241,196,15,.65); border-radius:14px; padding:14px;
     }
-    #clanTagInput, #clanNameInput{ background:#0f1928 !important; border:1.5px solid rgba(255,255,255,.16) !important; border-radius:10px !important; padding:10px !important; }
-    #clanTagInput:focus, #clanNameInput:focus{ outline:none; border-color:var(--z-green) !important; box-shadow:0 0 0 3px rgba(46,204,113,.2); }
-    #createClanBtn{ background:linear-gradient(180deg,#3ddc84,#1fa85a) !important; box-shadow:0 3px 0 #14753d; font-family:inherit; padding:10px !important; }
-    #clanMemberView > div:first-child{
-      background:linear-gradient(160deg, rgba(46,204,113,.16), rgba(14,22,36,.75)) !important;
-      border:1px solid rgba(46,204,113,.45) !important;
+    .z-clan-create-title{ font-weight:700; color:#f1c40f; font-size:14px; }
+    .z-clan-inputs{ display:flex; gap:8px; }
+    #clanTagInput, #clanNameInput{ background:#0f1928; border:1.5px solid rgba(255,255,255,.16); border-radius:10px; padding:10px; color:#fff; font-weight:700; }
+    #clanTagInput{ width:76px; text-transform:uppercase; text-align:center; }
+    #clanNameInput{ flex:1; }
+    #clanTagInput:focus, #clanNameInput:focus{ outline:none; border-color:var(--z-green); box-shadow:0 0 0 3px rgba(46,204,113,.2); }
+    #createClanBtn{ border:none; color:#fff; border-radius:10px; font-weight:700; cursor:pointer; background:linear-gradient(180deg,#3ddc84,#1fa85a); box-shadow:0 3px 0 #14753d; font-family:var(--z-font-ui); padding:10px; }
+
+    .z-clan-summary{
+      border-radius:12px; padding:12px; text-align:center;
+      background:linear-gradient(160deg, rgba(46,204,113,.16), rgba(14,22,36,.75));
+      border:1px solid rgba(46,204,113,.45);
     }
+    #myClanTitle{ font-size:20px; font-weight:700; color:#2ecc71; }
+    .z-clan-perks{ font-size:12px; color:#bdc3c7; margin-top:4px; }
+    .z-clan-list-label{ font-weight:700; color:#bdc3c7; font-size:14px; margin-bottom:6px; }
+    #clanRequestsBox{ max-height:130px; overflow-y:auto; flex-direction:column; gap:6px; }
+    #myClanMembers{ max-height:150px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
+    #clanListBox{ max-height:160px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
     #myClanMembers > div, #clanListBox > div{ border:1px solid rgba(255,255,255,.07); transition:background .15s; }
     #myClanMembers > div:hover, #clanListBox > div:hover{ background:rgba(255,255,255,.1) !important; }
 
-    /* game over */
-    #gameOver > div{ animation:zPop .45s cubic-bezier(.2,1.3,.4,1) both; }
+    /* game over (sem backdrop-filter sobre o canvas) */
+    #gameOver{
+      position:fixed; inset:0; z-index:var(--z-gameover);
+      background:radial-gradient(circle, rgba(95, 10, 10, 0.56) 0%, rgba(28, 0, 0, 0.88) 100%);
+      flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center;
+    }
+    .z-gameover-card{
+      background:rgba(18, 12, 14, 0.90); border:2px solid rgba(255, 77, 77, 0.65); border-radius:22px;
+      padding:28px 34px; max-width:520px; width:100%; box-shadow:0 12px 40px rgba(0,0,0,0.65); box-sizing:border-box;
+      animation:zPop .45s cubic-bezier(.2,1.3,.4,1) both;
+    }
     @keyframes zPop{ from{opacity:0; transform:scale(.88) translateY(10px)} to{opacity:1; transform:none} }
-    #gameOverTitle{ font-family:'Arial Black','Segoe UI',sans-serif; letter-spacing:2px; }
-    #restartBtn, #bedRespawnBtn{ transition:transform .12s, filter .2s; font-family:inherit; }
+    #gameOverTitle{ color:#ff4d4d; font-size:56px; margin:0 0 8px 0; text-shadow:0 0 18px rgba(255,50,50,0.6); font-family:var(--z-font-title); letter-spacing:2px; }
+    #deathCause{ display:inline-block; background:rgba(255,77,77,0.18); border:1px solid rgba(255,77,77,0.5); color:#ffb3b3; padding:7px 16px; border-radius:20px; font-size:17px; font-weight:700; margin-bottom:14px; }
+    #deathMsg{ font-size:21px; font-weight:700; color:#fff; margin:0 0 22px 0; line-height:1.45; }
+    .z-gameover-actions{ display:flex; flex-direction:column; gap:10px; align-items:center; }
+    #bedRespawnBtn{ background:#8e44ad; color:#fff; border:none; border-radius:30px; padding:14px 36px; font-size:21px; font-weight:700; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.4); }
+    #restartBtn{ background:#e74c3c; color:#fff; border:none; border-radius:30px; padding:14px 38px; font-size:21px; font-weight:700; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.4); }
+    #restartBtn, #bedRespawnBtn{ transition:transform .12s, filter .2s; font-family:var(--z-font-ui); }
     #restartBtn:hover, #bedRespawnBtn:hover{ filter:brightness(1.12); transform:translateY(-2px); }
 
-    /* toast / chat */
-    #clanRequestToast{ box-shadow:0 10px 30px rgba(0,0,0,.5); backdrop-filter:blur(6px); }
-    #chatContainer{ box-shadow:0 8px 26px rgba(0,0,0,.5); backdrop-filter:blur(6px); }
-
+    /* toast / chat (sem backdrop-filter sobre o canvas para manter 60 FPS) */
+    #clanRequestToast{
+      position:fixed; top:48px; left:50%; transform:translateX(-50%); z-index:var(--z-toast);
+      background:rgba(11,18,32,0.94); border:2px solid #f1c40f; border-radius:14px; padding:10px 14px;
+      color:#fff; flex-direction:column; gap:8px; min-width:260px; max-width:90vw;
+      box-shadow:0 10px 30px rgba(0,0,0,.5);
+    }
+    #chatContainer{
+      position:fixed; bottom:110px; left:50%; transform:translateX(-50%); z-index:var(--z-chat);
+      background:rgba(10,18,30,0.94); border:2px solid #2ecc71; border-radius:25px; padding:6px 12px;
+      gap:8px; align-items:center; width:min(90vw, 420px);
+      box-shadow:0 8px 26px rgba(0,0,0,.5);
+    }
+    #chatInput{ flex:1; background:transparent; border:none; outline:none; color:#fff; font-size:16px; }
+    #chatSendBtn{ background:#2ecc71; color:#fff; border:none; border-radius:18px; padding:6px 14px; font-weight:700; cursor:pointer; font-family:var(--z-font-ui); }
 
     /* ---------- manual (cartões) ---------- */
     .zm-grid{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
@@ -248,27 +382,36 @@
     .zm-row{ display:flex; gap:12px; align-items:center; padding:5px 0; font-size:14px; color:#dfe9f3; border-bottom:1px solid rgba(255,255,255,.07); }
     .zm-row:last-child{ border-bottom:none; }
     .zm-keys{ flex:none; min-width:120px; display:flex; gap:4px; align-items:center; }
-    .zm-k{ font:700 12px 'Segoe UI',Arial,sans-serif; color:#fff; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.28);
+    .zm-k{ font:700 12px var(--z-font-ui); color:#fff; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.28);
       border-bottom-width:3px; border-radius:6px; padding:2px 8px; }
     @media (max-width: 720px){ .zm-grid{ grid-template-columns:1fr; } }
 
     /* barras de rolagem dos painéis */
-    #manualPanel, #clanPanel *, #news-panel{ scrollbar-width:thin; scrollbar-color:rgba(46,204,113,.5) transparent; }
-    #manualPanel::-webkit-scrollbar, #clanPanel *::-webkit-scrollbar{ width:8px; }
-    #manualPanel::-webkit-scrollbar-thumb, #clanPanel *::-webkit-scrollbar-thumb{ background:rgba(46,204,113,.5); border-radius:6px; }
+    #manualPanel, #news-panel, #clanRequestsBox, #myClanMembers, #clanListBox{ scrollbar-width:thin; scrollbar-color:rgba(46,204,113,.5) transparent; }
+    #manualPanel::-webkit-scrollbar, #clanRequestsBox::-webkit-scrollbar, #myClanMembers::-webkit-scrollbar, #clanListBox::-webkit-scrollbar{ width:8px; }
+    #manualPanel::-webkit-scrollbar-thumb, #clanRequestsBox::-webkit-scrollbar-thumb, #myClanMembers::-webkit-scrollbar-thumb, #clanListBox::-webkit-scrollbar-thumb{ background:rgba(46,204,113,.5); border-radius:6px; }
     #closeManualBtn:active, #closeConfigBtn:active, #restartBtn:active, #bedRespawnBtn:active{ transform:translateY(2px); }
-    #deathTip{ display:none; margin:-8px 0 18px; padding:10px 14px; font-size:14px; font-weight:600; line-height:1.4; color:#f6e7a8;
+    #deathTip{ margin:-8px 0 18px; padding:10px 14px; font-size:14px; font-weight:600; line-height:1.4; color:#f6e7a8;
       background:rgba(241,196,15,.1); border:1px solid rgba(241,196,15,.35); border-radius:12px; }
 
     /* ---------- responsivo ---------- */
     @media (max-width: 860px){
-      #news-panel{ display:none !important; }
+      #container-central{
+        flex-direction:column-reverse !important;
+        padding:16px 0;
+        width:min(100%, 380px);
+      }
+      #overlay #news-panel{
+        width:100% !important;
+        max-width:360px;
+        max-height:none;
+      }
     }
     @media (max-height: 640px){
-      #main-panel{ padding:12px 14px; gap:6px !important; }
+      #overlay #main-panel{ padding:12px 14px; gap:6px; }
       #main-panel h1{ font-size:40px; }
       .z-tagline, .z-keys, .z-credit, .z-room-hint{ display:none; }
-      #startBtn{ font-size:20px; padding:11px 16px; }
+      #overlay #startBtn{ font-size:20px; padding:11px 16px; }
     }
     @media (prefers-reduced-motion: reduce){
       *, *::before, *::after{ animation-duration:.001s !important; animation-iteration-count:1 !important; }
@@ -286,7 +429,7 @@
     <div id="container-central">
 
       <div id="news-panel">
-        <div class="news-title">O QUE HÁ DE NOVO:</div>
+        <div class="news-title"><span class="z-live-dot" aria-hidden="true"></span>O QUE HÁ DE NOVO:</div>
 
         <div class="news-item">
           <div class="icon-box">🪦</div>
@@ -329,26 +472,29 @@
         </div>
       </div>
 
-      <div id="main-panel" style="display:flex; flex-direction:column; align-items:center; gap:9px;">
-        <h1>Zumi.io</h1>
+      <div id="main-panel">
+        <div class="z-logo-wrap">
+          <h1>Zumi.io</h1>
+        </div>
         <div class="z-tagline">Sobreviva à <b>noite</b></div>
 
         <div class="z-col">
           <div class="z-field">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
             <input
               id="playerNameInput"
               type="text"
               maxlength="16"
               placeholder="Seu nome (Zumi.io)"
+              aria-label="Seu nome no jogo"
               autocomplete="off"
             >
           </div>
-          <div id="nameErrorMsg" style="display:none; color:#ff6b6b; font-size:13px; font-weight:bold; text-align:center;"></div>
+          <div id="nameErrorMsg" style="display:none;"></div>
 
           <div class="z-field">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>
-            <select id="serverSelect">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>
+            <select id="serverSelect" aria-label="Selecionar servidor">
               <option value="brasil">🇧🇷 Brasil (América do Sul)</option>
               <option value="argentina">🇦🇷 Argentina (América do Sul)</option>
               <option value="eua">🇺🇸 Estados Unidos (América do Norte)</option>
@@ -359,56 +505,59 @@
         </div>
 
         <div class="z-btns">
-          <button id="startBtn">Começar Jogo</button>
-          <button id="manualBtn">Como Jogar</button>
+          <button id="startBtn" type="button">Começar Jogo</button>
+          <button id="manualBtn" type="button">Como Jogar</button>
         </div>
 
         <!-- SALA PRIVADA COM CÓDIGO -->
-        <div id="privateRoomBox" style="display:flex; flex-direction:column; gap:7px; box-sizing:border-box;">
+        <div id="privateRoomBox">
           <div class="z-room-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><rect x="16" y="11" width="6" height="5" rx="1.2"/><path d="M17.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><rect x="16" y="11" width="6" height="5" rx="1.2"/><path d="M17.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/></svg>
             SALA PRIVADA COM AMIGOS
           </div>
           <div class="z-room-hint">Crie uma sala e envie o código para seus amigos</div>
-          <div style="display:flex; gap:6px;">
+          <div class="z-room-row">
             <input
               id="privateCodeInput"
               type="text"
               maxlength="10"
               placeholder="Código (ex: ZUMI5)"
+              aria-label="Código da sala privada"
               autocomplete="off"
               autocapitalize="characters"
               spellcheck="false"
-              style="flex:1; min-width:0; padding:8px 10px; font-size:14px; font-weight:bold; text-transform:uppercase; text-align:center; background:rgba(15,25,40,0.9); color:#fff; outline:none;"
             >
             <button id="copyCodeBtn" type="button" title="Copiar código" aria-label="Copiar código">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
             </button>
-            <button id="joinPrivateBtn" style="padding:7px 13px; font-size:13px; font-weight:bold; border:none; background:#9b59b6; color:#fff; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+            <button id="joinPrivateBtn" type="button">
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
               Entrar
             </button>
           </div>
-          <button id="createPrivateBtn" style="width:100%; padding:9px 12px; font-size:14px; font-weight:bold; border:none; background:#e67e22; color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:7px;">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+          <button id="createPrivateBtn" type="button">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
             Criar Sala e Gerar Código
           </button>
         </div>
 
-        <!-- RECORDE + CONFIGURAÇÕES NO MENU -->
+        <!-- RECORDE + CONFIGURAÇÕES + TELA CHEIA NO MENU -->
         <div class="z-menu-foot">
           <div class="z-record-pill" title="Seu maior recorde de dias sobrevividos">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f1c40f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f1c40f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
             <span>Recorde: <b id="menuRecordDays">1</b>d</span>
           </div>
           <button id="menuConfigBtn" type="button" class="z-cfg-pill">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2ecc71" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2ecc71" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
             Configurações
+          </button>
+          <button id="fullscreenBtn" type="button" class="z-fs-pill" title="Tela Cheia" aria-label="Alternar Tela Cheia" aria-pressed="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
           </button>
         </div>
 
         <div class="z-keys" id="zKeys">
-          <span><kbd>WASD</kbd> mover</span>
+          <span id="zMoveKey"><kbd>WASD</kbd> mover</span>
           <span><kbd>Shift</kbd> correr</span>
           <span><kbd>C</kbd> criar</span>
           <span><kbd>E</kbd> inventário</span>
@@ -419,41 +568,41 @@
 
     </div>
 
-    <div id="manualPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:20; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center; overflow-y: auto;">
-      <h2 style="color:#2ecc71; font-size: 40px; margin-bottom:10px;">COMO JOGAR</h2>
-      <div id="guiaConteudo" style="width: 100%; max-width: 900px; text-align: left;"></div>
-      <button id="closeManualBtn" style="margin-top:30px; background:#2ecc71; padding: 15px 40px; border-radius: 30px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 20px;">ENTENDI!</button>
+    <div id="manualPanel" role="dialog" aria-modal="true" aria-labelledby="manualTitle" style="display:none;">
+      <h2 id="manualTitle">COMO JOGAR</h2>
+      <div id="guiaConteudo"></div>
+      <button id="closeManualBtn" type="button">ENTENDI!</button>
     </div>
 
   </div>
 
   <!-- TELA DE GAME OVER -->
-  <div id="gameOver" style="display:none; position:fixed; inset:0; z-index:9998; background:radial-gradient(circle, rgba(110, 10, 10, 0.34) 0%, rgba(45, 0, 0, 0.78) 100%); backdrop-filter:blur(2px); flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center;">
-    <div style="background:rgba(18, 12, 14, 0.78); border:2px solid rgba(255, 77, 77, 0.65); border-radius:22px; padding:28px 34px; max-width:520px; width:100%; box-shadow:0 12px 40px rgba(0,0,0,0.65);">
-      <h1 id="gameOverTitle" style="color:#ff4d4d; font-size:56px; margin:0 0 8px 0; text-shadow:0 0 18px rgba(255,50,50,0.6);">VOCÊ MORREU!</h1>
-      <div id="deathCause" style="display:inline-block; background:rgba(255,77,77,0.18); border:1px solid rgba(255,77,77,0.5); color:#ffb3b3; padding:7px 16px; border-radius:20px; font-size:17px; font-weight:bold; margin-bottom:14px;">💀 Causa desconhecida</div>
-      <p id="deathMsg" style="font-size:21px; font-weight:bold; color:#fff; margin:0 0 22px 0; line-height:1.45;"></p>
-      <div id="deathTip"></div>
-      <div style="display:flex; flex-direction:column; gap:10px; align-items:center;">
-        <button id="bedRespawnBtn" onclick="renascerNaCama()" style="display:none; background:#8e44ad; color:white; border:none; border-radius:30px; padding:14px 36px; font-size:21px; font-weight:bold; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.4);">🛏️ Voltar para a Cama</button>
-        <button id="restartBtn" onclick="location.reload()" style="background:#e74c3c; color:white; border:none; border-radius:30px; padding:14px 38px; font-size:21px; font-weight:bold; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.4);">Tentar Novamente</button>
+  <div id="gameOver" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle" style="display:none;">
+    <div class="z-gameover-card">
+      <h1 id="gameOverTitle">VOCÊ MORREU!</h1>
+      <div id="deathCause">💀 Causa desconhecida</div>
+      <p id="deathMsg"></p>
+      <div id="deathTip" style="display:none;"></div>
+      <div class="z-gameover-actions">
+        <button id="bedRespawnBtn" type="button" onclick="renascerNaCama()" style="display:none;">🛏️ Voltar para a Cama</button>
+        <button id="restartBtn" type="button" onclick="location.reload()">Tentar Novamente</button>
       </div>
     </div>
   </div>
 
   <!-- PAINEL DE CONFIGURAÇÕES -->
-  <div id="configPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:9999; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center;">
-      <h2 style="color:#2ecc71; font-size: 36px; margin:0 0 20px; font-weight: bold; text-shadow: 0 0 15px rgba(46,204,113,0.5);">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  <div id="configPanel" role="dialog" aria-modal="true" aria-labelledby="configTitle" style="display:none;">
+      <h2 id="configTitle">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         CONFIGURAÇÃO
       </h2>
-      <div style="width: 100%; max-width: 450px; text-align: left; background: rgba(255,255,255,0.05); padding: 22px; border-radius: 22px; border: 1px solid rgba(255,255,255,0.1); display:flex; flex-direction:column; gap:14px; box-sizing:border-box;">
+      <div class="z-config-card">
           <div class="z-set">
               <label for="layoutSelect" class="z-set-name">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
                 Layout do Teclado
               </label>
-              <select id="layoutSelect" style="width: 100%; padding: 12px; font-size: 16px; border: 1px solid rgba(255,255,255,0.2); background: #1c2833; color: white; cursor: pointer; outline: none;">
+              <select id="layoutSelect">
                   <option value="QWERTY">Padrão WASD (QWERTY)</option>
                   <option value="AZERTY">ZQSD (AZERTY - Europeu)</option>
               </select>
@@ -462,98 +611,113 @@
           <div class="z-set">
               <div class="z-set-head">
                   <label for="musicToggle" class="z-set-name">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
                     Música de Fundo
                   </label>
                   <input type="checkbox" id="musicToggle" checked>
               </div>
               <div class="z-vol">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/></svg>
-                  <input type="range" id="musicVolume" min="0" max="100" value="80" style="flex:1; cursor:pointer;">
-                  <span id="musicVolLabel" style="min-width:36px; text-align:right; font-weight:800; color:#dfe9f3;">80%</span>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/></svg>
+                  <input type="range" id="musicVolume" min="0" max="100" value="80" aria-label="Volume da música">
+                  <span id="musicVolLabel" class="z-vol-label">80%</span>
               </div>
           </div>
 
           <div class="z-set">
               <div class="z-set-head">
                   <label for="sfxToggle" class="z-set-name">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
                     Efeitos Sonoros (SFX)
                   </label>
                   <input type="checkbox" id="sfxToggle" checked>
               </div>
               <div class="z-vol">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/></svg>
-                  <input type="range" id="sfxVolume" min="0" max="100" value="85" style="flex:1; cursor:pointer;">
-                  <span id="sfxVolLabel" style="min-width:36px; text-align:right; font-weight:800; color:#dfe9f3;">85%</span>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/></svg>
+                  <input type="range" id="sfxVolume" min="0" max="100" value="85" aria-label="Volume dos efeitos sonoros">
+                  <span id="sfxVolLabel" class="z-vol-label">85%</span>
+              </div>
+          </div>
+
+          <div class="z-set">
+              <div class="z-set-head">
+                  <span class="z-set-name">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                    Modo Tela Cheia
+                  </span>
+                  <button id="configFullscreenBtn" type="button" aria-pressed="false">
+                    <span id="fsLabel">Ativar</span>
+                  </button>
               </div>
           </div>
       </div>
 
-      <button id="closeConfigBtn" style="margin-top:28px; background:#2ecc71; padding: 15px 50px; border-radius: 40px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 22px; transition: 0.3s; box-shadow: 0 5px 15px rgba(0,0,0,0.3);">SALVAR E VOLTAR</button>
+      <button id="closeConfigBtn" type="button">SALVAR E VOLTAR</button>
   </div>
 
   <!-- PAINEL DE CLÃS -->
-  <div id="clanPanel" style="display:none; position:fixed; inset:0; background:rgba(11, 18, 32, 0.72); z-index:9999; padding:20px; color:white; flex-direction:column; align-items:center; justify-content:center;">
-    <div style="width:100%; max-width:440px; background:rgba(18,28,44,0.97); border:2px solid #2ecc71; border-radius:20px; padding:22px; display:flex; flex-direction:column; gap:14px; box-sizing:border-box;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h2 class="z-clan-title">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+  <div id="clanPanel" role="dialog" aria-modal="true" aria-labelledby="clanTitle" style="display:none;">
+    <div class="z-clan-card">
+      <div class="z-clan-head">
+        <h2 id="clanTitle" class="z-clan-title">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
           CLÃS / EQUIPES
         </h2>
-        <button id="closeClanBtn" style="background:#e74c3c; border:none; color:#fff; border-radius:10px; padding:6px 14px; font-weight:bold; cursor:pointer;">Fechar</button>
+        <button id="closeClanBtn" type="button">Fechar</button>
       </div>
 
-      <div id="clanErrorMsg" style="display:none; color:#ff6b6b; font-size:13px; font-weight:bold; text-align:center;"></div>
+      <div id="clanErrorMsg" style="display:none;"></div>
 
       <!-- Quando o jogador já está em um clã -->
-      <div id="clanMemberView" style="display:none; flex-direction:column; gap:12px;">
-        <div style="background:rgba(46,204,113,0.15); border:1px solid #2ecc71; border-radius:12px; padding:12px; text-align:center;">
-          <div id="myClanTitle" style="font-size:20px; font-weight:bold; color:#2ecc71;"></div>
-          <div id="clanRequestsBox" style="display:none; max-height:130px; overflow-y:auto; flex-direction:column; gap:6px;"></div>
-          <div style="font-size:12px; color:#bdc3c7; margin-top:4px;">Sem fogo amigo · Aliados visíveis no minimapa · Atravessam seus portões</div>
+      <div id="clanMemberView" style="display:none;">
+        <div class="z-clan-summary">
+          <div id="myClanTitle"></div>
+          <div id="clanRequestsBox" style="display:none;"></div>
+          <div class="z-clan-perks">Sem fogo amigo · Aliados visíveis no minimapa · Atravessam seus portões</div>
         </div>
-        <div id="myClanMembers" style="max-height:150px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
-        <button id="leaveClanBtn" style="background:#e74c3c; border:none; color:#fff; padding:10px; border-radius:12px; font-weight:bold; cursor:pointer; font-size:15px;">Sair do Clã</button>
+        <div id="myClanMembers"></div>
+        <button id="leaveClanBtn" type="button">Sair do Clã</button>
       </div>
 
       <!-- Quando o jogador NÃO está em nenhum clã -->
-      <div id="clanGuestView" style="display:flex; flex-direction:column; gap:12px;">
-        <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:12px; display:flex; flex-direction:column; gap:8px;">
-          <div style="font-weight:bold; color:#f1c40f; font-size:14px;">Criar Novo Clã:</div>
-          <div style="display:flex; gap:8px;">
-            <input id="clanTagInput" type="text" maxlength="4" placeholder="TAG" autocomplete="off" style="width:76px; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.25); background:#1c2833; color:#fff; font-weight:bold; text-transform:uppercase; text-align:center;">
-            <input id="clanNameInput" type="text" maxlength="14" placeholder="Nome do Clã" autocomplete="off" style="flex:1; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.25); background:#1c2833; color:#fff; font-weight:bold;">
+      <div id="clanGuestView">
+        <div class="z-clan-create">
+          <div class="z-clan-create-title">Criar Novo Clã:</div>
+          <div class="z-clan-inputs">
+            <input id="clanTagInput" type="text" maxlength="4" placeholder="TAG" aria-label="Tag do clã" autocomplete="off">
+            <input id="clanNameInput" type="text" maxlength="14" placeholder="Nome do Clã" aria-label="Nome do clã" autocomplete="off">
           </div>
-          <button id="createClanBtn" style="background:#2ecc71; border:none; color:#fff; padding:9px; border-radius:10px; font-weight:bold; cursor:pointer;">Criar Clã</button>
+          <button id="createClanBtn" type="button">Criar Clã</button>
         </div>
 
         <div>
-          <div style="font-weight:bold; color:#bdc3c7; font-size:14px; margin-bottom:6px;">Clãs na Sala:</div>
-          <div id="clanListBox" style="max-height:160px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+          <div class="z-clan-list-label">Clãs na Sala:</div>
+          <div id="clanListBox"></div>
         </div>
       </div>
     </div>
   </div>
 
   <!-- AVISO FLUTUANTE DE PEDIDO DE CLÃ (PARA O LÍDER) -->
-  <div id="clanRequestToast" style="display:none; position:fixed; top:48px; left:50%; transform:translateX(-50%); z-index:9997; background:rgba(11,18,32,0.88); border:2px solid #f1c40f; border-radius:14px; padding:10px 14px; color:#fff; flex-direction:column; gap:8px; min-width:260px; max-width:90vw;"></div>
+  <div id="clanRequestToast" role="status" aria-live="polite" style="display:none;"></div>
 
   <!-- CHAT RÁPIDO IN-GAME -->
-  <div id="chatContainer" style="display:none; position:fixed; bottom:110px; left:50%; transform:translateX(-50%); z-index:9998; background:rgba(10,18,30,0.88); border:2px solid #2ecc71; border-radius:25px; padding:6px 12px; gap:8px; align-items:center; width:min(90vw, 420px);">
-    <input id="chatInput" type="text" maxlength="80" placeholder="Digite sua mensagem..." autocomplete="off" style="flex:1; background:transparent; border:none; outline:none; color:#fff; font-size:16px;">
-    <button id="chatSendBtn" style="background:#2ecc71; color:#fff; border:none; border-radius:18px; padding:6px 14px; font-weight:bold; cursor:pointer;">Enviar</button>
+  <div id="chatContainer" style="display:none;">
+    <input id="chatInput" type="text" maxlength="80" placeholder="Digite sua mensagem..." aria-label="Mensagem no chat" autocomplete="off">
+    <button id="chatSendBtn" type="button">Enviar</button>
   </div>
 
-  <!-- Pequenos extras de UI (não mexem na lógica do jogo) -->
+  <!-- Extras de UI (não mexem na lógica do jogo) -->
   <script>
   (function () {
     var $ = function (id) { return document.getElementById(id); };
     var safe = function (fn) { try { return fn(); } catch (e) {} };
 
-    // vagalumes do menu
+    // Vagalumes do menu (respeita prefers-reduced-motion)
     safe(function () {
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       var box = $("z-flies"), n = window.innerWidth < 700 ? 8 : 16;
+      if (!box) return;
+      var frag = document.createDocumentFragment();
       for (var i = 0; i < n; i++) {
         var f = document.createElement("i");
         f.className = "z-fly";
@@ -562,19 +726,21 @@
         f.style.setProperty("--d", (9 + Math.random() * 9).toFixed(1) + "s");
         f.style.setProperty("--dl", (-Math.random() * 12).toFixed(1) + "s");
         f.style.setProperty("--dx", (Math.random() * 120 - 60).toFixed(0) + "px");
-        box.appendChild(f);
+        frag.appendChild(f);
       }
+      box.appendChild(frag);
     });
-    
-    // mostra recorde salvo no menu
+
+    // Mostra recorde salvo no menu
     safe(function () {
       var rec = $("menuRecordDays");
       if (rec) rec.textContent = localStorage.getItem("zumi_record_dias") || "1";
     });
 
-    // lembra nome e servidor
+    // Lembra nome e servidor
     safe(function () {
       var nome = $("playerNameInput"), srv = $("serverSelect");
+      if (!nome || !srv) return;
       var n = localStorage.getItem("zumi_player_name");
       if (n && !nome.value) nome.value = n;
       var s = localStorage.getItem("zumi_server");
@@ -583,33 +749,145 @@
       srv.addEventListener("change", function () { safe(function () { localStorage.setItem("zumi_server", srv.value); }); });
     });
 
-    // código da sala: só letras/números em maiúsculo + botão copiar
+    // Código da sala: só letras/números em maiúsculo + botão copiar
     safe(function () {
       var code = $("privateCodeInput"), btn = $("copyCodeBtn");
+      if (!code || !btn) return;
       code.addEventListener("input", function () {
         var p = code.selectionStart;
-        code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+        code.value = code.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "");
         safe(function () { code.setSelectionRange(p, p); });
       });
       btn.addEventListener("click", function () {
         var v = code.value.trim();
-        if (!v) { code.focus(); return; }
-        var feito = function () { btn.classList.add("ok"); setTimeout(function () { btn.classList.remove("ok"); }, 1100); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(feito, function () { code.select(); document.execCommand("copy"); feito(); });
-        else { code.select(); document.execCommand("copy"); feito(); }
+        if (!v) {
+          code.classList.remove("err");
+          btn.classList.remove("err");
+          void code.offsetWidth;
+          code.classList.add("err");
+          btn.classList.add("err");
+          code.focus();
+          setTimeout(function () {
+            code.classList.remove("err");
+            btn.classList.remove("err");
+          }, 900);
+          return;
+        }
+        var feito = function () {
+          btn.classList.add("ok");
+          setTimeout(function () { btn.classList.remove("ok"); }, 1100);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(v).then(feito, function () {
+            code.select();
+            safe(function () { document.execCommand("copy"); });
+            feito();
+          });
+        } else {
+          code.select();
+          safe(function () { document.execCommand("copy"); });
+          feito();
+        }
       });
     });
 
-    // porcentagem ao lado dos volumes
+    // Porcentagem dos volumes + sincronia de layout (WASD/ZQSD) com um único Observer
     safe(function () {
-      [["musicVolume", "musicVolLabel"], ["sfxVolume", "sfxVolLabel"]].forEach(function (p) {
-        var r = $(p[0]), l = $(p[1]);
-        var up = function () { l.textContent = r.value + "%"; r.style.background = "linear-gradient(90deg,#2ecc71 " + r.value + "%,rgba(255,255,255,.14) " + r.value + "%)"; };
-        r.addEventListener("input", up); up();
-        // o jogo ajusta o valor por código ao abrir o painel: sincroniza quando o painel aparece
-        var painel = $("configPanel");
-        new MutationObserver(up).observe(painel, { attributes: true, attributeFilter: ["style"] });
+      var sliders = [
+        { r: $("musicVolume"), l: $("musicVolLabel") },
+        { r: $("sfxVolume"), l: $("sfxVolLabel") }
+      ];
+      var updateSlider = function (item) {
+        if (!item.r || !item.l) return;
+        item.l.textContent = item.r.value + "%";
+        item.r.style.background = "linear-gradient(90deg,#2ecc71 " + item.r.value + "%,rgba(255,255,255,.14) " + item.r.value + "%)";
+      };
+      sliders.forEach(function (item) {
+        if (!item.r) return;
+        item.r.addEventListener("input", function () { updateSlider(item); });
+        updateSlider(item);
       });
+
+      var layoutSel = $("layoutSelect");
+      var moveKeyEl = $("zMoveKey");
+      var updateKeyHint = function () {
+        if (!layoutSel || !moveKeyEl) return;
+        var k = layoutSel.value === "AZERTY" ? "ZQSD" : "WASD";
+        moveKeyEl.innerHTML = "<kbd>" + k + "</kbd> mover";
+      };
+      if (layoutSel) {
+        layoutSel.addEventListener("change", updateKeyHint);
+        updateKeyHint();
+      }
+
+      var painel = $("configPanel");
+      if (painel) {
+        new MutationObserver(function () {
+          if (painel.style.display !== "none") {
+            sliders.forEach(updateSlider);
+            updateKeyHint();
+          }
+        }).observe(painel, { attributes: true, attributeFilter: ["style"] });
+      }
+    });
+
+    // Botões de Tela Cheia (menu + painel de configurações)
+    safe(function () {
+      var menuFsBtn = $("fullscreenBtn");
+      var cfgFsBtn = $("configFullscreenBtn");
+      var fsLabel = $("fsLabel");
+      var docEl = document.documentElement;
+
+      var iconEnter = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
+      var iconExit = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>';
+
+      var requestFs = docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.mozRequestFullScreen || docEl.msRequestFullscreen;
+      var fsEnabled = (document.fullscreenEnabled !== false && document.webkitFullscreenEnabled !== false);
+      var supported = !!(requestFs && fsEnabled);
+
+      var getFsElement = function () {
+        return document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement || null;
+      };
+
+      var syncFsUI = function () {
+        var ativo = !!getFsElement();
+        if (menuFsBtn) {
+          menuFsBtn.classList.toggle("is-active", ativo);
+          menuFsBtn.setAttribute("aria-pressed", ativo ? "true" : "false");
+          menuFsBtn.title = !supported ? "Tela cheia não suportada neste navegador" : (ativo ? "Sair da Tela Cheia" : "Tela Cheia");
+          menuFsBtn.innerHTML = ativo ? iconExit : iconEnter;
+          menuFsBtn.disabled = !supported;
+        }
+        if (cfgFsBtn && fsLabel) {
+          cfgFsBtn.classList.toggle("is-active", ativo);
+          cfgFsBtn.setAttribute("aria-pressed", ativo ? "true" : "false");
+          fsLabel.textContent = !supported ? "Indisponível" : (ativo ? "Ativada" : "Ativar");
+          cfgFsBtn.disabled = !supported;
+        }
+      };
+
+      var toggleFullscreen = function () {
+        if (!supported) return;
+        try {
+          if (!getFsElement()) {
+            var p = requestFs.call(docEl);
+            if (p && typeof p.catch === "function") p.catch(function () {});
+          } else {
+            var exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
+            if (exitFs) {
+              var p2 = exitFs.call(document);
+              if (p2 && typeof p2.catch === "function") p2.catch(function () {});
+            }
+          }
+        } catch (e) {}
+      };
+
+      if (menuFsBtn) menuFsBtn.addEventListener("click", toggleFullscreen);
+      if (cfgFsBtn) cfgFsBtn.addEventListener("click", toggleFullscreen);
+
+      document.addEventListener("fullscreenchange", syncFsUI);
+      document.addEventListener("webkitfullscreenchange", syncFsUI);
+      syncFsUI();
     });
   })();
   </script>

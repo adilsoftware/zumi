@@ -60,7 +60,7 @@ export function provocarOnca(j, quem, now) {
   } else if (!(j.provoker && j.provoker.kind === "player" && quem.kind === "zombie")) {
     j.provoker = quem;
   }
-  if (j.mode === "wander" || j.mode === "chase" || j.mode === "alert" || j.mode === "finish" || j.mode === "feed" || (j.mode === "crouch" && j.leapKind === "rabbit")) {
+  if (j.mode === "wander" || j.mode === "chase" || j.mode === "alert" || j.mode === "finish" || j.mode === "feed" || j.mode === "go_bush" || j.mode === "bush_rest" || (j.mode === "crouch" && j.leapKind === "rabbit")) {
     j.chasePid = null;
     mudarModo(j, "serious", now);
   }
@@ -285,6 +285,8 @@ function tick(j, env) {
     const contatoMato = alvoP && !alvoP.inCabin && alvoP.hidden && distP <= j.r + (alvoP.r || 20) + 12;
     const abertoPerto = alvoP && !alvoP.inCabin && !alvoP.hidden && distP < 240;
     if (contatoMato || abertoPerto) {
+      j.inBush = false;
+      j.shelterBush = null;
       j.mode = "alert";
       j.angle = atan(alvoP.y - j.y, alvoP.x - j.x);
       if (distP <= j.r + (alvoP.r || 20) + 16 && j.biteCooldown <= 0) {
@@ -306,7 +308,7 @@ function tick(j, env) {
         andar(j, j.angle, Math.min(j.speed, 3.4), env);
       } else {
         j.inBush = true;
-        j.mode = "bush_rest";
+        j.mode = "wander"; // mantém tick de filhote rodando sem travar em bush_rest sem shelterBush
         if (j.hp < j.maxHp) j.hp = Math.min(j.maxHp, j.hp + 0.06 * dt);
       }
       return;
@@ -420,8 +422,14 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
   const { now, dt, acoes } = env;
   const arb = j.shelterBush;
   if (!arb || (env.arbustoVivo && !env.arbustoVivo(arb))) {
+    j.inBush = false;
     j.bushCooldownAt = now + 10000;
     mudarModo(j, "wander", now);
+    return;
+  }
+  if (hip(arb.x - j.x, arb.y - j.y) > (arb.r || 40) + 18) {
+    j.inBush = false;
+    mudarModo(j, "go_bush", now, 8000);
     return;
   }
   j.inBush = true;

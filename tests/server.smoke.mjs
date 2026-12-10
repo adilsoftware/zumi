@@ -31,6 +31,8 @@ console.log("world-init: seed", init?.dados.seed, "| estruturas", init?.dados.st
 ok(Number.isFinite(init?.dados.seed), "seed inválida");
 ok(Array.isArray(init?.dados.tocas), "world-init sem lista de tocas");
 ok(Array.isArray(init?.dados.plantations), "world-init sem plantações");
+ok(Array.isArray(init?.dados.burningTrees), "world-init sem burningTrees");
+ok(Array.isArray(init?.dados.damagedResources), "world-init sem damagedResources");
 
 // jogador se posiciona no meio do mapa e o mundo roda 11 minutos (vira dia/noite, nasce zumbi)
 s1.receber("player-movement", { x: 13000, y: 9000, angle: 0, weapon: 0, hp: 100, maxHp: 100, dead: false, hidden: false, inCabin: false, name: "Teste" });
@@ -67,5 +69,23 @@ ok(wl.length > 100, "poucos wildlife-update (pássaros/peixes por proximidade)")
 ok(wl.every(r => Array.isArray(r.dados.birds) && Array.isArray(r.dados.fish)), "wildlife-update malformado");
 console.log("máximo de zumbis vivos ao mesmo tempo:", maxZumbis);
 ok(maxZumbis > 0, "nenhum zumbi nasceu");
+
+// teste de reconexão (queda de internet): preserva posição, clã e posse de estruturas
+const s2 = io.conectar("jogador2");
+s2.receber("join-server", { serverId: "brasil", name: "Reconn", sessionToken: "tok_reconn_999" });
+s2.receber("player-movement", { x: 4500, y: 4600, angle: 0, hp: 72, maxHp: 100, daysSurvived: 4, kills: 3 });
+s2.receber("create-clan", { tag: "REC", name: "Reconex" });
+s2.receber("place-structure", { id: "bed_reconn_1", type: "bed", x: 4520, y: 4600, r: 26, hp: 250, maxHp: 250 });
+s2.receber("disconnect");
+
+const s2b = io.conectar("jogador2_novo");
+s2b.receber("join-server", { serverId: "brasil", name: "Reconn", sessionToken: "tok_reconn_999" });
+const init2 = s2b.recebidos.find(r => r.ev === "world-init");
+ok(init2?.dados.restoredPlayer?.x === 4500 && init2?.dados.restoredPlayer?.hp === 72, "reconexão não restaurou posição/HP");
+const claRec = init2?.dados.clans?.find(c => c.tag === "REC");
+ok(claRec && claRec.ownerId === "jogador2_novo", "reconexão não manteve liderança/vaga no clã");
+const camaRec = init2?.dados.structures?.find(st => st.id === "bed_reconn_1");
+ok(camaRec && camaRec.ownerId === "jogador2_novo", "reconexão não reatribuiu dono da estrutura");
+
 console.log(falhas === 0 && erros.length === 0 ? "\n✅ SERVIDOR SOBE E RODA 11 MIN SEM ERRO" : `\n❌ ${falhas} falhas, ${erros.length} exceções`);
 process.exit(falhas === 0 && erros.length === 0 ? 0 : 1);

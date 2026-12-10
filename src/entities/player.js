@@ -43,11 +43,15 @@ export const player = {
   foodCooldown: 0,
   wood: 0, 
   feather: 0,
-arrows: 0,
+  arrows: 0,
   stone: 0,
+  coal: 0,
   iron: 0,
-  gold: 0, 
+  gold: 0,
+  diamond: 0,
+  jaguar_pelt: 0,
   sticks: 0,
+  coat: null,
   dead: false,
   speedBuffTimer: 0,
   speedMultiplier: 1.0,
@@ -199,13 +203,13 @@ export function flechaBateuEmObstaculo(a) {
             const tipo = res.type;
             let raio;
             if (tipo === "tree" || tipo === "palm") raio = (res.r || 30) * 0.55;       // só o tronco
-            else if (tipo === "stone" || tipo === "gold" || tipo === "iron") raio = (res.r || 25) * 0.9;
+            else if (tipo === "stone" || tipo === "coal" || tipo === "gold" || tipo === "iron" || tipo === "diamond") raio = (res.r || 25) * 0.9;
             else if (tipo === "wall_wood" || tipo === "gate_wood") raio = (res.r || 24);
             else continue;
             if (Math.hypot(px - res.x, py - res.y) < raio) {
                 a.active = false;
                 a.x = px; a.y = py;
-                if (tipo === "stone" || tipo === "gold" || tipo === "iron") {
+                if (tipo === "stone" || tipo === "coal" || tipo === "gold" || tipo === "iron" || tipo === "diamond") {
                     createParticles(px, py, "#cfd8dc", 6, 1.4);
                     createParticles(px, py, "#ffeb3b", 4, 1.8); // faíscas
                     tocarSomFlechaAcerto("pedra", px, py);
@@ -275,23 +279,50 @@ export function adicionarAoInventario(itemId, quantidade = 1, silencioso = false
     return true;
 }
 export function sincronizarRecursosDaMochila() {
-    let wood = 0, stone = 0, iron = 0, gold = 0, sticks = 0, feather = 0;
+    let wood = 0, stone = 0, coal = 0, iron = 0, gold = 0, diamond = 0, jaguar_pelt = 0, sticks = 0, feather = 0, temCasaco = false;
     for (let i = 0; i < player.slots.length; i++) {
         const s = player.slots[i];
         if (!s) continue;
         if (s.id === "wood") wood += s.count;
         else if (s.id === "stone") stone += s.count;
+        else if (s.id === "coal") coal += s.count;
         else if (s.id === "iron") iron += s.count;
         else if (s.id === "gold") gold += s.count;
+        else if (s.id === "diamond") diamond += s.count;
+        else if (s.id === "jaguar_pelt") jaguar_pelt += s.count;
         else if (s.id === "sticks") sticks += s.count;
         else if (s.id === "feather") feather += s.count;
+        else if (s.id === "winter_coat") temCasaco = true;
     }
     player.wood = wood;
     player.stone = stone;
+    player.coal = coal;
     player.iron = iron;
     player.gold = gold;
+    player.diamond = diamond;
+    player.jaguar_pelt = jaguar_pelt;
     player.sticks = sticks;
     player.feather = feather;
+    if (player.coat === "winter_coat" && !temCasaco) player.coat = null;
+}
+
+export function alternarCasaco() {
+    const temCasaco = player.slots.some(s => s && s.id === "winter_coat");
+    if (!temCasaco) {
+        hintSystem.show("VOCÊ NÃO TEM UM CASACO DE ONÇA NA MOCHILA!", "alert");
+        tocarSom(SONS.erro);
+        return false;
+    }
+    if (player.coat === "winter_coat") {
+        player.coat = null;
+        hintSystem.show("CASACO DE ONÇA DESEQUIPADO", "tip");
+        tocarSom(SONS.selecionar);
+    } else {
+        player.coat = "winter_coat";
+        hintSystem.show("🧥 CASACO DE ONÇA VESTIDO! Proteção forte contra o frio.", "tip");
+        tocarSom(SONS.compra);
+    }
+    return true;
 }
 // ===================== 🏕️ TRIO DE BASE: LOCALIZADOR + CABANA + CAMA =====================
 export const ESTRUTURAS_BASE = ["base_marker", "cabin", "bed", "chest"];
@@ -322,7 +353,10 @@ export function moverRecursoMapa(res, nx, ny) {
             const oldM = mountains.reduce((a, b) => Math.hypot(res.x - a.x, res.y - a.y) <= Math.hypot(res.x - b.x, res.y - b.y) ? a : b);
             const newM = mountains.reduce((a, b) => Math.hypot(nx - a.x, ny - a.y) <= Math.hypot(nx - b.x, ny - b.y) ? a : b);
             if (oldM && newM && oldM !== newM) {
-                const prop = res.type === "gold" ? "goldRocks" : (res.type === "iron" ? "ironRocks" : "stoneRocks");
+                const prop = res.type === "gold" ? "goldRocks"
+                    : (res.type === "iron" ? "ironRocks"
+                    : (res.type === "coal" ? "coalRocks"
+                    : (res.type === "diamond" ? "diamondRocks" : "stoneRocks")));
                 const idxM = oldM[prop].indexOf(res.ref);
                 if (idxM !== -1) oldM[prop].splice(idxM, 1);
                 newM[prop].push(res.ref);
@@ -465,13 +499,15 @@ export function destruirEstrutura(res, fromNetwork = false) {
   res.alive = false;
   SpatialGrid.removeStatic(res);
   if (!fromNetwork && res.id !== undefined) enviarEstruturaDestruida(res.id);
+  if (res.type === "dropped_item" || res.type === "gravestone" || res.type === "loot_bag") return;
   if (!fromNetwork && !state.isMultiplayer && res.type === "chest" && res.slots && res.slots.some(s => s)) {
     criarSacolaDeItens(res.x, res.y, res.slots);
   }
    // 🎒 itens caem no chão
-  createParticles(res.x, res.y, res.type === "campfire" ? "#e67e22" : "#8d6e63", 14, 1.6);
+  const ehFog = res.type === "campfire" || res.type === "campfire_coal";
+  createParticles(res.x, res.y, ehFog ? "#e67e22" : "#8d6e63", 14, 1.6);
   createParticles(res.x, res.y, "#5d4037", 10, 1.2);
-  if (res.type === "campfire") createParticles(res.x, res.y, "#9e9e9e", 8, 0.8); // cinzas
+  if (ehFog) createParticles(res.x, res.y, "#9e9e9e", 8, 0.8); // cinzas
   if (player && !player.dead) {
     const dp = Math.hypot(player.x - res.x, player.y - res.y);
     if (dp < 900) {
@@ -479,7 +515,7 @@ export function destruirEstrutura(res, fromNetwork = false) {
       tocarSom(SONS.quebra_estrutura);
     }
     if (dp < 500) {
-      hintSystem.show(({ campfire: "Sua fogueira foi destruída!", gate_wood: "Um portão foi destruído!", cabin: "Sua cabana foi destruída!", bed: "Sua cama foi destruída!", chest: (res.slots && res.slots.some(s => s)) ? "Seu baú foi destruído! Os itens caíram no chão." : "Seu baú foi destruído!" })[res.type] || "Uma cerca foi destruída!", "alert");
+      hintSystem.show(({ campfire: "Sua fogueira foi destruída!", campfire_coal: "Sua fogueira de carvão foi destruída!", gate_wood: "Um portão foi destruído!", cabin: "Sua cabana foi destruída!", bed: "Sua cama foi destruída!", chest: (res.slots && res.slots.some(s => s)) ? "Seu baú foi destruído! Os itens caíram no chão." : "Seu baú foi destruído!" })[res.type] || "Uma cerca foi destruída!", "alert");
     }
   }
 }
@@ -675,6 +711,7 @@ export function criarLapideAoMorrer() {
     player.draggingSourceChestIndex = null;
     player.weapon = 0;
     player.accessory = null;
+    player.coat = null;
     state.inventoryOpen = false;
     state.craftingOpen = false;
     state.activeChest = null;
@@ -748,7 +785,7 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
 
       if (key) {
           const offSoco = player.attackProgress * 15;
-          const visiveis = ["apple", "grape", "pepper", "sticks", "stone", "gold", "wood", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut", "arrow"];
+          const visiveis = ["apple", "grape", "pepper", "sticks", "stone", "coal", "iron", "gold", "diamond", "wood", "meat", "small_meat", "fish", "fish_small", "fish_big", "coconut", "arrow"];
 
           if (visiveis.includes(key)) {
               ctxRef.save();
@@ -817,7 +854,8 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
   const isStone = (targetWeapon === 3 || targetWeapon === 4 || targetWeapon === 9 || targetWeapon === 18);
   const isIron = (targetWeapon === 15 || targetWeapon === 16 || targetWeapon === 17 || targetWeapon === 20);
   const isGold = (targetWeapon === 10 || targetWeapon === 11 || targetWeapon === 12 || targetWeapon === 13 || targetWeapon === 21);
-  const material = isGold ? "gold" : (isIron ? "iron" : (isStone ? "stone" : "wood"));
+  const isDiamond = (targetWeapon >= 22 && targetWeapon <= 26);
+  const material = isDiamond ? "diamond" : (isGold ? "gold" : (isIron ? "iron" : (isStone ? "stone" : "wood")));
 
   const isTwoHanded = (w.style === "axe" || w.style === "pickaxe" || w.style === "hammer");
 
@@ -1011,14 +1049,22 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
       }
   }
 
-  // --- 4. CORPO DO PLAYER COM BORDA ESTILO ZOMBS.IO ---
-  const gCorpo = ctxRef.createRadialGradient(-targetRadius * 0.35, -targetRadius * 0.35, 2, 0, 0, targetRadius);
-  gCorpo.addColorStop(0, "#e8d0aa");
-  gCorpo.addColorStop(1, "#c9a878");
-  ctxRef.fillStyle = gCorpo;
-  ctxRef.beginPath();
-  ctxRef.arc(0, 0, targetRadius, 0, Math.PI * 2);
-  ctxRef.fill();
+  // --- 4. CORPO DO PLAYER COM BORDA ESTILO ZOMBS.IO (sprite cacheado) ---
+  if (!drawPlayer._bodySprite) {
+      const cBody = document.createElement("canvas");
+      cBody.width = 64;
+      cBody.height = 64;
+      const gB = cBody.getContext("2d");
+      const gr = gB.createRadialGradient(21, 21, 3, 32, 32, 32);
+      gr.addColorStop(0, "#e8d0aa");
+      gr.addColorStop(1, "#c9a878");
+      gB.fillStyle = gr;
+      gB.beginPath();
+      gB.arc(32, 32, 32, 0, Math.PI * 2);
+      gB.fill();
+      drawPlayer._bodySprite = cBody;
+  }
+  ctxRef.drawImage(drawPlayer._bodySprite, -targetRadius, -targetRadius, targetRadius * 2, targetRadius * 2);
   ctxRef.fillStyle = "rgba(255,255,255,0.16)";
   ctxRef.beginPath();
   ctxRef.arc(-targetRadius * 0.28, -targetRadius * 0.3, targetRadius * 0.42, 0, Math.PI * 2);
@@ -1027,6 +1073,34 @@ export function drawPlayer(ctxRef, x, y, angle, hidden, target = player){
       ctxRef.fillStyle = "rgba(255,50,50,0.38)";
       ctxRef.beginPath(); ctxRef.arc(0, 0, targetRadius, 0, Math.PI * 2); ctxRef.fill();
   }
+  // Casaco de Onça com gola de penas quando vestido
+  if (target.coat === "winter_coat") {
+      ctxRef.save();
+      ctxRef.beginPath();
+      ctxRef.arc(-2, 0, targetRadius + 2.5, Math.PI * 0.42, Math.PI * 1.58);
+      ctxRef.closePath();
+      ctxRef.fillStyle = "#d3a625";
+      ctxRef.fill();
+      ctxRef.strokeStyle = "#5c3b08";
+      ctxRef.lineWidth = 2;
+      ctxRef.stroke();
+
+      // Manchas de onça nas costas/ombros
+      ctxRef.fillStyle = "#4a2c08";
+      [[-10, -8], [-12, 0], [-10, 8], [-4, -12], [-4, 12]].forEach(([rx, ry]) => {
+          ctxRef.beginPath(); ctxRef.arc(rx, ry, 2.6, 0, Math.PI * 2); ctxRef.fill();
+      });
+
+      // Gola fofa de penas brancas
+      ctxRef.fillStyle = "#f5f7fa";
+      ctxRef.strokeStyle = "#90a4ae";
+      ctxRef.lineWidth = 1.2;
+      [[-3, -13], [-7, -7], [-8, 0], [-7, 7], [-3, 13]].forEach(([fx, fy]) => {
+          ctxRef.beginPath(); ctxRef.arc(fx, fy, 4.2, 0, Math.PI * 2); ctxRef.fill(); ctxRef.stroke();
+      });
+      ctxRef.restore();
+  }
+
   ctxRef.strokeStyle = "#3a3a3a";
   ctxRef.lineWidth = 2.2;
   ctxRef.beginPath(); ctxRef.arc(0, 0, targetRadius, 0, Math.PI * 2);

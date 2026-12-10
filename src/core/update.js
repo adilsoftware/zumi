@@ -1,10 +1,10 @@
 // 🔄 LÓGICA DO JOGO (um frame) — Singleplayer e Multiplayer usam a mesma simulação (shared/sim/worldSim.js)
 
-import { SONS, atualizarSomFogueira, atualizarSomPassos, iniciarSomChuva, pararSomChuva, tocarSom, tocarSomFlechaAcerto, atualizarSomRio, tocarSomPavio } from '../audio/sounds.js';
+import { SONS, atualizarSomFogueira, atualizarSomPassos, iniciarSomChuva, pararSomChuva, tocarMarteloReparo, tocarSom, tocarSomFlechaAcerto, atualizarSomRio, tocarSomPavio } from '../audio/sounds.js';
 import { DAY_DURATION, HOTBAR_SIZE, MAP, NIGHT_DURATION } from './constants.js';
 import { LIMITES, recipes } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
-import { circularRiver, isInRiver, isInSand, mapLayout, rivers } from '../world/map.js';
+import { circularRiver, isInColdBiome, isInRiver, isInSand, mapLayout, rivers } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
 import { updateWeather, weatherState } from '../world/weather.js';
 import { estaNoBiomaFrio, gerenciarSonsDiurnos, gerenciarSonsNoturnos, iniciarDroneDiurno, iniciarDroneNoturno, pararDroneDiurno, pararDroneNoturno, pararMusicaProcedural } from '../audio/music.js';
@@ -94,10 +94,13 @@ export function update() {
         atualizarControleMenusEAcoes(state.gpState, state.dt);
     }
 
-    SpatialGrid.clearDynamic();
-    state.zombies.forEach(z => { if (z.active) SpatialGrid.insertDynamic(z); });
-    state.animals.forEach(a => { if (a.alive) SpatialGrid.insertDynamic(a); });
-    jaguars.forEach(j => { if (j.alive) SpatialGrid.insertDynamic(j); });
+    if (state.isGameStarted && !player.dead) {
+        SpatialGrid.clearDynamic();
+        for (let i = 0; i < state.zombies.length; i++) if (state.zombies[i].active) SpatialGrid.insertDynamic(state.zombies[i]);
+        for (let i = 0; i < state.wolves.length; i++) if (state.wolves[i].alive) SpatialGrid.insertDynamic(state.wolves[i]);
+        for (let i = 0; i < state.animals.length; i++) if (state.animals[i].alive) SpatialGrid.insertDynamic(state.animals[i]);
+        for (let i = 0; i < jaguars.length; i++) if (jaguars[i].alive) SpatialGrid.insertDynamic(jaguars[i]);
+    }
 
     if (player.speedBuffTimer > 0) {
         player.speedBuffTimer -= state.dt;
@@ -108,13 +111,14 @@ export function update() {
 
     if (!state.isGameStarted) {
         const distToTarget = Math.hypot(state.targetCamX - state.menuCamX, state.targetCamY - state.menuCamY);
-        if (distToTarget < 50 || Date.now() - state.lastCamChange > 30000) {
-            state.targetCamX = Math.random() * (MAP - canvas.width);
-            state.targetCamY = Math.random() * (MAP - canvas.height);
-            state.lastCamChange = Date.now();
+        if (distToTarget < 50 || agora - state.lastCamChange > 30000) {
+            state.targetCamX = Math.random() * Math.max(1, MAP - canvas.width);
+            state.targetCamY = Math.random() * Math.max(1, MAP - canvas.height);
+            state.lastCamChange = agora;
         }
-        state.menuCamX += (state.targetCamX - state.menuCamX) * 0.001;
-        state.menuCamY += (state.targetCamY - state.menuCamY) * 0.001;
+        const fMenu = 0.001 * state.dt;
+        state.menuCamX += (state.targetCamX - state.menuCamX) * fMenu;
+        state.menuCamY += (state.targetCamY - state.menuCamY) * fMenu;
     }
 
     let passouUmSegundo = false;
@@ -210,6 +214,23 @@ export function update() {
         }
     }
 
+    if (!state.inventoryOpen && !state.craftingOpen && !state.placingStructure && agora - (state._lastGraveHintAt || 0) > 15000) {
+        const pertoLap = SpatialGrid.getNearby(player.x, player.y);
+        for (let li = 0; li < pertoLap.length; li++) {
+            const g = pertoLap[li];
+            if (g.alive && g.type === "gravestone" && g.hasLoot && Math.hypot(player.x - g.x, player.y - g.y) < 105) {
+                state._lastGraveHintAt = agora;
+                if (!hintSystem.activeAlert) {
+                    const msgL = state.gpState
+                        ? "🪦 LÁPIDE: Aperte Y/△ perto dela para pegar os itens!"
+                        : (isMobile ? "🪦 LÁPIDE: Toque nela (ou em INVENTÁRIO) para pegar os itens!" : "🪦 LÁPIDE: Clique na lápide para pegar os itens!");
+                    hintSystem.show(msgL, "tip");
+                }
+                break;
+            }
+        }
+    }
+
     player.hidden = false;
     if (state.bushGrid && state.bushGrid.size > 0) {
         const cx0 = Math.floor((player.x - 45) / 500), cx1 = Math.floor((player.x + 45) / 500);
@@ -299,6 +320,12 @@ export function update() {
             createParticles(j.x, j.y, state.isRaining ? "#e0e0e0" : "#ff5722", 1, 0.35);
         }
     });
+    for (let i = 0; i < state.wolves.length; i++) {
+        const w = state.wolves[i];
+        if (w.alive && (w.burning || w.burnTimer > 0) && Math.random() < 0.25) {
+            createParticles(w.x, w.y, state.isRaining ? "#e0e0e0" : "#ff5722", 1, 0.35);
+        }
+    }
     state.animals.forEach(a => {
         if (a.alive && !a.isInHole && (a.burning || a.burnTimer > 0) && Math.random() < 0.25) {
             createParticles(a.x, a.y, state.isRaining ? "#e0e0e0" : "#ff5722", 1, 0.3);
@@ -413,161 +440,188 @@ export function update() {
         (isMobile && Boolean(state.mobileSprint))
     );
     if (state.isGameStarted && !player.dead) {
+        const naNeveAgora = isInColdBiome(player.x, player.y);
+        player.biome = naNeveAgora ? "snow" : "forest";
+
         const itemNoSlot = player.slots[state.activeSlot];
         player.weapon = itemNoSlot ? getWeaponIndexFromKey(itemNoSlot.id) : 0;
 
-        if (player.foodCooldown > 0) {
-            player.foodCooldown -= 1 * state.dt;
-        } else {
-            const baseDrain = isSprinting ? 0.0123 : 0.0068; // ~2m15s correndo na barra normal
-            const extraFoodMult = player.food > (player.maxFood || 100) ? 1.10 : 1.0; // 2ª barra gasta 10% mais rápido
-            player.food -= baseDrain * extraFoodMult * state.dt;
-        }
-        if (player.food < 0) player.food = 0;
-
-        if (passouUmSegundo) {
-            let seAquecendo = false;
-            let seAquecendoFraco = false;
-
-            for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
-                const res = state.resources[i];
-                if (res.type === "campfire" && res.alive) {
-                    const dist = Math.hypot(player.x - res.x, player.y - res.y);
-                    if (dist < 200) seAquecendo = true;
-                    else if (dist < 420) seAquecendoFraco = true;
-                }
-            }
-
-            const temTochaAtiva = player.slots.some(s => s && s.id === "torch");
-            if ((player.weapon === 6 || player.accessory === "torch") && temTochaAtiva) seAquecendo = true;
-            if (state.isDay && !state.isRaining) seAquecendo = true;
-
-            if (player.inCabin) {
-                player.temp = Math.min(100, player.temp + 1.5);
-            } else if (seAquecendo) {
-                player.temp = Math.min(100, player.temp + 3.0);
-            } else if (seAquecendoFraco) {
-                player.temp = Math.min(100, Math.max(8, player.temp + 0.4));
+        if (!estaOfflineMultiplayer()) {
+            if (player.foodCooldown > 0) {
+                player.foodCooldown -= 1 * state.dt;
             } else {
-                let perda = 0.42;
-                if (state.isRaining && state.isDay) perda = 1.05;
-                if (!state.isDay) {
-                    const baseNoite = state.isRaining ? 3.2 : 1.85;
-                    const progN = Math.max(0, Math.min(1, (state.worldTime || 0) / (NIGHT_DURATION || 180)));
-                    const curvaMadrugada = 0.65 + 0.75 * Math.sin(progN * Math.PI); // início/fim amenos, madrugada mais fria
-                    const perfilMult = state.nightTempProfile === "warm" ? 0.50 : (state.nightTempProfile === "cold" ? 1.40 : 1.0);
-                    perda = baseNoite * curvaMadrugada * perfilMult;
-                }
-                player.temp = Math.max(0, player.temp - perda * (!state.isDay ? luaMult("temp") : 1));
+                const baseDrain = isSprinting ? 0.0123 : 0.0068; // ~2m15s correndo na barra normal
+                const extraFoodMult = player.food > (player.maxFood || 100) ? 1.10 : 1.0; // 2ª barra gasta 10% mais rápido
+                player.food -= baseDrain * extraFoodMult * state.dt;
             }
+            if (player.food < 0) player.food = 0;
 
-            if (player.temp < 35) {
-                if (!state.isDay && state.nightTempProfile === "cold") {
-                    player.coldSlow = player.temp < 15 ? 0.75 : 0.81;
-                } else if (!state.isDay && state.nightTempProfile === "warm") {
-                    player.coldSlow = 0.93;
+            if (passouUmSegundo) {
+                let seAquecendo = false;
+                let seAquecendoFraco = false;
+                let aquecendoCarvao = false;
+
+                for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+                    const res = state.resources[i];
+                    if (!res.alive) continue;
+                    if (res.type === "campfire") {
+                        const dist = Math.hypot(player.x - res.x, player.y - res.y);
+                        if (dist < (naNeveAgora ? 150 : 200)) seAquecendo = true;
+                        else if (dist < (naNeveAgora ? 300 : 420)) seAquecendoFraco = true;
+                    } else if (res.type === "campfire_coal") {
+                        const dist = Math.hypot(player.x - res.x, player.y - res.y);
+                        if (dist < 300) aquecendoCarvao = true;
+                        else if (dist < 580) seAquecendoFraco = true;
+                    }
+                }
+
+                const temTochaAtiva = player.slots.some(s => s && s.id === "torch");
+                if ((player.weapon === 6 || player.accessory === "torch") && temTochaAtiva) seAquecendo = true;
+                if (state.isDay && !state.isRaining && !naNeveAgora) seAquecendo = true;
+
+                if (player.inCabin) {
+                    player.temp = Math.min(100, player.temp + (naNeveAgora ? 1.4 : 1.5));
+                } else if (aquecendoCarvao) {
+                    player.temp = Math.min(100, player.temp + 4.5);
+                } else if (seAquecendo) {
+                    player.temp = Math.min(100, player.temp + (naNeveAgora ? 1.2 : 3.0));
+                } else if (seAquecendoFraco) {
+                    player.temp = Math.min(100, Math.max(8, player.temp + (naNeveAgora ? 0.1 : 0.4)));
                 } else {
-                    player.coldSlow = player.temp < 15 ? 0.82 : 0.86;
+                    let perda = naNeveAgora ? (state.isRaining ? 2.2 : 1.35) : 0.42;
+                    if (!naNeveAgora && state.isRaining && state.isDay) perda = 1.05;
+                    if (!state.isDay) {
+                        const baseNoite = naNeveAgora ? (state.isRaining ? 4.6 : 3.2) : (state.isRaining ? 3.2 : 1.85);
+                        const progN = Math.max(0, Math.min(1, (state.worldTime || 0) / (NIGHT_DURATION || 180)));
+                        const curvaMadrugada = 0.65 + 0.75 * Math.sin(progN * Math.PI);
+                        const perfilMult = state.nightTempProfile === "warm" ? 0.50 : (state.nightTempProfile === "cold" ? 1.40 : 1.0);
+                        perda = baseNoite * curvaMadrugada * perfilMult;
+                    }
+                    const usandoCasaco = player.coat === "winter_coat" && player.slots.some(s => s && s.id === "winter_coat");
+                    if (usandoCasaco) perda *= 0.22;
+                    player.temp = Math.max(0, player.temp - perda * (!state.isDay ? luaMult("temp") : 1));
                 }
-            } else {
-                player.coldSlow = 1.0;
-            }
-            if (player.temp < 30 && !hintSystem.activeAlert) {
-                hintSystem.show("AVISO: Você está com frio! Procure uma fogueira ou use uma tocha.", "alert");
-            }
-        }
 
-        if (player.food <= 0) {
-            player.food = 0;
-            player.hp -= 0.075 * state.dt;
-            player.lastDamageCause = "🍖 Você morreu de fome!";
-        }
-
-        if (player.burnTimer > 0) {
-            if (inWater || state.currentWeather === "storm") {
-                player.burnTimer = 0;
-                createParticles(player.x, player.y, "#e0e0e0", 6, 0.8, null, false, true);
-            } else {
-                const velocidadeApagar = state.isRaining ? 4.0 : 1.0;
-                player.burnTimer -= velocidadeApagar * state.dt;
-                player.hp -= 0.12 * state.dt;
-                player.lastDamageCause = "🔥 Você morreu queimado!";
-                if (state.isRaining && Math.random() < 0.25) createParticles(player.x, player.y, "#e0e0e0", 2, 0.5);
-                else if (Math.random() < 0.3) createParticles(player.x, player.y, "#ff5722", 2, 0.5);
+                const usandoCasacoSlow = player.coat === "winter_coat" && player.slots.some(s => s && s.id === "winter_coat");
+                if (player.temp < 35) {
+                    if (usandoCasacoSlow) {
+                        player.coldSlow = 0.94;
+                    } else if (!state.isDay && state.nightTempProfile === "cold") {
+                        player.coldSlow = player.temp < 15 ? 0.75 : 0.81;
+                    } else if (!state.isDay && state.nightTempProfile === "warm") {
+                        player.coldSlow = 0.93;
+                    } else {
+                        player.coldSlow = player.temp < 15 ? 0.82 : 0.86;
+                    }
+                } else {
+                    player.coldSlow = 1.0;
+                }
+                if (player.temp < 30 && !hintSystem.activeAlert) {
+                    hintSystem.show("AVISO: Você está com frio! Procure uma fogueira ou use uma tocha.", "alert");
+                }
             }
-        }
-        if (player.radTimer > 0) {
-            player.radTimer -= 1 * state.dt;
-            player.radTickTimer -= 1 * state.dt;
-            if (Math.random() < 0.25) {
-                createParticles(player.x, player.y, "#76ff03", 1, 0.55);
-            }
-            if (player.radTickTimer <= 0) {
-                player.hp -= 2.5;
-                player.radTickTimer = 90;
-                player.lastDamageCause = "☢️ Você morreu envenenado por radiação!";
-                createParticles(player.x, player.y, "#76ff03", 6, 0.85);
-                tocarSom(SONS.radiacao_tick);
-                state._playedHitSfxThisFrame = true;
-            }
-        }
-        if (player.temp <= 0) {
-            player.temp = 0;
-            let danoFrio = 0.025;
-            if (!state.isDay) {
-                if (state.nightTempProfile === "cold") danoFrio = 0.045;
-                else if (state.nightTempProfile === "warm") danoFrio = 0.014;
-            }
-            player.hp -= danoFrio * state.dt;
-            if (passouUmSegundo && !hintSystem.activeAlert) {
-                hintSystem.show("PERIGO: Você está congelando! Aproxime-se de uma fogueira ou equipe uma tocha!", "alert");
-            }
-            player.lastDamageCause = "🥶 Você morreu congelado!";
-        }
 
-        if (player.food > player.maxFood * 0.75 && player.hp < player.maxHp) {
-            const regenMult = player.food > (player.maxFood || 100) ? 1.05 : 1.0; // +5% regen na 2ª barra
-            player.hp = Math.min(player.maxHp, player.hp + 0.04 * regenMult * state.dt);
-        }
-
-        if (player.food <= 0 && !hintSystem.activeAlert) {
-            hintSystem.show("PERIGO: Você está morrendo de fome!", "alert");
-        } else if (player.food < 25 && !hintSystem.activeAlert) {
-            hintSystem.show("AVISO: Você está ficando com fome. Procure alimento.", "alert");
-        }
-
-        if (player.hp > 0 && player.hp <= player.maxHp * 0.20) {
-            if (agora - state.ultimoBatimento >= 2000) {
-                state.flashSangue = 0.45;
-                state.ultimoBatimento = agora;
+            if (player.food <= 0) {
+                player.food = 0;
+                player.hp -= 0.075 * state.dt;
+                player.lastDamageCause = "🍖 Você morreu de fome!";
             }
-        }
 
-        if (state.flashSangue > 0) {
-            state.flashSangue -= 0.01 * state.dt;
-            if (state.flashSangue < 0) state.flashSangue = 0;
-        }
-
-        if (player.hp <= 0 && !player.dead) {
-            player.hp = 0;
-            player.dead = true;
-            player.pinnedUntil = 0;
-            player.pinnedBy = null;
-            state.flashSangue = 0;
-            criarLapideAoMorrer();
-
-            let recorde = localStorage.getItem("zumi_record_dias") || 1;
-            if (state.dayCount > recorde) {
-                localStorage.setItem("zumi_record_dias", state.dayCount);
-                recorde = state.dayCount;
+            if (player.burnTimer > 0) {
+                if (inWater || state.currentWeather === "storm") {
+                    player.burnTimer = 0;
+                    createParticles(player.x, player.y, "#e0e0e0", 6, 0.8, null, false, true);
+                } else {
+                    const velocidadeApagar = state.isRaining ? 4.0 : 1.0;
+                    player.burnTimer -= velocidadeApagar * state.dt;
+                    player.hp -= 0.12 * state.dt;
+                    player.lastDamageCause = "🔥 Você morreu queimado!";
+                    if (state.isRaining && Math.random() < 0.25) createParticles(player.x, player.y, "#e0e0e0", 2, 0.5);
+                    else if (Math.random() < 0.3) createParticles(player.x, player.y, "#ff5722", 2, 0.5);
+                }
             }
-            const causeEl = document.getElementById("deathCause");
-            if (causeEl) causeEl.textContent = player.lastDamageCause || "💀 Você não resistiu aos perigos da floresta!";
-            
-            document.getElementById("deathMsg").innerHTML = `Você sobreviveu por ${state.dayCount} dias!<br>Seu Recorde: ${recorde} dias.`;
-            prepararTelaDeMorte();
-            document.getElementById("gameOver").style.display = "flex";
-            avisarMorteServidor();
+            if (player.radTimer > 0) {
+                player.radTimer -= 1 * state.dt;
+                player.radTickTimer -= 1 * state.dt;
+                if (Math.random() < 0.25) {
+                    createParticles(player.x, player.y, "#76ff03", 1, 0.55);
+                }
+                if (player.radTickTimer <= 0) {
+                    player.hp -= 2.5;
+                    player.radTickTimer = 90;
+                    player.lastDamageCause = "☢️ Você morreu envenenado por radiação!";
+                    createParticles(player.x, player.y, "#76ff03", 6, 0.85);
+                    tocarSom(SONS.radiacao_tick);
+                    state._playedHitSfxThisFrame = true;
+                }
+            }
+            if (player.temp <= 0) {
+                player.temp = 0;
+                let danoFrio = 0.025;
+                if (!state.isDay) {
+                    if (state.nightTempProfile === "cold") danoFrio = 0.045;
+                    else if (state.nightTempProfile === "warm") danoFrio = 0.014;
+                }
+                if (player.coat === "winter_coat" && player.slots.some(s => s && s.id === "winter_coat")) danoFrio *= 0.35;
+                player.hp -= danoFrio * state.dt;
+                if (passouUmSegundo && !hintSystem.activeAlert) {
+                    hintSystem.show("PERIGO: Você está congelando! Aproxime-se de uma fogueira ou equipe uma tocha!", "alert");
+                }
+                player.lastDamageCause = "🥶 Você morreu congelado!";
+            }
+
+            if (player.food > player.maxFood * 0.75 && player.hp < player.maxHp) {
+                const regenMult = player.food > (player.maxFood || 100) ? 1.05 : 1.0; // +5% regen na 2ª barra
+                player.hp = Math.min(player.maxHp, player.hp + 0.04 * regenMult * state.dt);
+            }
+
+            if (player.food <= 0 && !hintSystem.activeAlert) {
+                hintSystem.show("PERIGO: Você está morrendo de fome!", "alert");
+            } else if (player.food < 25 && !hintSystem.activeAlert) {
+                hintSystem.show("AVISO: Você está ficando com fome. Procure alimento.", "alert");
+            }
+
+            if (player.hp > 0 && player.hp <= player.maxHp * 0.20) {
+                if (agora - state.ultimoBatimento >= 2000) {
+                    state.flashSangue = 0.45;
+                    state.ultimoBatimento = agora;
+                }
+            }
+
+            if (state.flashSangue > 0) {
+                state.flashSangue -= 0.01 * state.dt;
+                if (state.flashSangue < 0) state.flashSangue = 0;
+            }
+
+            if (player.hp <= 0 && !player.dead) {
+                devolverItemArrastado();
+                if (state.activeChest) {
+                    if (state.activeChest.id && state.isMultiplayer) enviarFecharBau(state.activeChest.id);
+                    state.activeChest = null;
+                }
+                state.inventoryOpen = false;
+                state.craftingOpen = false;
+
+                player.hp = 0;
+                player.dead = true;
+                player.pinnedUntil = 0;
+                player.pinnedBy = null;
+                state.flashSangue = 0;
+                criarLapideAoMorrer();
+
+                let recorde = Number(localStorage.getItem("zumi_record_dias")) || 1;
+                if (state.dayCount > recorde) {
+                    localStorage.setItem("zumi_record_dias", state.dayCount);
+                    recorde = state.dayCount;
+                }
+                const causeEl = document.getElementById("deathCause");
+                if (causeEl) causeEl.textContent = player.lastDamageCause || "💀 Você não resistiu aos perigos da floresta!";
+                
+                document.getElementById("deathMsg").innerHTML = `Você sobreviveu por ${state.dayCount} dias!<br>Seu Recorde: ${recorde} dias.`;
+                prepararTelaDeMorte();
+                document.getElementById("gameOver").style.display = "flex";
+                avisarMorteServidor();
+            }
         }
 
         if (player.stamina <= 0) { player.stamina = 0; player.exhausted = true; }
@@ -621,7 +675,7 @@ export function update() {
         let distFogueiraPerto = Infinity, dxFogueira = 0;
         for (let fi = state._staticResCount || 0; fi < state.resources.length; fi++) {
             const rf = state.resources[fi];
-            if (rf.alive && rf.type === "campfire") {
+            if (rf.alive && (rf.type === "campfire" || rf.type === "campfire_coal")) {
                 const df = Math.hypot(player.x - rf.x, player.y - rf.y);
                 if (df < distFogueiraPerto) {
                     distFogueiraPerto = df;
@@ -679,7 +733,7 @@ export function update() {
 
     for (let fi = state._staticResCount || 0; fi < state.resources.length; fi++) {
         const fog = state.resources[fi];
-        if (!fog.alive || fog.type !== "campfire") continue;
+        if (!fog.alive || (fog.type !== "campfire" && fog.type !== "campfire_coal")) continue;
         const pertoFog = SpatialGrid.getNearby(fog.x, fog.y);
         for (let oi = 0; oi < pertoFog.length; oi++) {
             const obj = pertoFog[oi];
@@ -744,6 +798,20 @@ export function update() {
             player.y += Math.sin(ang) * (minDist - dist);
         }
     });
+    for (let wi = 0; wi < state.wolves.length; wi++) {
+        const w = state.wolves[wi];
+        if (!w.alive) continue;
+        const dx = player.x - w.x, dy = player.y - w.y;
+        const minDist = player.r + (w.r || 20);
+        if (Math.abs(dx) < minDist && Math.abs(dy) < minDist) {
+            const dist = Math.hypot(dx, dy);
+            if (dist < minDist && dist > 0) {
+                const ang = Math.atan2(dy, dx);
+                player.x += Math.cos(ang) * (minDist - dist);
+                player.y += Math.sin(ang) * (minDist - dist);
+            }
+        }
+    }
 
     state.zombies.forEach(z => {
         if (!z.active) return;
@@ -774,7 +842,7 @@ export function update() {
                 if (res._collectingUntil && agora < res._collectingUntil) return;
                 const maxTake = espacoDisponivelPara(res.item.id);
                 if (maxTake > 0) {
-                    res._collectingUntil = agora + 800;
+                    res._collectingUntil = agora + 1400;
                     enviarEvento("collect-drop", { id: res.id, maxTake });
                 }
             }
@@ -813,18 +881,19 @@ export function update() {
     } else {
         state._apertouPreso = false;
     }
-    const tentandoAtacar = tentandoAtacarBruto && !presoPelaOnca;
+    const uiBloqueandoAtaque = state.craftingOpen || state.inventoryOpen || state.chatOpen || claAbertoGP;
+    const tentandoAtacar = tentandoAtacarBruto && !presoPelaOnca && !uiBloqueandoAtaque;
 
     const totalFlechas = contarFlechas();
     if (offlineNet) {
         player.bowCharge = 0;
         player._bowStage = 0;
-        if (tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.craftingOpen && !state.inventoryOpen) {
+        if (tentandoAtacar && !player.attacking && player.atkTimer <= 0) {
             player.atkTimer = 25;
             tocarSom(SONS.erro);
             if (!hintSystem.activeAlert) hintSystem.show("⚠️ Sem conexão! Mineração e ataques pausados até reconectar.", "alert");
         }
-    } else if (player.weapon === 8 && !player.dead && !state.craftingOpen && !state.inventoryOpen) {
+    } else if (player.weapon === 8 && !player.dead && !uiBloqueandoAtaque) {
         if (tentandoAtacar && totalFlechas > 0 && !player.attacking) {
             player.bowCharge = Math.min(1.0, (player.bowCharge || 0) + 0.03 * state.dt);
             if (player.bowCharge >= 0.12 && (player._bowStage || 0) < 1) {
@@ -849,7 +918,7 @@ export function update() {
         player._bowStage = 0;
     }
 
-    if (!offlineNet && tentandoAtacar && !player.attacking && player.atkTimer <= 0 && !state.craftingOpen && !state.inventoryOpen) {
+    if (!offlineNet && tentandoAtacar && !player.attacking && player.atkTimer <= 0) {
         const w = weapons[player.weapon];
 
         if (w.style !== "bow" && w.style !== "fishing_rod") {
@@ -868,6 +937,11 @@ export function update() {
                 if (Math.hypot(hx - b.x, hy - b.y) >= maxReach) return false;
 
                 if (w.style === "torch") {
+                    if (state.isRaining) {
+                        tocarSom(SONS.erro);
+                        if (!hintSystem.activeAlert) hintSystem.show("🌧️ A chuva impede de queimar arbustos!", "alert");
+                        return true;
+                    }
                     if (!b.burning && b._bushIdx !== undefined) {
                         enviarEvento("ignite-bush", { bushIdx: b._bushIdx });
                         return true;
@@ -957,9 +1031,15 @@ export function update() {
                         enviarEvento("ignite-tree", { mapIdx: res._mapIdx });
                         tocarSom(SONS.tocha_equipar, { x: res.x, y: res.y });
                     }
-                } else if (res.type === "stone" || res.type === "iron" || res.type === "gold") {
+                } else if (res.type === "stone" || res.type === "coal" || res.type === "iron" || res.type === "gold" || res.type === "diamond") {
                     if (w.style === "pickaxe") {
-                        if (player.weapon === 2 && (res.type === "gold" || res.type === "iron")) {
+                        if (res.type === "diamond" && player.weapon !== 16 && player.weapon !== 23) {
+                            feedbackFerramentaFraca(
+                                hx, hy,
+                                "Você precisa de uma picareta de ferro para minerar diamante!",
+                                "#00e5ff"
+                            );
+                        } else if (player.weapon === 2 && (res.type === "gold" || res.type === "iron")) {
                             feedbackFerramentaFraca(
                                 hx, hy,
                                 res.type === "gold" ? "Você precisa de uma picareta de pedra para minerar ouro!" : "Você precisa de uma picareta de pedra para minerar ferro!",
@@ -967,16 +1047,28 @@ export function update() {
                             );
                         } else {
                             res.hp -= w.damage;
-                            tocarSom(SONS.picareta);
-                            createParticles(hx, hy, res.type === "gold" ? "#FFD700" : (res.type === "iron" ? "#cfd8dc" : "#7f8c8d"), 8, 1.0, player.angle);
+                            tocarSom(SONS.picareta, { material: res.type });
+                            const corPart = res.type === "diamond" ? "#00e5ff"
+                                : (res.type === "gold" ? "#FFD700"
+                                : (res.type === "coal" ? "#2c3138"
+                                : (res.type === "iron" ? "#cfd8dc" : "#7f8c8d")));
+                            createParticles(hx, hy, corPart, 8, 1.0, player.angle);
 
                             if (res.hp <= 0) {
                                 tocarSom(SONS.pedraQuebra, { x: res.x, y: res.y });
                                 if (res._mapIdx !== undefined) enviarRecursoDestruido(res._mapIdx, res.type);
                                 res.alive = false;
                                 res.respawnTimer = 0;
-                                state.screenShake = Math.max(state.screenShake, 14);
-                                const qtdMinerio = (res.stage ?? 2) < 2 ? 1 : 2;
+                                state.screenShake = Math.max(state.screenShake, res.type === "diamond" ? 17 : 14);
+                                const faseMin = res.stage ?? 2;
+                                const qtdMinerio = res.type === "diamond"
+                                    ? (faseMin < 2 ? 1 : (Math.random() < 0.45 ? 2 : 1))
+                                    : (faseMin < 2 ? 1 : 2);
+                                if (res.type === "diamond") {
+                                    adicionarAoInventario("diamond", qtdMinerio);
+                                    tocarSom(SONS.item_raro);
+                                }
+                                if (res.type === "coal") adicionarAoInventario("coal", qtdMinerio);
                                 if (res.type === "gold") adicionarAoInventario("gold", qtdMinerio);
                                 if (res.type === "iron") adicionarAoInventario("iron", qtdMinerio);
                                 if (res.type === "stone") adicionarAoInventario("stone", qtdMinerio);
@@ -985,19 +1077,20 @@ export function update() {
                                 enviarRecursoDanificado(res._mapIdx, res.hp);
                             }
                         }
-                    } else if (res.type === "iron" || res.type === "gold") {
+                    } else if (res.type === "iron" || res.type === "gold" || res.type === "diamond") {
                         feedbackFerramentaFraca(
                             hx, hy,
-                            res.type === "gold" ? "Use uma picareta para minerar ouro!" : "Use uma picareta para minerar ferro!",
-                            res.type === "gold" ? "#FFD700" : "#cfd8dc"
+                            res.type === "diamond" ? "Use uma picareta de ferro para minerar diamante!"
+                                : (res.type === "gold" ? "Use uma picareta para minerar ouro!" : "Use uma picareta para minerar ferro!"),
+                            res.type === "diamond" ? "#00e5ff" : (res.type === "gold" ? "#FFD700" : "#cfd8dc")
                         );
                     }
-                } else if (["wall_wood", "gate_wood", "campfire", "chest", "cabin", "bed", "base_marker"].includes(res.type)) {
+                } else if (["wall_wood", "gate_wood", "campfire", "campfire_coal", "chest", "cabin", "bed", "base_marker"].includes(res.type)) {
                     if (w.style === "hammer") {
                         const maxHp = res.maxHp || 400;
                         if (res.hp < maxHp) {
                             res.hp = Math.min(maxHp, res.hp + (w.repairAmount || 45));
-                            tocarSom(SONS.carpintaria, { x: res.x, y: res.y });
+                            tocarMarteloReparo(res.x, res.y);
                             createParticles(hx, hy, "#2ecc71", 6, 1.0, player.angle);
                             createParticles(hx, hy, "#f1c40f", 4, 0.8, player.angle);
                             if (res.id) enviarDanoEstrutura(res.id, res.hp);
@@ -1006,7 +1099,7 @@ export function update() {
                         }
                     } else {
                         res.hp -= w.damage;
-                        createParticles(hx, hy, res.type === "campfire" ? "#e67e22" : "#8d6e63", 5, 1.0, player.angle);
+                        createParticles(hx, hy, (res.type === "campfire" || res.type === "campfire_coal") ? "#e67e22" : "#8d6e63", 5, 1.0, player.angle);
                         if (res.hp <= 0) destruirEstrutura(res);
                         else if (res.id) enviarDanoEstrutura(res.id, res.hp);
                     }
@@ -1039,6 +1132,16 @@ export function update() {
                     aplicarDanoEnt("jaguar", j.id, w.damage, comTochaNaMao);
                 }
             });
+            for (let wi = 0; wi < state.wolves.length; wi++) {
+                const lw = state.wolves[wi];
+                if (!lw.alive) continue;
+                if (Math.hypot(hx - lw.x, hy - lw.y) < lw.r + 15) {
+                    tocarSom(SONS.acerto, { x: lw.x, y: lw.y });
+                    createParticles(hx, hy, "#90a4ae", 6, 1.0, player.angle, true);
+                    if (comTochaNaMao) createParticles(lw.x, lw.y, "#ff5722", 6, 1.1);
+                    aplicarDanoEnt("wolf", lw.id, w.damage, comTochaNaMao);
+                }
+            }
 
             birds.forEach(b => {
                 if (!b.active) return;
@@ -1155,10 +1258,11 @@ export function update() {
                     }
                     const naAgua = isInRiver(hx, hy);
                     const naAreia = isInSand(hx, hy);
+                    const naNeve = isInColdBiome(hx, hy);
 
-                    if (naAreia) {
+                    if (naAreia || naNeve) {
                         tocarSom(SONS.erro);
-                        hintSystem.show("NÃO DÁ PARA PLANTAR NA AREIA!", "alert");
+                        hintSystem.show(naNeve ? "NÃO DÁ PARA PLANTAR NA NEVE!" : "NÃO DÁ PARA PLANTAR NA AREIA!", "alert");
                     } else if (slotSemente !== -1 && !temObstaculo && !naAgua) {
                         const item = player.slots[slotSemente];
                         const fruitId = item.id;
@@ -1207,15 +1311,15 @@ export function update() {
         if (a.active) flechaBateuEmObstaculo(a);
 
         const checarAlvos = (lista, ehBichoVivo, tipo) => {
-            lista.forEach(obj => {
-                if (!a.active) return;
+            for (let j = 0; j < lista.length; j++) {
+                if (!a.active) break;
+                const obj = lista[j];
                 const estaAtivo = ehBichoVivo ? obj.alive : obj.active;
-                if (!estaAtivo) return;
+                if (!estaAtivo) continue;
 
-                const d = Math.hypot(a.x - obj.x, a.y - obj.y);
+                const dx = a.x - obj.x, dy = a.y - obj.y;
                 const raioAcerto = (obj.r || 20) + 10;
-
-                if (d < raioAcerto) {
+                if (dx * dx + dy * dy < raioAcerto * raioAcerto) {
                     a.active = false;
                     createParticles(obj.x, obj.y, "#ff0000", 5);
                     tocarSomFlechaAcerto("carne", obj.x, obj.y);
@@ -1228,10 +1332,11 @@ export function update() {
                         localSimHitEntity(tipo, obj.id, dano);
                     }
                 }
-            });
+            }
         };
 
         checarAlvos(state.zombies, false, "zombie");
+        checarAlvos(state.wolves, true, "wolf");
         checarAlvos(jaguars, true, "jaguar");
         checarAlvos(state.animals, true, "animal");
         checarAlvos(birds, false, "bird");
@@ -1292,14 +1397,14 @@ export function update() {
         for (let ri = 0; ri < pertoCuspe.length; ri++) {
             const res = pertoCuspe[ri];
             if (!res.alive || !s.active) continue;
-            if (res.type === "tree" || res.type === "palm" || res.type === "stone" || res.type === "gold" || res.type === "iron") {
+            if (res.type === "tree" || res.type === "palm" || res.type === "stone" || res.type === "coal" || res.type === "gold" || res.type === "iron" || res.type === "diamond") {
                 if (Math.hypot(s.x - res.x, s.y - res.y) < (res.r || 20) + 6) {
                     s.active = false;
                     createParticles(s.x, s.y, s.isFire ? "#ff5722" : "#2ecc71", 5, 0.7);
                     break;
                 }
             }
-            if (res.type === "campfire") {
+            if (res.type === "campfire" || res.type === "campfire_coal") {
                 if (Math.hypot(s.x - res.x, s.y - res.y) < res.r + 25 && !s.isFire) {
                     s.isFire = true; s.damage += 8;
                     createParticles(s.x, s.y, "#ff5722", 8, 1.2);

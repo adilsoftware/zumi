@@ -1,6 +1,6 @@
 // 🗺️ GERAÇÃO DO MUNDO PROCEDURAL POR SEED (servidor + cliente)
 // Rios grandes (com areia ou terra), mini-rios em áreas de terra, montanhas e sub-biomas de floresta sortidos.
-import { MAP, SAND_WIDTH } from "./constants.js";
+import { MAP, SAND_WIDTH, SNOW_BIOME_Y } from "./constants.js";
 import { gridInsert, gridNearby } from "./grid.js";
 import { criarPRNG } from "./seed.js";
 
@@ -25,32 +25,45 @@ function distFormaAgua(a, x, y) {
         : distPontoSegmento(x, y, a.x1, a.y1, a.x2, a.y2) - a.r;
 }
 
-export function criarLayoutMundo(seed = 123456) {
-    const rng = criarPRNG(seed != null ? String(seed) + "_layout_v2" : "default_layout_v2");
-    const aguas = [];
+export function limiteNeveY(layout, x) {
+    const p1 = layout?.snowP1 || 0;
+    const p2 = layout?.snowP2 || 0;
+    return SNOW_BIOME_Y + Math.sin(x * 0.00038 + p1) * 520 + Math.cos(x * 0.00105 + p2) * 260;
+}
 
-    // 1. Lago grande (sempre com praia de areia) perto da região central
+export function pontoNoBiomaFrio(layout, x, y) {
+    return y < limiteNeveY(layout, x);
+}
+
+export function criarLayoutMundo(seed = 123456) {
+    const rng = criarPRNG(seed != null ? String(seed) + "_layout_v3" : "default_layout_v3");
+    const snowP1 = rng() * Math.PI * 2;
+    const snowP2 = rng() * Math.PI * 2;
+    const aguas = [];
+    const yBase = SNOW_BIOME_Y + 1200; // região temperada (abaixo do bioma da neve)
+
+    // 1. Lago grande (sempre com praia de areia) na região temperada
     const lago = {
         kind: "circle",
-        x: 11500 + rng() * 7000,
-        y: 11500 + rng() * 7000,
-        r: 1200 + rng() * 520,
+        x: 13500 + rng() * 11000,
+        y: yBase + 6500 + rng() * 9000,
+        r: 1300 + rng() * 550,
         sand: SAND_WIDTH,
         big: true
     };
     aguas.push(lago);
 
-    // 2. 2 Rios Grandes sinuosos (um com praia de areia; outro com areia ou margem de terra)
+    // 2. 2 Rios Grandes sinuosos na região temperada
     const criarCadeiaRio = (xIni, yIni, xFim, yFim, segs, raio, sand, big) => {
         const pts = [];
         for (let i = 0; i <= segs; i++) {
             const t = i / segs;
             const jitter = (i === 0 || i === segs) ? 0 : 1;
-            const px = xIni + (xFim - xIni) * t + (rng() - 0.5) * 2800 * jitter;
-            const py = yIni + (yFim - yIni) * t + (rng() - 0.5) * 2800 * jitter;
+            const px = xIni + (xFim - xIni) * t + (rng() - 0.5) * 3200 * jitter;
+            const py = yIni + (yFim - yIni) * t + (rng() - 0.5) * 3000 * jitter;
             pts.push({
                 x: Math.max(400, Math.min(MAP - 400, px)),
-                y: Math.max(400, Math.min(MAP - 400, py))
+                y: Math.max(yBase - 200, Math.min(MAP - 400, py))
             });
         }
         for (let i = 0; i < segs; i++) {
@@ -65,90 +78,96 @@ export function criarLayoutMundo(seed = 123456) {
         }
     };
 
-    // Rio principal 1 (cruza horizontalmente passando perto do lago, com praia de areia)
-    const r1yEsq = 9000 + rng() * 12000;
-    const r1yDir = 9000 + rng() * 12000;
-    criarCadeiaRio(0, r1yEsq, MAP, r1yDir, 5, 250 + rng() * 65, SAND_WIDTH, true);
+    const r1yEsq = yBase + 4500 + rng() * 14000;
+    const r1yDir = yBase + 4500 + rng() * 14000;
+    criarCadeiaRio(0, r1yEsq, MAP, r1yDir, 5, 260 + rng() * 65, SAND_WIDTH, true);
 
-    // Rio principal 2 (cruza verticalmente/diagonal; 55% com margem de terra e 45% com areia)
-    const r2xTop = 7500 + rng() * 15000;
-    const r2xBot = 7500 + rng() * 15000;
+    const r2xTop = 8500 + rng() * 21000;
+    const r2xBot = 8500 + rng() * 21000;
     const r2Sand = rng() < 0.45 ? SAND_WIDTH : 0;
-    criarCadeiaRio(r2xTop, 0, r2xBot, MAP, 5, 220 + rng() * 60, r2Sand, true);
+    criarCadeiaRio(r2xTop, yBase - 150, r2xBot, MAP, 5, 225 + rng() * 60, r2Sand, true);
 
-    // 3. 5 Montanhas sortidas (fora da água, com distância segura entre si)
+    // 3. 5 Montanhas temperadas + 2 Montanhas Geladas no Bioma da Neve (ricas em Diamante & Carvão)
     const montanhas = [];
-    const quadrantes = [
-        [1800, 9500, 1800, 9500],
-        [20500, 28200, 1800, 9500],
-        [1800, 9500, 20500, 28200],
-        [20500, 28200, 20500, 28200],
-        [9500, 20500, 2200, 27800]
+    const quadTemp = [
+        [2000, 12500, yBase + 1500, yBase + 11500],
+        [25500, 35800, yBase + 1500, yBase + 11500],
+        [2000, 12500, 26500, 35800],
+        [25500, 35800, 26500, 35800],
+        [13500, 24500, yBase + 3000, 34500]
     ];
-    for (let q = 0; q < quadrantes.length; q++) {
-        const [x0, x1, y0, y1] = quadrantes[q];
-        const r = q === 4 ? (1350 + rng() * 380) : (1700 + rng() * 520);
-        let escolhido = null;
+    for (let q = 0; q < quadTemp.length; q++) {
+        const [x0, x1, y0, y1] = quadTemp[q];
+        const r = q === 4 ? (1450 + rng() * 400) : (1750 + rng() * 520);
         for (let t = 0; t < 45; t++) {
             const mx = x0 + rng() * (x1 - x0);
             const my = y0 + rng() * (y1 - y0);
             const pertoLago = Math.hypot(mx - lago.x, my - lago.y) < r + lago.r + 1200;
-            const pertoAgua = aguas.some(a => distFormaAgua(a, mx, my) < r + (a.sand || 0) + 520);
-            const pertoMont = montanhas.some(m => Math.hypot(mx - m.x, my - m.y) < r + m.r + 1600);
+            const pertoAgua = aguas.some(a => distFormaAgua(a, mx, my) < r + (a.sand || 0) + 550);
+            const pertoMont = montanhas.some(m => Math.hypot(mx - m.x, my - m.y) < r + m.r + 1700);
             if (!pertoLago && !pertoAgua && !pertoMont) {
-                escolhido = { x: Math.round(mx), y: Math.round(my), r: Math.round(r) };
+                montanhas.push({ x: Math.round(mx), y: Math.round(my), r: Math.round(r), cold: false });
                 break;
             }
         }
-        if (escolhido) montanhas.push(escolhido);
     }
 
-    // 4. 9 Mini-rios (riachos pequenos em áreas de terra, sem areia, ligados ou próximos às regiões férteis)
+    const quadNeve = [
+        [3500, 15500, 2200, 5600],
+        [22500, 34500, 2200, 5600]
+    ];
+    for (let q = 0; q < quadNeve.length; q++) {
+        const [x0, x1, y0, y1] = quadNeve[q];
+        const r = 1650 + rng() * 450;
+        const mx = x0 + rng() * (x1 - x0);
+        const my = y0 + rng() * (y1 - y0);
+        montanhas.push({ x: Math.round(mx), y: Math.round(my), r: Math.round(r), cold: true });
+    }
+
+    // 4. 10 Mini-rios em áreas de terra na região temperada (sem areia)
     const bigAguas = aguas.filter(a => a.big);
     let miniCriados = 0;
-    for (let t = 0; t < 160 && miniCriados < 9; t++) {
+    for (let t = 0; t < 180 && miniCriados < 10; t++) {
         let sx, sy;
         if (miniCriados < 5 && bigAguas.length > 0) {
-            // 5 mini-rios próximos/ramificando dos rios grandes
             const base = bigAguas[Math.floor(rng() * bigAguas.length)];
             const bx = base.kind === "circle" ? base.x : (base.x1 + base.x2) * 0.5;
             const by = base.kind === "circle" ? base.y : (base.y1 + base.y2) * 0.5;
             const ang = rng() * Math.PI * 2;
-            const dist = (base.r || 260) + 600 + rng() * 2400;
+            const dist = (base.r || 260) + 650 + rng() * 2600;
             sx = bx + Math.cos(ang) * dist;
             sy = by + Math.sin(ang) * dist;
         } else {
-            // 4 mini-rios mais afastados para água não ficar longe em nenhuma ponta do mapa
             sx = 2200 + rng() * (MAP - 4400);
-            sy = 2200 + rng() * (MAP - 4400);
+            sy = yBase + 1500 + rng() * (MAP - yBase - 3500);
         }
-        if (sx < 1400 || sx > MAP - 1400 || sy < 1400 || sy > MAP - 1400) continue;
+        if (sx < 1600 || sx > MAP - 1600 || sy < yBase + 600 || sy > MAP - 1600) continue;
         const angRio = rng() * Math.PI * 2;
-        const len1 = 420 + rng() * 480;
-        const len2 = 420 + rng() * 480;
+        const len1 = 440 + rng() * 520;
+        const len2 = 440 + rng() * 520;
         const mx = sx + Math.cos(angRio) * len1;
         const my = sy + Math.sin(angRio) * len1;
         const ex = mx + Math.cos(angRio + (rng() - 0.5) * 1.1) * len2;
         const ey = my + Math.sin(angRio + (rng() - 0.5) * 1.1) * len2;
-        const rMini = 85 + rng() * 38;
-        const bateMont = [sx, mx, ex].some((px, idx) => {
+        const rMini = 88 + rng() * 38;
+        const bateMontOuNeve = [sx, mx, ex].some((px, idx) => {
             const py = [sy, my, ey][idx];
-            return montanhas.some(m => Math.hypot(px - m.x, py - m.y) < m.r + rMini + 260);
+            return py < yBase || montanhas.some(m => Math.hypot(px - m.x, py - m.y) < m.r + rMini + 260);
         });
-        if (bateMont) continue;
+        if (bateMontOuNeve) continue;
         aguas.push({ kind: "cap", x1: sx, y1: sy, x2: mx, y2: my, r: rMini, sand: 0, big: false });
         aguas.push({ kind: "cap", x1: mx, y1: my, x2: ex, y2: ey, r: rMini, sand: 0, big: false });
         miniCriados++;
     }
 
-    // 5. Sub-biomas dentro da própria floresta (Clássica, Bosque Outonal e Mata Profunda)
+    // 5. Sub-biomas dentro da própria floresta temperada (Clássica, Bosque Outonal e Mata Profunda)
     const florestas = [];
     const tiposFl = ["autumn", "deep", "autumn", "deep", "classic", "classic"];
     for (let i = 0; i < tiposFl.length; i++) {
         for (let t = 0; t < 25; t++) {
-            const fx = 2500 + rng() * (MAP - 5000);
-            const fy = 2500 + rng() * (MAP - 5000);
-            const fr = 3200 + rng() * 2100;
+            const fx = 2800 + rng() * (MAP - 5600);
+            const fy = yBase + 1500 + rng() * (MAP - yBase - 4000);
+            const fr = 3600 + rng() * 2300;
             const sobrepoe = florestas.some(f => Math.hypot(fx - f.x, fy - f.y) < (fr + f.r) * 0.55);
             if (!sobrepoe || t === 24) {
                 florestas.push({ x: fx, y: fy, r: fr, tipo: tiposFl[i] });
@@ -157,7 +176,7 @@ export function criarLayoutMundo(seed = 123456) {
         }
     }
 
-    return { aguas, montanhas, florestas };
+    return { aguas, montanhas, florestas, snowP1, snowP2 };
 }
 
 let layoutAtivo = criarLayoutMundo(123456);
@@ -258,6 +277,8 @@ export function isInRiver(x, y) { return pontoEmAgua(layoutAtivo, x, y); }
 export function isInSand(x, y) { return pontoEmAreia(layoutAtivo, x, y); }
 export function inMountain(x, y, pad = 20) { return pontoEmMontanha(layoutAtivo, x, y, pad); }
 export function distanciaAgua(x, y) { return distanciaAguaLayout(layoutAtivo, x, y); }
+export function isInColdBiome(x, y) { return pontoNoBiomaFrio(layoutAtivo, x, y); }
+export function getSnowBorderY(x) { return limiteNeveY(layoutAtivo, x); }
 
 // ---------- Geração ----------
 function criarPedra(x, y, raio, tipo, rng) {
@@ -272,26 +293,29 @@ function criarPedra(x, y, raio, tipo, rng) {
 }
 
 export function gerarMontanhas(rng, layout = layoutAtivo) {
-    const montanhas = layout.montanhas.map(m => ({ x: m.x, y: m.y, r: m.r, ouro: [], pedra: [], ferro: [] }));
-    montanhas.forEach(m => {
-        const qtd = m.r < 1700 ? 22 : 30;
-        for (let i = 0; i < qtd; i++) {
-            const a = rng() * Math.PI * 2;
-            const d = m.r * (0.35 + rng() * 0.55);
-            m.ouro.push(criarPedra(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, 25, "gold", rng));
+    const montanhas = layout.montanhas.map(m => ({
+        x: m.x, y: m.y, r: m.r, cold: Boolean(m.cold),
+        ouro: [], pedra: [], ferro: [], carvao: [], diamante: []
+    }));
+    const addRock = (arr, m, raio, tipo) => {
+        const a = rng() * Math.PI * 2;
+        const d = m.r * (0.30 + rng() * 0.60);
+        arr.push(criarPedra(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, raio, tipo, rng));
+    };
 
-            const a2 = rng() * Math.PI * 2;
-            const d2 = m.r * (0.35 + rng() * 0.55);
-            m.pedra.push(criarPedra(m.x + Math.cos(a2) * d2, m.y + Math.sin(a2) * d2, 30, "stone", rng));
-        }
+    montanhas.forEach(m => {
+        const qtdOuro = m.cold ? 10 : (m.r < 1700 ? 20 : 28);
+        const qtdPedra = m.cold ? 18 : (m.r < 1700 ? 20 : 28);
+        for (let i = 0; i < qtdOuro; i++) addRock(m.ouro, m, 25, "gold");
+        for (let i = 0; i < qtdPedra; i++) addRock(m.pedra, m, 30, "stone");
     });
     montanhas.forEach(m => {
-        const qtdF = m.r < 1700 ? 16 : 22;
-        for (let i = 0; i < qtdF; i++) {
-            const a3 = rng() * Math.PI * 2;
-            const d3 = m.r * (0.35 + rng() * 0.55);
-            m.ferro.push(criarPedra(m.x + Math.cos(a3) * d3, m.y + Math.sin(a3) * d3, 27, "iron", rng));
-        }
+        const qtdFerro = m.cold ? 18 : (m.r < 1700 ? 15 : 22);
+        const qtdCarvao = m.cold ? 24 : 20;
+        const qtdDiamante = m.cold ? 15 : 2;
+        for (let i = 0; i < qtdFerro; i++) addRock(m.ferro, m, 27, "iron");
+        for (let i = 0; i < qtdCarvao; i++) addRock(m.carvao, m, 25, "coal");
+        for (let i = 0; i < qtdDiamante; i++) addRock(m.diamante, m, 23, "diamond");
     });
     return montanhas;
 }
@@ -325,7 +349,7 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
     const gridPerto = new Map();
     const gridArvores = new Map();
 
-    for (let i = 0; i < 12600; i++) {
+    for (let i = 0; i < 16500; i++) {
         const x = rng() * MAP, y = rng() * MAP;
         const inM = dentroMontanha(x, y);
         let tooClose = false;
@@ -334,24 +358,27 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
             if (Math.hypot(x - perto[k].x, y - perto[k].y) < perto[k].lim) { tooClose = true; break; }
         }
         if (!pontoEmAgua(layout, x, y) && !pontoEmAreia(layout, x, y) && !inM && !tooClose) {
-            const subBioma = tipoFlorestaNoPonto(layout, x, y);
-            const probArvore = subBioma === "deep" ? 0.58 : (subBioma === "autumn" ? 0.46 : 0.50);
+            const naNeve = pontoNoBiomaFrio(layout, x, y);
+            const subBioma = naNeve ? "snow" : tipoFlorestaNoPonto(layout, x, y);
+            const probArvore = naNeve ? 0.56 : (subBioma === "deep" ? 0.58 : (subBioma === "autumn" ? 0.46 : 0.50));
 
             if (rng() < probArvore) {
-                const grande = rng() > (subBioma === "deep" ? 0.55 : 0.70);
+                const grande = rng() > (naNeve ? 0.42 : (subBioma === "deep" ? 0.55 : 0.70));
                 const tipoRoll = rng();
-                const hasHive = !grande && tipoRoll < (subBioma === "autumn" ? 0.08 : 0.06);
-                const hasFlowers = !hasHive && tipoRoll < (subBioma === "autumn" ? 0.24 : 0.18);
+                const hasHive = !naNeve && !grande && tipoRoll < (subBioma === "autumn" ? 0.08 : 0.06);
+                const hasFlowers = !naNeve && !hasHive && tipoRoll < (subBioma === "autumn" ? 0.24 : 0.18);
                 let corArv = grande ? "#1b5e20" : "#2ecc71";
-                if (subBioma === "autumn") {
+                if (naNeve) {
+                    corArv = grande ? "#255e55" : "#327a6c";
+                } else if (subBioma === "autumn") {
                     const tonsOut = ["#d4882a", "#c96a26", "#7a9a32"];
                     corArv = grande ? "#9a5a18" : tonsOut[Math.floor(rng() * tonsOut.length)];
                 } else if (subBioma === "deep") {
                     corArv = grande ? "#0f4c3a" : "#136f4a";
                 }
-                const arv = { type: "tree", x, y, r: grande ? 75 : 54, grande, color: corArv, subBioma, hasHive, hasFlowers };
+                const arv = { type: "tree", x, y, r: grande ? 75 : 54, grande, snowy: naNeve, color: corArv, subBioma, hasHive, hasFlowers };
                 arvores.push(arv);
-                gridInsert(gridPerto, { x, y, lim: subBioma === "deep" ? 148 : 160 });
+                gridInsert(gridPerto, { x, y, lim: naNeve ? 175 : (subBioma === "deep" ? 148 : 160) });
                 gridInsert(gridArvores, arv);
 
                 const paletaF = subBioma === "autumn" ? CORES_FLORES_OUTONO : CORES_FLORES;
@@ -390,7 +417,9 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
             } else {
                 const rand = rng();
                 let variante = "red";
-                if (subBioma === "autumn") {
+                if (naNeve) {
+                    variante = rand < 0.78 ? "snow" : "none";
+                } else if (subBioma === "autumn") {
                     if (rand < 0.25) variante = "none";
                     else if (rand < 0.42) variante = "leafy";
                     else if (rand < 0.62) variante = "flowered";
@@ -443,10 +472,10 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
         if (!naAgua && !inM && !sobArvore) gravetos.push({ type: "stick", x, y, r: 10 });
     }
 
-    for (let i = 0; i < 1100; i++) {
+    for (let i = 0; i < 1300; i++) {
         const x = rng() * MAP;
         const y = rng() * MAP;
-        if (pontoEmAgua(layout, x, y) || pontoEmAreia(layout, x, y) || dentroMontanha(x, y)) continue;
+        if (pontoNoBiomaFrio(layout, x, y) || pontoEmAgua(layout, x, y) || pontoEmAreia(layout, x, y) || dentroMontanha(x, y)) continue;
         const sobArv = gridNearby(gridArvores, x, y).some(a => Math.hypot(x - a.x, y - a.y) < 80);
         if (!sobArv) {
             const subB = tipoFlorestaNoPonto(layout, x, y);
@@ -465,7 +494,7 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
 export function gerarMundo(rng, seed = null) {
     const layout = criarLayoutMundo(seed);
     const montanhas = gerarMontanhas(rng, layout);
-    const algas = gerarAlgas(rng, 220, layout);
+    const algas = gerarAlgas(rng, 240, layout);
     const flora = gerarFlora(rng, montanhas, layout);
 
     const recursos = [];
@@ -473,6 +502,8 @@ export function gerarMundo(rng, seed = null) {
         m.ouro.forEach(p => recursos.push(p));
         m.pedra.forEach(p => recursos.push(p));
         m.ferro.forEach(p => recursos.push(p));
+        m.carvao.forEach(p => recursos.push(p));
+        m.diamante.forEach(p => recursos.push(p));
     });
     flora.arvores.forEach(p => recursos.push(p));
     flora.palmeiras.forEach(p => recursos.push(p));

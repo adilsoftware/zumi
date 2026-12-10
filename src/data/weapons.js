@@ -21,7 +21,12 @@ export const weapons = [
   { name: "Martelo de Pedra", range: 48, damage: 2, speed: 24, repairAmount: 45, style: "hammer" },
   { name: "Martelo de Madeira", range: 45, damage: 1.5, speed: 25, repairAmount: 25, style: "hammer" },
   { name: "Martelo de Ferro", range: 52, damage: 4, speed: 23, repairAmount: 115, style: "hammer" },
-  { name: "Martelo de Ouro", range: 50, damage: 3, speed: 18, repairAmount: 75, style: "hammer" }
+  { name: "Martelo de Ouro", range: 50, damage: 3, speed: 18, repairAmount: 75, style: "hammer" },
+  { name: "Machado Diamante", range: 48, damage: 34, speed: 21, style: "axe" },
+  { name: "Picareta Diamante", range: 54, damage: 34, speed: 21, style: "pickaxe" },
+  { name: "Lança Diamante", range: 88, damage: 48, speed: 20, style: "spear" },
+  { name: "Martelo Diamante", range: 54, damage: 5, speed: 21, repairAmount: 160, style: "hammer" },
+  { name: "Faca Diamante", range: 40, damage: 24, speed: 17, style: "knife" }
 ];
 
 export function getWeaponIndexFromKey(key) {
@@ -33,6 +38,8 @@ export function getWeaponIndexFromKey(key) {
     "hoe_wood": 14, "axe_iron": 15, "pickaxe_iron": 16, "spear_iron": 17,
     "repair_hammer": 18, "repair_hammer_wood": 19,
     "repair_hammer_iron": 20, "repair_hammer_gold": 21,
+    "axe_diamond": 22, "pickaxe_diamond": 23, "spear_diamond": 24,
+    "repair_hammer_diamond": 25, "knife_diamond": 26,
   };
   return map[key] || 0;
 }

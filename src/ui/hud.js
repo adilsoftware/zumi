@@ -2,7 +2,7 @@
 
 import { GAME_HEIGHT, GAME_WIDTH, MAP, MOUNTAIN_COLOR, SAND_COLOR, SAND_WIDTH } from '../core/constants.js';
 import { drawItemPreview } from './drawings.js';
-import { circularRiver, mapLayout, mountains, rivers } from '../world/map.js';
+import { circularRiver, getSnowBorderY, mapLayout, mountains, rivers } from '../world/map.js';
 import { CONSUMIVEIS, camX, camY, marcadoresBase, pescaGame, player } from '../entities/player.js';
 import { joystick, touchAim, touchMove } from './input.js';
 
@@ -16,34 +16,35 @@ import { breuCanvas, canvas, ctx, isLowPerf, isMobile, isTV, lightCanvas, state 
 import { recipes } from '../data/recipes.js';
 
 function resize(){
-  const screenW = window.innerWidth;
-  const screenH = window.innerHeight;
+  const vv = window.visualViewport;
+  const screenW = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+  const screenH = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
 
   if (!isMobile && !isTV) {
     canvas.width = screenW;
     canvas.height = screenH;
-    canvas.style.width = "100vw";
-    canvas.style.height = "100vh";
-    canvas.style.position = "fixed";
-    canvas.style.left = "0";
-    canvas.style.top = "0";
-    canvas.style.transform = "none";
   } else {
-    const scale = Math.min(screenW / GAME_WIDTH, screenH / GAME_HEIGHT);
-    canvas.width = GAME_WIDTH;
-    canvas.height = GAME_HEIGHT;
-    canvas.style.width = Math.round(GAME_WIDTH * scale) + "px";
-    canvas.style.height = Math.round(GAME_HEIGHT * scale) + "px";
-    canvas.style.position = "absolute";
-    canvas.style.left = "50%";
-    canvas.style.top = "50%";
-    canvas.style.transform = "translate(-50%, -50%)";
+    const aspect = Math.max(0.45, Math.min(2.6, screenW / screenH));
+    if (screenW >= screenH) {
+      canvas.height = GAME_HEIGHT;
+      canvas.width = Math.max(960, Math.round(GAME_HEIGHT * aspect));
+    } else {
+      canvas.width = Math.max(760, Math.round(GAME_HEIGHT * 1.05));
+      canvas.height = Math.round(canvas.width / aspect);
+    }
   }
+  canvas.style.width = "100vw";
+  canvas.style.height = "100dvh";
+  canvas.style.position = "fixed";
+  canvas.style.left = "0";
+  canvas.style.top = "0";
+  canvas.style.transform = "none";
+
   lightCanvas.width = Math.max(1, Math.ceil(canvas.width * 0.5));
   lightCanvas.height = Math.max(1, Math.ceil(canvas.height * 0.5));
   breuCanvas.width = lightCanvas.width;
   breuCanvas.height = lightCanvas.height;
-  document.body.style.background = "#000";
+  document.body.style.background = "#0b1220";
 }
 window.addEventListener("resize", resize);
 window.addEventListener("orientationchange", () => {
@@ -355,9 +356,11 @@ export function drawMobileHUD() {
 
     const itemAtivoM = player.slots[state.activeSlot];
     if (itemAtivoM && !state.inventoryOpen && !state.craftingOpen) {
-        _botaoMobile(375, 18, 96, 64, "#e67e22", "#d35400");
+        const dropX = canvas.width >= 1140 ? Math.round((canvas.width / 2) - 265) : 20;
+        const dropY = canvas.width >= 1140 ? 18 : 172;
+        _botaoMobile(dropX, dropY, 96, 64, "#e67e22", "#d35400");
         ctx.fillStyle = "#fff"; ctx.font = "bold 15px Arial"; ctx.textAlign = "center";
-        ctx.fillText("SOLTAR", 375 + 48, 18 + 38);
+        ctx.fillText("SOLTAR", dropX + 48, dropY + 38);
     }
     if (itemAtivoM && CONSUMIVEIS.includes(itemAtivoM.id) && !state.inventoryOpen && !state.craftingOpen) {
         const eatBtnSize = 95, eatBtnX = canvas.width - 150, eatBtnY = canvas.height - 310;
@@ -387,8 +390,10 @@ export function drawMobileHUD() {
     }
 
     if (!state.inventoryOpen && !state.craftingOpen) {
+        const hotbarTotalW = 7 * 75 + 6 * 12;
+        const hotbarStartX = (canvas.width - hotbarTotalW) / 2;
         // Botão manual de Correr (ao lado direito da hotbar)
-        const spX = 960, spY = canvas.height - 95, spS = 75;
+        const spX = Math.round(hotbarStartX + hotbarTotalW + 22), spY = canvas.height - 95, spS = 75;
         const spOn = Boolean(state.mobileSprint);
         ctx.save();
         ctx.fillStyle = player.exhausted
@@ -403,9 +408,10 @@ export function drawMobileHUD() {
         ctx.fillText("⚡", spX + spS / 2, spY + spS / 2 + 21);
         ctx.restore();
 
+        const trX = Math.round(hotbarStartX - 96), trS = 75;
         // Botão de equipar Tocha no corpo (equivalente à tecla F no PC, ao lado esquerdo da hotbar)
         if (player.slots.some(s => s && s.id === "torch")) {
-            const trX = 245, trY = canvas.height - 95, trS = 75;
+            const trY = canvas.height - 95;
             const trOn = player.accessory === "torch";
             ctx.save();
             ctx.fillStyle = trOn ? "rgba(230, 126, 34, 0.55)" : "rgba(20, 28, 40, 0.65)";
@@ -416,6 +422,21 @@ export function drawMobileHUD() {
             ctx.fillText("TOCHA", trX + trS / 2, trY + trS / 2 - 4);
             ctx.font = "22px Arial";
             ctx.fillText("🔥", trX + trS / 2, trY + trS / 2 + 21);
+            ctx.restore();
+        }
+        // Botão de vestir o Casaco de Onça (equivalente à tecla V no PC)
+        if (player.slots.some(s => s && s.id === "winter_coat")) {
+            const ctY = canvas.height - 185;
+            const ctOn = player.coat === "winter_coat";
+            ctx.save();
+            ctx.fillStyle = ctOn ? "rgba(211, 166, 37, 0.55)" : "rgba(20, 28, 40, 0.65)";
+            ctx.strokeStyle = ctOn ? "#f1c40f" : "rgba(255,255,255,0.45)";
+            ctx.lineWidth = ctOn ? 3.5 : 2;
+            ctx.beginPath(); ctx.arc(trX + trS / 2, ctY + trS / 2, trS / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = "#fff"; ctx.font = "bold 11px Arial"; ctx.textAlign = "center";
+            ctx.fillText("CASACO", trX + trS / 2, ctY + trS / 2 - 4);
+            ctx.font = "22px Arial";
+            ctx.fillText("🧥", trX + trS / 2, ctY + trS / 2 + 21);
             ctx.restore();
         }
     }
@@ -429,6 +450,15 @@ export function drawMobileHUD() {
         mobileMinimapCtx.clearRect(0, 0, sz, sz);
         mobileMinimapCtx.fillStyle = "rgba(0,0,0,0.7)";
         mobileMinimapCtx.fillRect(0, 0, sz, sz);
+        mobileMinimapCtx.fillStyle = "rgba(222, 240, 255, 0.90)";
+        mobileMinimapCtx.beginPath();
+        mobileMinimapCtx.moveTo(0, 0);
+        mobileMinimapCtx.lineTo(sz, 0);
+        for (let mx2 = sz; mx2 >= 0; mx2 -= 10) {
+            mobileMinimapCtx.lineTo(mx2, getSnowBorderY((mx2 / sz) * MAP) * sc);
+        }
+        mobileMinimapCtx.closePath();
+        mobileMinimapCtx.fill();
         const aguas = mapLayout.aguas || [];
         mobileMinimapCtx.lineCap = "round";
         for (let i = 0; i < aguas.length; i++) {
@@ -503,7 +533,7 @@ export function drawHints() {
         ctx.fillText(hintSystem.displayText, canvas.width / 2, 150);
     } else {
         ctx.font = "bold 14px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-        let tipX = 20, tipY = isMobile ? 275 : 412, maxWidth = 220, lineHeight = 17;
+        let tipX = 20, tipY = isMobile ? 275 : 430, maxWidth = 220, lineHeight = 17;
         let lines = wrapText(ctx, hintSystem.displayText, tipX, tipY, maxWidth, lineHeight);
         let bgHeight = lines.length * lineHeight + 10;
         ctx.fillStyle = "rgba(8, 14, 24, 0.72)";
@@ -537,7 +567,7 @@ export function drawHotbar() {
 
     const slotSize = 75, gap = 12, totalW = (7 * slotSize) + (6 * gap);
     const startX = (canvas.width - totalW) / 2, y = canvas.height - 95;
-    const tierCor = (id) => !id ? null : id.endsWith("_gold") ? "#f1c40f" : id.endsWith("_iron") ? "#cfd8dc" : id.endsWith("_stone") ? "#9e9e9e" : null;
+    const tierCor = (id) => !id ? null : id.endsWith("_diamond") ? "#00e5ff" : id.endsWith("_gold") ? "#f1c40f" : id.endsWith("_iron") ? "#cfd8dc" : (id.endsWith("_stone") || id === "repair_hammer") ? "#9e9e9e" : null;
 
     for (let i = 0; i < 7; i++) {
         const sx = startX + i * (slotSize + gap);
@@ -612,7 +642,7 @@ function _desenharTermometro(cx, cy, cor) {
 }
 export function drawTemperatureUI() {
     if (!state.isGameStarted) return;
-    const x = 20, y = isMobile ? 205 : 362, w = 200, h = 16;
+    const x = 20, y = isMobile ? 205 : 378, w = 200, h = 16;
     const t = Math.max(0, Math.min(100, player.temp));
     const agora = Date.now();
 

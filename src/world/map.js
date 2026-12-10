@@ -2,7 +2,7 @@
 // A geometria e a geração moram em shared/world.js (o servidor usa o MESMO código).
 import { MAP, MOUNTAIN_COLOR } from '../core/constants.js';
 import {
-    RIO_RETANGULO, RIO_CIRCULAR, isInRiver, isInSand,
+    RIO_RETANGULO, RIO_CIRCULAR, isInRiver, isInSand, isInColdBiome, getSnowBorderY,
     criarLayoutMundo, setLayoutAtivo, gerarMontanhas, gerarAlgas, pontoAleatorioNaAgua
 } from '../../shared/world.js';
 import { criarPRNG } from '../core/seed.js';
@@ -16,13 +16,14 @@ export const algae = [];
 
 rivers.push({ type: "rect", x: RIO_RETANGULO.x, y: RIO_RETANGULO.y, w: RIO_RETANGULO.w, h: RIO_RETANGULO.h, color: "#3498db" });
 
-export { isInRiver, isInSand };
+export { isInRiver, isInSand, isInColdBiome, getSnowBorderY };
 
 export function findSafeSpawn() {
-    let spawnX = MAP / 2, spawnY = MAP / 2;
-    for (let attempts = 0; attempts < 140; attempts++) {
-        spawnX = 800 + Math.random() * (MAP - 1600);
-        spawnY = 800 + Math.random() * (MAP - 1600);
+    let spawnX = MAP / 2, spawnY = MAP * 0.58;
+    for (let attempts = 0; attempts < 160; attempts++) {
+        spawnX = 900 + Math.random() * (MAP - 1800);
+        spawnY = 9600 + Math.random() * (MAP - 10600);
+        if (isInColdBiome(spawnX, spawnY)) continue;
         const inRiver = isInRiver(spawnX, spawnY);
         const inSand = isInSand(spawnX, spawnY);
         const inM = mountains.some(m => Math.hypot(spawnX - m.x, spawnY - m.y) < m.r + 60);
@@ -54,14 +55,17 @@ export function gerarAmbienteEstatico(rng = Math.random, seed = null) {
 
     gerarMontanhas(rng, layout).forEach(m => {
         mountains.push({
-            x: m.x, y: m.y, r: m.r, color: MOUNTAIN_COLOR,
+            x: m.x, y: m.y, r: m.r, cold: Boolean(m.cold),
+            color: m.cold ? "#78909c" : MOUNTAIN_COLOR,
             goldRocks: m.ouro.map(p => decorarPedra(p, "#FFD700")),
             stoneRocks: m.pedra.map(p => decorarPedra(p, "#7f8c8d")),
-            ironRocks: m.ferro.map(p => decorarPedra(p, "#90a4ae"))
+            ironRocks: m.ferro.map(p => decorarPedra(p, "#90a4ae")),
+            coalRocks: (m.carvao || []).map(p => decorarPedra(p, "#2c3138")),
+            diamondRocks: (m.diamante || []).map(p => decorarPedra(p, "#00e5ff"))
         });
     });
 
-    gerarAlgas(rng, 220, layout).forEach(a => algae.push(a));
+    gerarAlgas(rng, 240, layout).forEach(a => algae.push(a));
 
     const rngAgua = seed != null ? criarPRNG(String(seed) + "_water") : Math.random;
     waterDecor.length = 0;

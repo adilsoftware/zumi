@@ -3,7 +3,7 @@
 import { MAP } from '../core/constants.js';
 import { algae, waterDecor, findSafeSpawn, isInRiver, isInSand, mapLayout, mountains, rivers } from '../world/map.js';
 import { pontoAleatorioNaAgua } from '../../shared/world.js';
-import { birds, canvas, ctx, fireflies, fishes, flowers, jaguars, state } from '../core/state.js';
+import { birds, canvas, ctx, fireflies, fishes, flowers, isLowPerf, jaguars, state } from '../core/state.js';
 import { player } from './player.js';
 
 export function spawnFishes(amount) {
@@ -142,16 +142,28 @@ export function drawRock(rock, offsetX=0, offsetY=0, scale=1){
   ctx.save();
   ctx.lineJoin = "round";
 
-  if (rock.type === "gold") {
-    const pulso = 0.18 + 0.12 * Math.sin(Date.now() / 300);
+  if (rock.type === "gold" || rock.type === "diamond") {
+    const pulso = 0.20 + 0.14 * Math.sin(Date.now() / 280);
     tracar();
-    ctx.strokeStyle = `rgba(255, 215, 0, ${pulso})`;
+    ctx.strokeStyle = rock.type === "diamond" ? `rgba(0, 229, 255, ${pulso})` : `rgba(255, 215, 0, ${pulso})`;
     ctx.lineWidth = 8;
     ctx.stroke();
   }
 
   tracar();
-  if (rock.type === "iron") {
+  if (rock.type === "diamond") {
+    const g = ctx.createLinearGradient(sx - rr, sy - rr, sx + rr, sy + rr);
+    g.addColorStop(0, "#d4fcff");
+    g.addColorStop(0.45, "#00e5ff");
+    g.addColorStop(1, "#007c9e");
+    ctx.fillStyle = g;
+  } else if (rock.type === "coal") {
+    const g = ctx.createLinearGradient(sx - rr, sy - rr, sx + rr, sy + rr);
+    g.addColorStop(0, "#4c535c");
+    g.addColorStop(0.5, "#262a30");
+    g.addColorStop(1, "#101216");
+    ctx.fillStyle = g;
+  } else if (rock.type === "iron") {
     const g = ctx.createLinearGradient(sx - rr, sy - rr, sx + rr, sy + rr);
     g.addColorStop(0, "#ffffff");
     g.addColorStop(0.45, "#dce5e9");
@@ -220,6 +232,30 @@ export function drawRock(rock, offsetX=0, offsetY=0, scale=1){
       ctx.closePath();
       ctx.fill(); ctx.stroke();
     });
+  } else if (rock.type === "coal") {
+    // Lascas escuras e brilho mineral discreto do carvão
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(sx - rr * 0.35, sy - rr * 0.2);
+    ctx.lineTo(sx + rr * 0.15, sy - rr * 0.38);
+    ctx.moveTo(sx - rr * 0.1, sy + rr * 0.25);
+    ctx.lineTo(sx + rr * 0.32, sy + rr * 0.05);
+    ctx.stroke();
+  } else if (rock.type === "diamond") {
+    // Cristais lapidados brilhantes do diamante
+    ctx.fillStyle = "#e0fcff";
+    ctx.strokeStyle = "#006064";
+    ctx.lineWidth = 1.1;
+    [[-0.24, 0.18, 0.26], [0.25, -0.14, 0.24], [0.04, 0.30, 0.20]].forEach(([ox, oy, sz]) => {
+      ctx.beginPath();
+      ctx.moveTo(sx + ox * rr, sy + oy * rr - rr * sz);
+      ctx.lineTo(sx + ox * rr + rr * sz * 0.85, sy + oy * rr);
+      ctx.lineTo(sx + ox * rr, sy + oy * rr + rr * sz);
+      ctx.lineTo(sx + ox * rr - rr * sz * 0.85, sy + oy * rr);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    });
   } else if (rock.type === "gold") {
     // Pepitas brilhantes e cristais no ouro
     ctx.fillStyle = "#fff9c4";
@@ -238,7 +274,7 @@ export function drawRock(rock, offsetX=0, offsetY=0, scale=1){
   ctx.restore();
 
   tracar();
-  ctx.strokeStyle = rock.type === "iron" ? "#546e7a" : (rock.type === "gold" ? "#7a5300" : "#3a4244");
+  ctx.strokeStyle = rock.type === "diamond" ? "#00465e" : (rock.type === "coal" ? "#090b0d" : (rock.type === "iron" ? "#546e7a" : (rock.type === "gold" ? "#7a5300" : "#3a4244")));
   ctx.lineWidth = 2.4;
   ctx.stroke();
   ctx.restore();
@@ -336,6 +372,114 @@ export function semearFlores(rng = Math.random){
         }
     }
 }
+const rndW = (s) => {
+    const v = Math.sin(s * 127.1 + 311.7) * 43758.5453;
+    return v - Math.floor(v);
+};
+
+// 🐸 Sapinho descansando numa vitória-régia (centro em 0,0; já na transformação de tela)
+function desenharSapo(c, now, sd, escala) {
+    const t = now * 0.001 + sd;
+    const piscando = ((now + sd * 913) % 3400) < 140;
+    const infla = 0.5 + 0.5 * Math.sin(t * 3.2);
+    c.save();
+    c.scale(escala, escala);
+    c.rotate((sd % 6) * 1.047);
+    c.lineJoin = "round"; c.lineCap = "round";
+
+    // sombrinha na folha
+    c.fillStyle = "rgba(0, 40, 20, 0.24)";
+    c.beginPath(); c.ellipse(1, 2.4, 7.4, 5.6, 0, 0, Math.PI * 2); c.fill();
+
+    // patas traseiras dobradas + pés
+    c.fillStyle = "#3f9a4a"; c.strokeStyle = "#1d5a2a"; c.lineWidth = 1;
+    [-1, 1].forEach(l => {
+        c.beginPath(); c.ellipse(-3.6, l * 5, 3.8, 2.3, l * 0.5, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.beginPath(); c.ellipse(-6.6, l * 6.8, 2.3, 1.2, l * 0.2, 0, Math.PI * 2); c.fill(); c.stroke();
+    });
+    // patas dianteiras
+    [-1, 1].forEach(l => {
+        c.beginPath(); c.ellipse(3.6, l * 3.9, 2.5, 1.3, l * -0.3, 0, Math.PI * 2); c.fill(); c.stroke();
+    });
+
+    // corpo respirando
+    const g = c.createRadialGradient(-1.5, -1.5, 1, 0, 0, 8);
+    g.addColorStop(0, "#8fe07a"); g.addColorStop(1, "#2f8a3d");
+    c.fillStyle = g;
+    c.beginPath(); c.ellipse(0, 0, 7.2 + infla * 0.4, 5.2 + infla * 0.3, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = "rgba(24, 90, 38, 0.5)";
+    c.beginPath(); c.arc(-2, -1.6, 1.3, 0, Math.PI * 2); c.arc(0.5, 1.9, 1.1, 0, Math.PI * 2); c.arc(-3.6, 1.2, 0.9, 0, Math.PI * 2); c.fill();
+
+    // cabeça
+    c.fillStyle = "#6fd05f";
+    c.beginPath(); c.ellipse(5.2, 0, 4.2, 3.6, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    // papo inflando
+    c.fillStyle = "rgba(240, 255, 200, 0.55)";
+    c.beginPath(); c.ellipse(7.6, 0, 1.3 + infla * 1.1, 1.0 + infla * 0.9, 0, 0, Math.PI * 2); c.fill();
+    // olhos saltados com piscada
+    [-1, 1].forEach(l => {
+        c.fillStyle = "#8ed879"; c.strokeStyle = "#1d5a2a"; c.lineWidth = 0.9;
+        c.beginPath(); c.arc(5.2, l * 2.7, 1.9, 0, Math.PI * 2); c.fill(); c.stroke();
+        if (piscando) {
+            c.strokeStyle = "#1d5a2a"; c.lineWidth = 0.9;
+            c.beginPath(); c.moveTo(4.2, l * 2.7); c.lineTo(6.2, l * 2.7); c.stroke();
+        } else {
+            c.fillStyle = "#f6e27a";
+            c.beginPath(); c.arc(5.4, l * 2.7, 1.25, 0, Math.PI * 2); c.fill();
+            c.fillStyle = "#111";
+            c.beginPath(); c.ellipse(5.6, l * 2.7, 0.5, 0.95, 0, 0, Math.PI * 2); c.fill();
+            c.fillStyle = "rgba(255,255,255,0.85)";
+            c.beginPath(); c.arc(5, l * 2.2, 0.38, 0, Math.PI * 2); c.fill();
+        }
+    });
+    // boquinha
+    c.strokeStyle = "rgba(20, 70, 30, 0.75)"; c.lineWidth = 0.8;
+    c.beginPath(); c.moveTo(8.3, -1.7); c.quadraticCurveTo(9.2, 0, 8.3, 1.7); c.stroke();
+    c.restore();
+}
+
+// 🪰 Libélula voando em oito sobre a vitória-régia florida (coordenadas de tela, centro em 0,0)
+function desenharLibelula(c, now, sd, raio) {
+    const t = now * 0.0011 + sd;
+    const px = Math.cos(t) * raio * 1.6;
+    const py = Math.sin(t * 2) * raio * 0.9 - raio * 0.5;
+    const vx = -Math.sin(t) * 1.6;
+    const vy = Math.cos(t * 2) * 1.8;
+    const ang = Math.atan2(vy, vx);
+    const bat = Math.sin(now * 0.09 + sd);
+    const cor = (sd % 2 === 0) ? "#e53935" : "#1e9bd7";
+
+    // sombra deslizando na água
+    c.fillStyle = "rgba(0, 35, 60, 0.16)";
+    c.beginPath(); c.ellipse(px + 3, py + 11, 6, 2, ang, 0, Math.PI * 2); c.fill();
+
+    c.save();
+    c.translate(px, py);
+    c.rotate(ang);
+    c.lineCap = "round";
+    // 4 asas translúcidas
+    c.fillStyle = "rgba(220, 245, 255, 0.55)";
+    c.strokeStyle = "rgba(110, 160, 190, 0.6)";
+    c.lineWidth = 0.6;
+    [-1, 1].forEach(l => {
+        c.beginPath(); c.ellipse(1.5, l * (4.2 + bat * 1.2), 4.6, 1.5, l * 0.25, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.beginPath(); c.ellipse(-1.8, l * (4.2 - bat * 1.2), 4.2, 1.4, l * -0.2, 0, Math.PI * 2); c.fill(); c.stroke();
+    });
+    // abdômen fino segmentado
+    c.strokeStyle = cor; c.lineWidth = 1.9;
+    c.beginPath(); c.moveTo(-9.5, 0); c.lineTo(1, 0); c.stroke();
+    c.strokeStyle = "rgba(0,0,0,0.35)"; c.lineWidth = 0.8;
+    for (let k = -8; k <= -1; k += 2.2) { c.beginPath(); c.moveTo(k, -1.1); c.lineTo(k, 1.1); c.stroke(); }
+    // tórax, cabeça e olhos compostos
+    c.fillStyle = cor;
+    c.beginPath(); c.arc(2, 0, 1.9, 0, Math.PI * 2); c.fill();
+    c.fillStyle = "#263238";
+    c.beginPath(); c.arc(4.4, 0, 1.5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = "#7cf29a";
+    c.beginPath(); c.arc(4.9, -1.1, 0.9, 0, Math.PI * 2); c.arc(4.9, 1.1, 0.9, 0, Math.PI * 2); c.fill();
+    c.restore();
+}
+
 export function drawWaterDecor(offsetX, offsetY) {
     const now = Date.now();
     for (let i = 0; i < waterDecor.length; i++) {
@@ -343,28 +487,112 @@ export function drawWaterDecor(offsetX, offsetY) {
         if (w.x < offsetX - 60 || w.x > offsetX + canvas.width + 60 ||
             w.y < offsetY - 60 || w.y > offsetY + canvas.height + 60) continue;
         const wx = w.x - offsetX, wy = w.y - offsetY;
+        const sdW = Math.abs(Math.floor(w.x * 3 + w.y * 7));
 
         if (w.type === "sub_rock") {
+            // Pedra submersa facetada, com luz de água dançando por cima
+            const r = w.r;
+            const fase = sdW * 0.37;
+            const lados = 8;
+            const pts = [];
+            for (let k = 0; k < lados; k++) {
+                const a = (Math.PI * 2 / lados) * k + rndW(sdW + k) * 0.3;
+                const rr = r * (0.84 + rndW(sdW + k * 5) * 0.26);
+                pts.push([Math.cos(a) * rr, Math.sin(a) * rr * 0.74]);
+            }
+            const tracar = () => {
+                ctx.beginPath();
+                for (let k = 0; k < pts.length; k++) {
+                    if (k === 0) ctx.moveTo(pts[k][0], pts[k][1]);
+                    else ctx.lineTo(pts[k][0], pts[k][1]);
+                }
+                ctx.closePath();
+            };
             ctx.save();
             ctx.translate(wx, wy);
             ctx.rotate(w.angle);
-            ctx.globalAlpha = 0.48;
-            ctx.fillStyle = "#1c4b6e";
-            ctx.beginPath(); ctx.ellipse(2, 3, w.r * 1.1, w.r * 0.78, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = "#487c9e";
-            ctx.beginPath(); ctx.ellipse(0, 0, w.r, w.r * 0.72, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = "rgba(180,230,255,0.22)";
-            ctx.beginPath(); ctx.ellipse(-w.r * 0.25, -w.r * 0.2, w.r * 0.45, w.r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.lineJoin = "round";
+
+            // sombra no leito
+            ctx.globalAlpha = 0.38;
+            ctx.fillStyle = "#0f3550";
+            ctx.beginPath(); ctx.ellipse(3, 4.5, r * 1.14, r * 0.84, 0, 0, Math.PI * 2); ctx.fill();
+
+            // corpo (visto através da água, por isso translúcido)
+            ctx.globalAlpha = 0.6;
+            const g = ctx.createLinearGradient(-r, -r * 0.7, r, r * 0.7);
+            g.addColorStop(0, "#8fc0d8"); g.addColorStop(0.55, "#4d86a8"); g.addColorStop(1, "#2a5f80");
+            tracar();
+            ctx.fillStyle = g;
+            ctx.fill();
+
+            ctx.save();
+            tracar();
+            ctx.clip();
+            // facetas: iluminada e sombreada
+            ctx.fillStyle = "rgba(215, 244, 255, 0.30)";
+            ctx.beginPath();
+            ctx.moveTo(-r * 0.9, -r * 0.1); ctx.lineTo(-r * 0.1, -r * 0.7); ctx.lineTo(r * 0.35, -r * 0.2); ctx.lineTo(-r * 0.2, r * 0.05);
+            ctx.closePath(); ctx.fill();
+            ctx.fillStyle = "rgba(8, 40, 66, 0.30)";
+            ctx.beginPath();
+            ctx.moveTo(r * 0.1, r * 0.1); ctx.lineTo(r * 1.1, -r * 0.1); ctx.lineTo(r, r * 0.8); ctx.lineTo(-r * 0.4, r * 0.8);
+            ctx.closePath(); ctx.fill();
+            // cáusticas: filetes de luz ondulando (pula no modo leve de celular/TV)
+            if (!isLowPerf) {
+                ctx.strokeStyle = "rgba(235, 255, 255, 0.28)";
+                ctx.lineWidth = 1.1;
+                for (let k = 0; k < 3; k++) {
+                    const y0 = (-0.4 + k * 0.4) * r * 0.7;
+                    ctx.beginPath();
+                    for (let x = -r; x <= r + 0.1; x += r / 4) {
+                        const yy = y0 + Math.sin(now * 0.002 + x * 0.08 + fase + k) * 2.2;
+                        if (x === -r) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+                    }
+                    ctx.stroke();
+                }
+            }
+            ctx.restore();
+
+            // contorno
+            ctx.strokeStyle = "rgba(12, 52, 80, 0.55)";
+            ctx.lineWidth = 1.4;
+            tracar();
+            ctx.stroke();
+
+            // marolinha na borda, como se a água batesse na pedra
+            const marola = 0.5 + 0.5 * Math.sin(now * 0.002 + fase);
+            ctx.globalAlpha = 0.14 + 0.14 * marola;
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.3;
+            ctx.beginPath(); ctx.ellipse(0, 0, r * (1.12 + marola * 0.1), r * (0.84 + marola * 0.08), 0, 0, Math.PI * 2); ctx.stroke();
             ctx.restore();
         } else {
             const bob = Math.sin(now * 0.002 + w.x * 0.01) * 0.08;
+
+            // ondulações expandindo ao redor da folha
+            ctx.save();
+            ctx.translate(wx, wy);
+            ctx.strokeStyle = "#ffffff";
+            for (let k = 0; k < 2; k++) {
+                const t = (now * 0.00035 + sdW * 0.13 + k * 0.5) % 1;
+                ctx.globalAlpha = (1 - t) * 0.32;
+                ctx.lineWidth = 0.5 + 1.2 * (1 - t);
+                ctx.beginPath();
+                ctx.ellipse(0, 0, w.r * (1.05 + t * 0.6), w.r * (0.9 + t * 0.5), 0, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            ctx.restore();
+
             ctx.save();
             ctx.translate(wx, wy);
             ctx.rotate(w.angle + bob);
             ctx.fillStyle = "rgba(0, 35, 60, 0.25)";
             ctx.beginPath(); ctx.arc(2, 3, w.r, 0.22, Math.PI * 2 - 0.22); ctx.lineTo(2, 3); ctx.closePath(); ctx.fill();
 
-            ctx.fillStyle = "#2ecc71";
+            const gp = ctx.createRadialGradient(-w.r * 0.3, -w.r * 0.3, 1, 0, 0, w.r);
+            gp.addColorStop(0, "#5fe592"); gp.addColorStop(0.6, "#2ecc71"); gp.addColorStop(1, "#1f9d55");
+            ctx.fillStyle = gp;
             ctx.strokeStyle = "#145a32";
             ctx.lineWidth = 1.8;
             ctx.beginPath(); ctx.arc(0, 0, w.r, 0.22, Math.PI * 2 - 0.22); ctx.lineTo(0, 0); ctx.closePath();
@@ -375,6 +603,25 @@ export function drawWaterDecor(offsetX, offsetY) {
             for (let v = 1; v <= 4; v++) {
                 const va = v * (Math.PI * 2 / 5);
                 ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(va) * (w.r * 0.78), Math.sin(va) * (w.r * 0.78)); ctx.stroke();
+            }
+            // borda interna clara e reflexo do céu
+            ctx.strokeStyle = "rgba(190, 255, 210, 0.25)";
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.arc(0, 0, w.r * 0.86, 0.4, Math.PI * 2 - 0.4); ctx.stroke();
+            ctx.fillStyle = "rgba(255, 255, 255, 0.20)";
+            ctx.beginPath(); ctx.ellipse(-w.r * 0.32, -w.r * 0.3, w.r * 0.28, w.r * 0.14, -0.5, 0, Math.PI * 2); ctx.fill();
+
+            // gotas de orvalho
+            for (let k = 0; k < 3; k++) {
+                const a = 0.5 + rndW(sdW + k * 3) * (Math.PI * 2 - 1);
+                const d = w.r * (0.3 + rndW(sdW + k * 3 + 1) * 0.4);
+                const gx = Math.cos(a) * d, gy = Math.sin(a) * d;
+                ctx.fillStyle = "rgba(210, 245, 255, 0.75)";
+                ctx.strokeStyle = "rgba(40, 110, 140, 0.5)";
+                ctx.lineWidth = 0.6;
+                ctx.beginPath(); ctx.arc(gx, gy, 1.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                ctx.fillStyle = "#ffffff";
+                ctx.beginPath(); ctx.arc(gx - 0.4, gy - 0.5, 0.45, 0, Math.PI * 2); ctx.fill();
             }
 
             if (w.hasFlower) {
@@ -387,11 +634,24 @@ export function drawWaterDecor(offsetX, offsetY) {
                 ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, Math.PI * 2); ctx.fill();
             }
             ctx.restore();
+
+            // Enfeites vivos: sapinho nas folhas sem flor, libélula sobre as floridas
+            if (!w.hasFlower && sdW % 5 === 0) {
+                ctx.save();
+                ctx.translate(wx, wy);
+                desenharSapo(ctx, now, sdW, Math.max(0.7, Math.min(1.2, w.r / 20)));
+                ctx.restore();
+            } else if (w.hasFlower && sdW % 3 === 0) {
+                ctx.save();
+                ctx.translate(wx, wy);
+                desenharLibelula(ctx, now, sdW, w.r);
+                ctx.restore();
+            }
         }
     }
 }
 
-// 🌿 ALGAS AQUÁTICAS RENOVADAS (folhas orgânicas ondulantes e brotos)
+// 🌿 ALGAS AQUÁTICAS RENOVADAS (folhas orgânicas ondulantes, folhinhas laterais e bolhinhas subindo)
 export function drawAlgae(offsetX, offsetY) {
     const now = Date.now();
     algae.forEach(group => {
@@ -428,7 +688,49 @@ export function drawAlgae(offsetX, offsetY) {
             ctx.moveTo(baseX, baseY);
             ctx.quadraticCurveTo(midX, midY, tipX, tipY + 3);
             ctx.stroke();
+
+            // Folhinhas laterais brotando da haste (balançam com defasagem)
+            const nFolhas = s.size > 26 ? 2 : 1;
+            for (let f = 0; f < nFolhas; f++) {
+                const t = 0.34 + f * 0.28;
+                const u = 1 - t;
+                const px = u * u * baseX + 2 * u * t * midX + t * t * tipX;
+                const py = u * u * baseY + 2 * u * t * midY + t * t * tipY;
+                const lado = ((f + Math.floor(s.phase * 10)) % 2 === 0) ? 1 : -1;
+                const len = s.size * 0.36;
+                const bal = Math.sin(time * 1.3 + f) * 3;
+                const ex = px + lado * len + bal;
+                const ey = py - len * 0.55;
+                ctx.fillStyle = s.color;
+                ctx.strokeStyle = "rgba(10, 45, 25, 0.45)";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(px, py);
+                ctx.quadraticCurveTo(px + lado * len * 0.35, py - len * 0.7 - 2, ex, ey);
+                ctx.quadraticCurveTo(px + lado * len * 0.7, py - len * 0.1, px, py + 1.5);
+                ctx.closePath();
+                ctx.fill(); ctx.stroke();
+            }
             ctx.restore();
         });
+
+        // Bolhinhas subindo do tufo (somem perto da superfície)
+        if (!isLowPerf) {
+            ctx.save();
+            for (let k = 0; k < 3; k++) {
+                const t = (now * 0.00022 + k / 3 + group.x * 0.0013) % 1;
+                const bx = group.x - offsetX + Math.sin(t * 9 + k * 2 + group.x) * 5;
+                const by = group.y - offsetY - 8 - t * 70;
+                const rr = 1.3 + (k % 2) * 0.8 + t * 0.9;
+                ctx.globalAlpha = Math.min(1, t * 6) * (1 - t) * 0.7;
+                ctx.fillStyle = "rgba(190, 230, 245, 0.18)";
+                ctx.strokeStyle = "rgba(235, 252, 255, 0.85)";
+                ctx.lineWidth = 0.9;
+                ctx.beginPath(); ctx.arc(bx, by, rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                ctx.fillStyle = "#ffffff";
+                ctx.beginPath(); ctx.arc(bx - rr * 0.35, by - rr * 0.35, rr * 0.28, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.restore();
+        }
     });
 }

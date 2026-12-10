@@ -1,5 +1,5 @@
 import { io } from "https://cdn.socket.io/4.8.4/socket.io.esm.min.js";
-import { ESTRUTURAS_BASE, colocarEstruturaBase, drawPlayer, fecharAtaques, marcadoresBase, player } from '../entities/player.js';
+import { ESTRUTURAS_BASE, adicionarAoInventario, colocarEstruturaBase, drawPlayer, fecharAtaques, marcadoresBase, player } from '../entities/player.js';
 import { EVENTOS_DO_SIM, aplicarEstadoMundo, aplicarExtrasMundo, ingerirFauna, interpolarFauna, tratarEventoSim } from './simEvents.js';
 import { arrows, canvas, isMobile, jaguars, state } from '../core/state.js';
 import { createParticles } from '../entities/particles.js';
@@ -218,8 +218,13 @@ window.entrarNoCla = entrarNoCla;
 export function abrirPainelCla() {
     const p = document.getElementById("clanPanel");
     if (!p) return;
+    if (state.activeChest) {
+        enviarFecharBau(state.activeChest.id);
+        state.activeChest = null;
+    }
     state.craftingOpen = false;
     state.inventoryOpen = false;
+    fecharAtaques();
     atualizarUICla();
     p.style.display = "flex";
 }
@@ -289,6 +294,13 @@ export function sincronizarEntidadesRede(ent) {
         }
         return { ...s, active: true, atkCooldown: 0, isLeader: Boolean(s.ld), hasDart: Boolean(s.hd), bloodTint: Boolean(s.bt) };
     });
+if (Array.isArray(ent.wolves)) {
+  atualizarLista(state.wolves, ent.wolves, (s) => ({
+    ...s,
+    alive: true,
+    isAlpha: Boolean(s.al)
+  }));
+}
 if (Array.isArray(ent.jaguars)) {
   atualizarLista(jaguars, ent.jaguars, (s) => ({
     ...s,
@@ -322,13 +334,21 @@ export function interpolarEntidadesRede(dt) {
         for (let i = 0; i < lista.length; i++) {
             const e = lista[i];
             if (e.targetX !== undefined) {
-                e.x += (e.targetX - e.x) * f;
-                e.y += (e.targetY - e.y) * f;
+                const dx = e.targetX - e.x;
+                const dy = e.targetY - e.y;
+                if (dx * dx + dy * dy > 90000) {
+                    e.x = e.targetX;
+                    e.y = e.targetY;
+                } else {
+                    e.x += dx * f;
+                    e.y += dy * f;
+                }
                 e.angle = e.targetAngle ?? e.angle;
             }
         }
     };
     lerpLista(state.zombies);
+    lerpLista(state.wolves);
     lerpLista(jaguars);
     lerpLista(state.animals);
 
@@ -395,6 +415,14 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
     socket.on("disconnect", () => {
         if (state.isMultiplayer && state.isGameStarted && !player.dead) {
             estavaDesconectado = true;
+            if (player.draggingItem) {
+                const it = player.draggingItem;
+                player.draggingItem = null;
+                player.draggingSourceIndex = null;
+                player.draggingFromChest = null;
+                player.draggingSourceChestIndex = null;
+                adicionarAoInventario(it.id, it.count, true);
+            }
             state.activeChest = null;
             state.inventoryOpen = false;
             hintSystem.show("⚠️ Conexão perdida! Tentando reconectar...", "alert");
@@ -403,7 +431,7 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
 
     socket.on("structure-owner-rebound", ({ oldOwnerId, newOwnerId } = {}) => {
         if (!oldOwnerId || !newOwnerId) return;
-        for (let i = 0; i < state.resources.length; i++) {
+        for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
             const r = state.resources[i];
             if (r.ownerId === oldOwnerId) r.ownerId = newOwnerId;
         }
@@ -426,11 +454,9 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         enviarPosicao(true);
     });
       socket.on("server-full", (msg) => {
-    if (onServerFullCallback) {
         const cb = onServerFullCallback;
-        onServerFullCallback = null;
-        cb(msg);
-    }
+        desconectarMultiplayer();
+        if (cb) cb(msg);
     });
 
    socket.on("clans-update", (clans) => {
@@ -512,12 +538,15 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
                     otherPlayers[id].targetAngle = sP.angle || 0;
                     otherPlayers[id].weapon = sP.weapon;
                     otherPlayers[id].accessory = sP.accessory;
+                    otherPlayers[id].coat = sP.coat || null;
                     otherPlayers[id].attacking = sP.attacking;
                     otherPlayers[id].attackProgress = sP.attackProgress || 0;
                     otherPlayers[id].hp = sP.hp;
                     otherPlayers[id].maxHp = sP.maxHp || 100;
                     otherPlayers[id].dead = sP.dead || false;
                     otherPlayers[id].hidden = sP.hidden || false;
+                    otherPlayers[id].inCabin = Boolean(sP.inCabin);
+                    otherPlayers[id].isMoving = Boolean(sP.moving);
                     otherPlayers[id].daysSurvived = sP.daysSurvived || 1;
                     otherPlayers[id].kills = sP.kills || 0;
                     otherPlayers[id].clanId = sP.clanId || null;
@@ -563,14 +592,22 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         if (state.chatMessages.length > 5) state.chatMessages.shift();
     });
 
+    const acharEstrutura = (id) => {
+        for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+            const item = state.resources[i];
+            if (item.id === id && item.alive) return item;
+        }
+        return null;
+    };
+
     socket.on("structure-updated", ({ id, color }) => {
-        const r = state.resources.find(item => item.id === id && item.alive);
+        const r = acharEstrutura(id);
         if (r && color) r.color = color;
     });
 
     socket.on("chest-open-granted", ({ id, slots }) => {
-        const bau = state.resources.find(r => r.id === id && r.alive && (r.type === "chest" || r.type === "loot_bag" || r.type === "gravestone"));
-        if (!bau) return;
+        const bau = acharEstrutura(id);
+        if (!bau || (bau.type !== "chest" && bau.type !== "loot_bag" && bau.type !== "gravestone")) return;
         if (Array.isArray(slots)) bau.slots = slots.map(s => (s ? { ...s } : null));
         state.activeChest = bau;
         state.inventoryOpen = true;
@@ -588,7 +625,7 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
     });
 
     socket.on("chest-updated", ({ id, slots }) => {
-        const r = state.resources.find(item => item.id === id && item.alive);
+        const r = acharEstrutura(id);
         if (r && (r.type === "chest" || r.type === "loot_bag" || r.type === "gravestone") && Array.isArray(slots)) {
             r.slots = slots.map(s => (s ? { ...s } : null));
         }
@@ -597,7 +634,9 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
 
 export function aplicarEstruturaRede(obj) {
     if (!obj || !obj.id) return;
-    if (state.resources.some(r => r.id === obj.id)) return;
+    for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
+        if (state.resources[i].id === obj.id) return;
+    }
 
     if (ESTRUTURAS_BASE.includes(obj.type)) {
         colocarEstruturaBase(obj.type, obj.x, obj.y, true, obj);
@@ -765,6 +804,7 @@ export function dadosDoAnzol() {
 
 export function enviarPosicao(forcar = false) {
     if (!socket || !socket.connected || !state.isGameStarted) return;
+    if (player.dead && !forcar) return;
     const agora = performance.now();
     const atkAtual = Boolean(player.attacking);
     if (!forcar && atkAtual === ultimoAttackingEnviado && agora - ultimoEnvioPosAt < 50) return;
@@ -776,6 +816,7 @@ export function enviarPosicao(forcar = false) {
         angle: player.angle,
         weapon: player.weapon,
         accessory: player.accessory,
+        coat: player.coat || null,
         attacking: player.attacking,
         attackProgress: player.attackProgress || 0,
         hp: player.hp,
@@ -879,11 +920,16 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (state.craftingOpen || state.inventoryOpen) ctx.globalAlpha = 0.25;
 
-    // Fundo em degradê escuro + brilho sutil no topo
-    const gradBg = ctx.createLinearGradient(boxX, boxY, boxX, boxY + boxH);
-    gradBg.addColorStop(0, "rgba(28, 34, 46, 0.88)");
-    gradBg.addColorStop(1, "rgba(12, 15, 22, 0.92)");
-    ctx.fillStyle = gradBg;
+    // Fundo em degradê escuro + brilho sutil no topo (cacheado por posição/altura)
+    if (!desenharOutrosJogadores._grad || desenharOutrosJogadores._y !== boxY || desenharOutrosJogadores._h !== boxH) {
+        const g = ctx.createLinearGradient(0, boxY, 0, boxY + boxH);
+        g.addColorStop(0, "rgba(28, 34, 46, 0.88)");
+        g.addColorStop(1, "rgba(12, 15, 22, 0.92)");
+        desenharOutrosJogadores._grad = g;
+        desenharOutrosJogadores._y = boxY;
+        desenharOutrosJogadores._h = boxH;
+    }
+    ctx.fillStyle = desenharOutrosJogadores._grad;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 10);
     ctx.fill();

@@ -2,9 +2,10 @@
 
 import { getAudioContext } from './audio/sounds.js';
 import { MAP, NIGHT_DURATION } from './core/constants.js';
+import { luaMult } from './entities/enemies.js';
 import { criarPRNG } from './core/seed.js';
 import { gerarFlora } from '../shared/world.js';
-import { findSafeSpawn, gerarAmbienteEstatico, isInRiver, isInSand, mapLayout, mountains } from './world/map.js';
+import { findSafeSpawn, gerarAmbienteEstatico, isInColdBiome, isInRiver, mapLayout, mountains } from './world/map.js';
 import { SpatialGrid } from './world/spatialGrid.js';
 import { resetWeather } from './world/weather.js';
 import { iniciarMusicaProcedural, iniciarVentoMenu } from './audio/music.js';
@@ -19,6 +20,25 @@ import { validarENormalizarNome } from './net/nameFilter.js';
 import { aplicarEstruturaRede, aplicarEstadoMundo, aplicarExtrasMundo, avisarMorteServidor, conectarMultiplayer, criarCla, desconectarMultiplayer, enviarChat, enviarPosicao, fecharChat, fecharPainelCla, getServerBaseUrl, sairDoCla, sincronizarEntidadesRede } from './net/multiplayer.js';
 import { iniciarLocalSim } from './core/localSim.js';
 import { prepararTelaDeMorte } from './ui/menus.js';
+
+// Esvazia as entidades "vivas" que vêm da simulação (local ou do servidor)
+function limparEntidadesVivas() {
+  state.zombies = [];
+  state.wolves = [];
+  state.animals = [];
+  jaguars.length = 0;
+  birds.length = 0;
+  fishes.length = 0;
+}
+
+// Grade espacial usada pelo render (células de 500px, chave "cx,cy")
+const TAM_CELULA_GRADE = 500;
+function adicionarNaGrade(grade, item) {
+  const chave = `${Math.floor(item.x / TAM_CELULA_GRADE)},${Math.floor(item.y / TAM_CELULA_GRADE)}`;
+  let celula = grade.get(chave);
+  if (!celula) { celula = []; grade.set(chave, celula); }
+  celula.push(item);
+}
 
 function loop(timestamp) {
   if (!state.running) return;
@@ -37,11 +57,13 @@ function loop(timestamp) {
 }
 function acharSpawnAleatorioMapa() {
   const etapasZombie = [1200, 700, 0];
+  const minY = Math.min(9600, MAP * 0.75);
+  const maxY = Math.max(minY + 100, MAP - 200);
   for (const minZ of etapasZombie) {
     for (let t = 0; t < 80; t++) {
-      const tx = 120 + Math.random() * (MAP - 240);
-      const ty = 120 + Math.random() * (MAP - 240);
-      if (isInRiver(tx, ty)) continue;
+      const tx = 200 + Math.random() * (MAP - 400);
+      const ty = minY + Math.random() * (maxY - minY);
+      if (isInColdBiome(tx, ty) || isInRiver(tx, ty)) continue;
       if (mountains.some(m => Math.hypot(tx - m.x, ty - m.y) < m.r + 60)) continue;
       const pertoObs = SpatialGrid.getNearby(tx, ty).some(r =>
         r.alive && r.type !== "stick" && Math.hypot(tx - r.x, ty - r.y) < (r.r || 25) + 35
@@ -55,43 +77,60 @@ function acharSpawnAleatorioMapa() {
   return findSafeSpawn();
 }
 
+let ultimoBgTick = Date.now();
 setInterval(() => {
-  if (!document.hidden || !state.isGameStarted || player.dead) return;
-  const dtSec = 60;
+  const agoraBg = Date.now();
+  if (!document.hidden || !state.isGameStarted || player.dead) {
+    ultimoBgTick = agoraBg;
+    return;
+  }
+  const elapsedSec = Math.min(60, Math.max(0.1, (agoraBg - ultimoBgTick) / 1000));
+  ultimoBgTick = agoraBg;
+  const dtFrames = elapsedSec * 60;
 
   if (player.foodCooldown > 0) {
-    player.foodCooldown = Math.max(0, player.foodCooldown - dtSec);
+    player.foodCooldown = Math.max(0, player.foodCooldown - dtFrames);
   } else {
     const extraFoodMult = player.food > (player.maxFood || 100) ? 1.10 : 1.0;
-    player.food = Math.max(0, player.food - 0.0068 * extraFoodMult * dtSec);
+    player.food = Math.max(0, player.food - 0.0068 * extraFoodMult * dtFrames);
   }
 
-  // Atualiza temperatura também em aba minimizada
+  // Atualiza temperatura também em aba minimizada (usando segundos reais)
   let aquecendo = false, aquecendoFraco = false;
+  const naNeveMin = isInColdBiome(player.x, player.y);
+  let aquecendoForteCarvao = false;
   for (let i = state._staticResCount || 0; i < state.resources.length; i++) {
     const res = state.resources[i];
-    if (res.type === "campfire" && res.alive) {
+    if (!res.alive) continue;
+    if (res.type === "campfire") {
       const dist = Math.hypot(player.x - res.x, player.y - res.y);
-      if (dist < 200) aquecendo = true;
-      else if (dist < 420) aquecendoFraco = true;
+      if (dist < (naNeveMin ? 150 : 200)) aquecendo = true;
+      else if (dist < (naNeveMin ? 300 : 420)) aquecendoFraco = true;
+    } else if (res.type === "campfire_coal") {
+      const dist = Math.hypot(player.x - res.x, player.y - res.y);
+      if (dist < 300) aquecendoForteCarvao = true;
+      else if (dist < 580) aquecendoFraco = true;
     }
   }
   if ((player.weapon === 6 || player.accessory === "torch") && player.slots.some(s => s && s.id === "torch")) aquecendo = true;
-  if (state.isDay && !state.isRaining) aquecendo = true;
-  if (player.inCabin) player.temp = Math.min(100, player.temp + 1.5);
-  else if (aquecendo) player.temp = Math.min(100, player.temp + 3.0);
-  else if (aquecendoFraco) player.temp = Math.min(100, Math.max(8, player.temp + 0.4));
+  if (state.isDay && !state.isRaining && !naNeveMin) aquecendo = true;
+  if (player.inCabin) player.temp = Math.min(100, player.temp + 1.5 * elapsedSec);
+  else if (aquecendoForteCarvao) player.temp = Math.min(100, player.temp + 4.5 * elapsedSec);
+  else if (aquecendo) player.temp = Math.min(100, player.temp + (naNeveMin ? 1.2 : 3.0) * elapsedSec);
+  else if (aquecendoFraco) player.temp = Math.min(100, Math.max(8, player.temp + (naNeveMin ? 0.1 : 0.4) * elapsedSec));
   else {
-    let perda = 0.42;
-    if (state.isRaining && state.isDay) perda = 1.05;
+    let perda = naNeveMin ? (state.isRaining ? 2.2 : 1.35) : 0.42;
+    if (!naNeveMin && state.isRaining && state.isDay) perda = 1.05;
     if (!state.isDay) {
-      const baseNoite = state.isRaining ? 3.2 : 1.85;
+      const baseNoite = naNeveMin ? (state.isRaining ? 4.6 : 3.2) : (state.isRaining ? 3.2 : 1.85);
       const progN = Math.max(0, Math.min(1, (state.worldTime || 0) / (NIGHT_DURATION || 180)));
       const curvaMadrugada = 0.65 + 0.75 * Math.sin(progN * Math.PI);
       const perfilMult = state.nightTempProfile === "warm" ? 0.50 : (state.nightTempProfile === "cold" ? 1.40 : 1.0);
       perda = baseNoite * curvaMadrugada * perfilMult;
     }
-    player.temp = Math.max(0, player.temp - perda);
+    const usandoCasacoBg = player.coat === "winter_coat" && player.slots.some(s => s && s.id === "winter_coat");
+    if (usandoCasacoBg) perda *= 0.22;
+    player.temp = Math.max(0, player.temp - perda * (!state.isDay ? luaMult("temp") : 1) * elapsedSec);
   }
   if (player.temp <= 0) {
     let danoFrio = 0.025;
@@ -99,20 +138,21 @@ setInterval(() => {
       if (state.nightTempProfile === "cold") danoFrio = 0.045;
       else if (state.nightTempProfile === "warm") danoFrio = 0.014;
     }
-    player.hp -= danoFrio * dtSec;
+    if (player.coat === "winter_coat" && player.slots.some(s => s && s.id === "winter_coat")) danoFrio *= 0.35;
+    player.hp -= danoFrio * dtFrames;
     player.lastDamageCause = "🥶 Você morreu congelado!";
   }
 
   if (player.food <= 0) {
-    player.hp -= 0.075 * dtSec;
+    player.hp -= 0.075 * dtFrames;
     player.lastDamageCause = "🍖 Você morreu de fome!";
   } else if (player.food > player.maxFood * 0.75 && player.hp < player.maxHp) {
     const regenMult = player.food > (player.maxFood || 100) ? 1.05 : 1.0;
-    player.hp = Math.min(player.maxHp, player.hp + 0.04 * regenMult * dtSec);
+    player.hp = Math.min(player.maxHp, player.hp + 0.04 * regenMult * dtFrames);
   }
 
   if (player.stamina < player.maxStamina) {
-    player.stamina = Math.min(player.maxStamina, player.stamina + 0.4 * dtSec);
+    player.stamina = Math.min(player.maxStamina, player.stamina + 0.4 * dtFrames);
     if (player.exhausted && player.stamina >= player.maxStamina - 0.1) {
       player.stamina = player.maxStamina;
       player.exhausted = false;
@@ -127,7 +167,7 @@ setInterval(() => {
     criarLapideAoMorrer();
     avisarMorteServidor();
 
-    let recorde = localStorage.getItem("zumi_record_dias") || 1;
+    let recorde = Number(localStorage.getItem("zumi_record_dias")) || 1;
     if (state.dayCount > recorde) {
       localStorage.setItem("zumi_record_dias", state.dayCount);
       recorde = state.dayCount;
@@ -179,11 +219,7 @@ function resincronizarMundoReconectado(worldData) {
     if (b.isBerryBush) b.hasFruit = !pickedSet.has(b._bushIdx);
   }
 
-  state.zombies = [];
-  state.animals = [];
-  jaguars.length = 0;
-  birds.length = 0;
-  fishes.length = 0;
+  limparEntidadesVivas();
   bees.length = 0;
   arrows.length = 0;
   zombieSpits.length = 0;
@@ -215,11 +251,25 @@ function iniciarPartida(worldData = null) {
      }
   player.slots = new Array(27).fill(null);
   player.weapon = 0;
-  player.wood = 0; player.stone = 0; player.iron = 0; player.gold = 0; player.sticks = 0; player.feather = 0;
+  player.accessory = null;
+  player.coat = null;
+  player.exhausted = false;
+  player.foodCooldown = 0;
+  player.wood = 0; player.stone = 0; player.coal = 0; player.iron = 0; player.gold = 0; player.diamond = 0; player.jaguar_pelt = 0; player.sticks = 0; player.feather = 0;
   player.daysSurvived = 1;
   player.kills = 0;
   player.chatText = "";
   player.chatTimer = 0;
+
+  for (let i = state.resources.length - 1; i >= (state._staticResCount || 0); i--) {
+    SpatialGrid.removeStatic(state.resources[i]);
+  }
+  state.resources.length = state._staticResCount || 0;
+  marcadoresBase.length = 0;
+  bees.length = 0;
+  arrows.length = 0;
+  zombieSpits.length = 0;
+  clearParticles();
 
   state.worldTime = 0;
   resetWeather();
@@ -243,13 +293,9 @@ function iniciarPartida(worldData = null) {
   state.avisouBrute = false;
   state.chatMessages = [];
 
-  if (worldData) {
-    state.zombies = [];
-    state.animals = [];
-    jaguars.length = 0;
-    birds.length = 0;
-    fishes.length = 0;
+  limparEntidadesVivas();
 
+  if (worldData) {
     aplicarEstadoMundo(worldData);
     aplicarExtrasMundo(worldData); // tocas e plantações vêm do servidor
 
@@ -275,11 +321,6 @@ function iniciarPartida(worldData = null) {
       sincronizarEntidadesRede(worldData.entities);
     }
   } else {
-    state.zombies = [];
-    state.animals = [];
-    jaguars.length = 0;
-    birds.length = 0;
-    fishes.length = 0;
     iniciarLocalSim(state.worldSeed);
   }
 
@@ -293,15 +334,24 @@ function iniciarPartida(worldData = null) {
   corPicker.ativo = false;
   state.bedRespawnDisponivel = false;
 
-  player.hp = player.maxHp;
+  player.hp = (worldData && worldData.restoredPlayer && worldData.restoredPlayer.hp > 0)
+    ? worldData.restoredPlayer.hp
+    : player.maxHp;
   player.food = player.maxFood;
   player.stamina = player.maxStamina;
   player.temp = 100;
   player.dead = false;
 
-  const posSegura = acharSpawnAleatorioMapa();
-  player.x = posSegura.x;
-  player.y = posSegura.y;
+  if (worldData && worldData.restoredPlayer) {
+    player.x = worldData.restoredPlayer.x;
+    player.y = worldData.restoredPlayer.y;
+    player.daysSurvived = worldData.restoredPlayer.daysSurvived || 1;
+    player.kills = worldData.restoredPlayer.kills || 0;
+  } else {
+    const posSegura = acharSpawnAleatorioMapa();
+    player.x = posSegura.x;
+    player.y = posSegura.y;
+  }
 
   state.cloudCoverage = 0;
   state.isGameStarted = true;
@@ -310,8 +360,11 @@ function iniciarPartida(worldData = null) {
   const menuOverlay = document.getElementById("overlay");
   if (menuOverlay) menuOverlay.style.display = "none";
 
-  if (state.roomCode) {
-    hintSystem.show(`SALA PRIVADA CRIADA! Código: ${state.roomCode} (passe aos amigos!)`, "tip");
+  if (state.isMultiplayer && state.roomCode) {
+    const msgSala = state.isRoomCreator
+      ? `SALA PRIVADA CRIADA! Código: ${state.roomCode} (passe aos amigos!)`
+      : `Você entrou na sala privada: ${state.roomCode}`;
+    hintSystem.show(msgSala, "tip");
   }
 
   setTimeout(() => {
@@ -380,9 +433,11 @@ if (serverSelect) {
 
 async function atualizarContagemServidores() {
   const overlay = document.getElementById("overlay");
-  if (!serverSelect || (overlay && overlay.style.display === "none")) return;
+  if (!serverSelect || document.hidden || (overlay && overlay.style.display === "none")) return;
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
   try {
-    const resp = await fetch(`${getServerBaseUrl()}/api/servers`);
+    const resp = await fetch(`${getServerBaseUrl()}/api/servers`, ctrl ? { signal: ctrl.signal } : undefined);
     if (!resp.ok) return;
     const dados = await resp.json();
     Array.from(serverSelect.options).forEach(opt => {
@@ -393,7 +448,9 @@ async function atualizarContagemServidores() {
         opt.textContent = `${base} · ${status}`;
       }
     });
-  } catch (e) {}
+  } catch (e) {} finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 atualizarContagemServidores();
@@ -414,7 +471,17 @@ function gerarCodigoSala() {
   return cod;
 }
 
-function entrarNoJogo(serverId, roomCode = null) {
+function setBotoesConexao(conectando) {
+  if (btnIniciar) {
+    btnIniciar.disabled = conectando;
+    btnIniciar.textContent = conectando ? "Conectando..." : "Começar Jogo";
+  }
+  if (createPrivateBtn) createPrivateBtn.disabled = conectando;
+  if (joinPrivateBtn) joinPrivateBtn.disabled = conectando;
+}
+
+function entrarNoJogo(serverId, roomCode = null, isRoomCreator = false) {
+  if (btnIniciar && btnIniciar.disabled) return;
   const checkNome = validarENormalizarNome(nameInput ? nameInput.value : "");
   if (!checkNome.ok) {
     if (nameError) {
@@ -436,24 +503,28 @@ function entrarNoJogo(serverId, roomCode = null) {
   state.clans = [];
   state.currentServer = serverId;
   state.roomCode = roomCode;
+  state.isRoomCreator = isRoomCreator;
 
   try { getAudioContext(); } catch (e) {}
   if (isMobile) entrarFullscreen(); // precisa rodar direto no clique do usuário!
 
-  if (btnIniciar) {
-    btnIniciar.disabled = true;
-    btnIniciar.textContent = "Conectando...";
-  }
+  setBotoesConexao(true);
 
   let iniciou = false;
   const fallbackTimer = setTimeout(() => {
-     if (!iniciou) {
-       iniciou = true;
-       desconectarMultiplayer();
-       if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
-       iniciarPartida(null);
-     }
-   }, 3000);
+    if (!iniciou) {
+      iniciou = true;
+      const tentouSala = Boolean(state.roomCode);
+      state.roomCode = null;
+      state.isRoomCreator = false;
+      desconectarMultiplayer();
+      setBotoesConexao(false);
+      iniciarPartida(null);
+      if (tentouSala) {
+        hintSystem.show("Servidor indisponível para sala privada. Você entrou no modo offline!", "alert");
+      }
+    }
+  }, 4500);
 
   conectarMultiplayer(
     { serverId: state.currentServer, playerName: player.name },
@@ -465,14 +536,14 @@ function entrarNoJogo(serverId, roomCode = null) {
       if (iniciou) return;
       iniciou = true;
       clearTimeout(fallbackTimer);
-      if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
+      setBotoesConexao(false);
       iniciarPartida(worldData);
     },
     (msgLotado) => {
       if (iniciou) return;
       iniciou = true;
       clearTimeout(fallbackTimer);
-      if (btnIniciar) { btnIniciar.disabled = false; btnIniciar.textContent = "Começar Jogo"; }
+      setBotoesConexao(false);
       if (nameError) {
         nameError.textContent = msgLotado;
         nameError.style.display = "block";
@@ -484,7 +555,7 @@ function entrarNoJogo(serverId, roomCode = null) {
 if (btnIniciar) {
   btnIniciar.onclick = () => {
     const srv = serverSelect ? serverSelect.value : "brasil";
-    entrarNoJogo(srv, null);
+    entrarNoJogo(srv, null, false);
   };
 }
 
@@ -493,7 +564,7 @@ if (createPrivateBtn) {
     const codigo = gerarCodigoSala();
     if (privateCodeInput) privateCodeInput.value = codigo;
     try { navigator.clipboard?.writeText(codigo); } catch (e) {}
-    entrarNoJogo(`priv_${codigo}`, codigo);
+    entrarNoJogo(`priv_${codigo}`, codigo, true);
   };
 }
 
@@ -507,7 +578,7 @@ if (joinPrivateBtn) {
       }
       return;
     }
-    entrarNoJogo(`priv_${codigo}`, codigo);
+    entrarNoJogo(`priv_${codigo}`, codigo, false);
   };
 }
 
@@ -564,6 +635,22 @@ export function inicializarMundo(seed = null) {
         hp: 170, maxHp: 170, alive: true, ref: r
       });
     });
+    if (m.coalRocks) {
+      m.coalRocks.forEach(r => {
+        state.resources.push({
+          type: "coal", x: r.x, y: r.y, r: r.r,
+          hp: 95, maxHp: 95, alive: true, ref: r
+        });
+      });
+    }
+    if (m.diamondRocks) {
+      m.diamondRocks.forEach(r => {
+        state.resources.push({
+          type: "diamond", x: r.x, y: r.y, r: r.r,
+          hp: 210, maxHp: 210, alive: true, ref: r
+        });
+      });
+    }
   });
 
   const startPos = findSafeSpawn();
@@ -588,6 +675,7 @@ export function inicializarMundo(seed = null) {
       type: "tree", x: a.x, y: a.y,
       r: a.r,
       grande: Boolean(a.grande),
+      snowy: Boolean(a.snowy),
       subBioma: a.subBioma || "classic",
       hasHive: Boolean(a.hasHive),
       hasFlowers: Boolean(a.hasFlowers),
@@ -637,20 +725,10 @@ export function inicializarMundo(seed = null) {
   });
   state._staticResCount = state.resources.length;
   state.mapResGrid = new Map();
-  for (let i = 0; i < state._staticResCount; i++) {
-    const r = state.resources[i];
-    const key = `${Math.floor(r.x / 500)},${Math.floor(r.y / 500)}`;
-    if (!state.mapResGrid.has(key)) state.mapResGrid.set(key, []);
-    state.mapResGrid.get(key).push(r);
-  }
+  for (let i = 0; i < state._staticResCount; i++) adicionarNaGrade(state.mapResGrid, state.resources[i]);
 
   state.bushGrid = new Map();
-  for (let i = 0; i < bushes.length; i++) {
-    const b = bushes[i];
-    const key = `${Math.floor(b.x / 500)},${Math.floor(b.y / 500)}`;
-    if (!state.bushGrid.has(key)) state.bushGrid.set(key, []);
-    state.bushGrid.get(key).push(b);
-  }
+  for (let i = 0; i < bushes.length; i++) adicionarNaGrade(state.bushGrid, bushes[i]);
   for (let i = 0; i < 40; i++) spawnAnimal();
   flora.flores.forEach(fl => flowers.push(fl));
   for (let i = 0; i < 6000; i++) {
@@ -662,16 +740,8 @@ export function inicializarMundo(seed = null) {
       color: rng() < 0.55 ? "#2d7239" : "#24602f"
     });
   }
-  const addDecorGrid = (item, kind) => {
-    item._dk = kind;
-    const cx = Math.floor(item.x / 500);
-    const cy = Math.floor(item.y / 500);
-    const key = `${cx},${cy}`;
-    if (!state.decorGrid.has(key)) state.decorGrid.set(key, []);
-    state.decorGrid.get(key).push(item);
-  };
-  groundDetails.forEach(g => addDecorGrid(g, "g"));
-  flowers.forEach(f => addDecorGrid(f, "f"));
+  groundDetails.forEach(g => { g._dk = "g"; adicionarNaGrade(state.decorGrid, g); });
+  flowers.forEach(f => { f._dk = "f"; adicionarNaGrade(state.decorGrid, f); });
 }
 
 inicializarMundo(Math.floor(100000 + Math.random() * 899999));

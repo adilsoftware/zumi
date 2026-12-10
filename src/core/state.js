@@ -42,6 +42,7 @@ export const state = {
   ultimoRonco: 0,
   flashSangue: 0,
   zombies: [],
+  wolves: [],
   resources: [],
   animals: [],
   running: true,

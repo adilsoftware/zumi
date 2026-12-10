@@ -9,6 +9,8 @@ import { aplicarExtrasMundo, tratarEventoSim } from '../net/simEvents.js';
 const ID_LOCAL = "local";
 let sim = null;
 let lastFaunaSyncAt = 0;
+let lastFaunaX = -99999;
+let lastFaunaY = -99999;
 
 function copiarLista(destino, origem) {
     destino.length = 0;
@@ -18,20 +20,25 @@ function copiarLista(destino, origem) {
 function sincronizarListas(forcarFauna = false, agora = Date.now()) {
     if (!sim) return;
     state.zombies = sim.zombies;
+    state.wolves = sim.wolves;
     state.animals = sim.animals;
     copiarLista(jaguars, sim.jaguars);
 
-    if (!forcarFauna && agora - lastFaunaSyncAt < 150) {
+    const eu = sim.players[ID_LOCAL];
+    const px = eu ? eu.x : 0, py = eu ? eu.y : 0;
+    const moveuMuito = Math.abs(px - lastFaunaX) > 400 || Math.abs(py - lastFaunaY) > 400;
+
+    if (!forcarFauna && !moveuMuito && agora - lastFaunaSyncAt < 150) {
         for (let i = 0; i < fishes.length; i++) {
             fishes[i].presoNoAnzol = Boolean(fishes[i].hookedBy);
         }
         return;
     }
     lastFaunaSyncAt = agora;
+    lastFaunaX = px;
+    lastFaunaY = py;
 
     // pássaros e peixes: o singleplayer enxerga o que está perto de você, igual ao que o servidor mandaria
-    const eu = sim.players[ID_LOCAL];
-    const px = eu ? eu.x : 0, py = eu ? eu.y : 0;
 
     birds.length = 0;
     for (let i = 0; i < sim.birds.length; i++) {
@@ -76,6 +83,7 @@ function copiarJogador() {
     p.maxStamina = player.maxStamina;
     p.exhausted = player.exhausted;
     p.moving = Boolean(player.isMoving);
+    p.daysSurvived = player.daysSurvived || 1;
     p.hook = (state.isFishing && player.attacking && player.anzolDestX != null && !isNaN(player.anzolDestX))
         ? { x: player.anzolDestX, y: player.anzolDestY } : null;
 }

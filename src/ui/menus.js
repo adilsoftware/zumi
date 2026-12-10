@@ -162,12 +162,12 @@ const UI_CRAFT = {
 function nomeDaPagina() {
     const p = state.craftPage;
     const nomes = isMobile
-        ? ["BÁSICO", "CAÇA, PEDRA & FERRO", "OURO & BASE", "ESTRUTURAS"]
-        : ["BÁSICO & CAÇA", "METAIS & ABRIGO", "ESTRUTURAS"];
+        ? ["BÁSICO", "CAÇA, PEDRA & FERRO", "OURO & BASE", "ESTRUTURAS & INVERNO", "DIAMANTE"]
+        : ["BÁSICO & CAÇA", "METAIS & ABRIGO", "ESTRUTURAS & DIAMANTE", "VESTIMENTA DE INVERNO"];
     return nomes[p] || "";
 }
 export function getCraftTotalPages() {
-    return isMobile ? 4 : 3;
+    return isMobile ? 5 : 4;
 }
 export function getDisplayRecipes() {
     if (isMobile) {
@@ -177,8 +177,10 @@ export function getDisplayRecipes() {
             return ["bow", "arrow", "axe_stone", "pickaxe_stone", "spear_stone", "axe_iron", "pickaxe_iron", "spear_iron"];
         } else if (state.craftPage === 2) {
             return ["axe_gold", "pickaxe_gold", "spear_gold", "knife_gold", "hoe_wood", "base_marker", "cabin", "bed"];
+        } else if (state.craftPage === 3) {
+            return ["chest", "gate_wood", "campfire_coal", "repair_hammer_wood", "repair_hammer", "repair_hammer_iron", "repair_hammer_gold", "winter_coat"];
         } else {
-            return ["chest", "gate_wood", "repair_hammer_wood", "repair_hammer", "repair_hammer_iron", "repair_hammer_gold"];
+            return ["axe_diamond", "pickaxe_diamond", "spear_diamond", "knife_diamond", "repair_hammer_diamond"];
         }
     } else {
         if (state.craftPage === 0) {
@@ -193,8 +195,14 @@ export function getDisplayRecipes() {
                 "axe_gold", "pickaxe_gold", "spear_gold", "knife_gold",
                 "hoe_wood", "base_marker", "cabin", "bed"
             ];
+        } else if (state.craftPage === 2) {
+            return [
+                "chest", "gate_wood", "campfire_coal", "repair_hammer_wood",
+                "repair_hammer", "repair_hammer_iron", "repair_hammer_gold", "axe_diamond",
+                "pickaxe_diamond", "spear_diamond", "knife_diamond", "repair_hammer_diamond"
+            ];
         } else {
-            return ["chest", "gate_wood", "repair_hammer_wood", "repair_hammer", "repair_hammer_iron", "repair_hammer_gold"];
+            return ["winter_coat"];
         }
     }
 }
@@ -205,7 +213,8 @@ const DESCRICOES = {
     stone: "Pedra mineral. Usada para ferramentas reforçadas e forjas.",
     gold: "Ouro raro das montanhas. Usado para fabricar equipamentos de elite.",
     sticks: "Gravetos recolhidos do chão. Base essencial de todas as receitas.",
-    campfire: "Fogueira. Aquece o corpo no frio e afasta a escuridão da noite.",
+    campfire: "Fogueira de Madeira. Aquece perto dela e afasta a escuridão da noite.",
+    campfire_coal: "Fogueira de Carvão. Aquece muito mais longe e protege até no Bioma da Neve!",
     wall_wood: "Cerca de Madeira (400 HP). Bloqueia a passagem de monstros e predadores. [R para girar]",
     gate_wood: "Portão de Madeira (450 HP). Abre automaticamente para você e seu clã, mas bloqueia zumbis e inimigos. [R para girar]",
     base_marker: "Localizador de Terreno. Marca sua base no minimapa com a cor que você escolher.",
@@ -228,6 +237,13 @@ const DESCRICOES = {
     repair_hammer: "Martelo de Pedra. Repara estruturas danificadas mais rápido (+45 HP por golpe).",
     repair_hammer_iron: "Martelo de Ferro. O martelo mais potente para reconstruir sua base (+115 HP por golpe).",
     repair_hammer_gold: "Martelo de Ouro. Marteladas muito mais rápidas que os outros (+75 HP por golpe).",
+    coal: "Carvão mineral extraído das montanhas. Essencial para Tochas e Fogueiras de Carvão.",
+    diamond: "Diamante raro encontrado principalmente nas montanhas nevadas. Forja os equipamentos supremos!",
+    axe_diamond: "Machado de Diamante. O mais poderoso contra árvores e inimigos, quase tão rápido quanto o de Ouro!",
+    pickaxe_diamond: "Picareta de Diamante. Minera qualquer minério (inclusive Diamante) com força e velocidade incríveis!",
+    spear_diamond: "Lança de Diamante. Alcance e dano supremos para enfrentar qualquer fera ou chefe!",
+    knife_diamond: "Faca de Diamante. Bônus dobrado de carne e penas com golpe mortal!",
+    repair_hammer_diamond: "Martelo de Diamante. Reconstrói sua base num instante (+160 HP por golpe).",
     bow: "Arco de Caça. Segure para tensionar a corda e atirar flechas à distância.",
     arrow: "Flecha pontiaguda. Munição para o arco (máx 30 por slot).",
     feather: "Penas de pássaro. Material leve usado na fabricação de flechas.",
@@ -245,16 +261,21 @@ const DESCRICOES = {
     pickaxe_iron: "Picareta de Ferro. A picareta mais poderosa contra minérios.",
     spear_iron: "Lança de Ferro. A arma corpo a corpo com maior alcance e dano.",
     fishing_rod: "Vara de Pesca. Use perto de rios e acerte o ritmo para fisgar peixes.",
-    wood_convert: "Refina materiais em Madeira, usada em ferramentas e construções."
+    wood_convert: "Refina materiais em Madeira, usada em ferramentas e construções.",
+    jaguar_pelt: "Pele resistente de Onça. Combine com Penas para fazer o Casaco de Onça.",
+    winter_coat: "Casaco de Onça forrado com penas. Reduz em 78% a perda de calor no frio! [Aperte V ou Botão Dir.]"
 };
 
 const RES_INFO = [
-    { k: "wood",   nome: "Madeira",  cor: "#8d6e63" },
-    { k: "stone",  nome: "Pedra",    cor: "#9e9e9e" },
-    { k: "sticks", nome: "Gravetos", cor: "#d2b48c" },
-    { k: "feather",nome: "Penas",    cor: "#eceff1" },
-    { k: "iron",   nome: "Ferro",    cor: "#b0bec5" },
-    { k: "gold",   nome: "Ouro",     cor: "#f1c40f" }
+    { k: "wood",        nome: "Madeira",      cor: "#8d6e63" },
+    { k: "stone",       nome: "Pedra",        cor: "#9e9e9e" },
+    { k: "coal",        nome: "Carvão",       cor: "#343a40" },
+    { k: "sticks",      nome: "Gravetos",     cor: "#d2b48c" },
+    { k: "feather",     nome: "Penas",        cor: "#eceff1" },
+    { k: "jaguar_pelt", nome: "Pele de Onça", cor: "#d3a625" },
+    { k: "iron",        nome: "Ferro",        cor: "#b0bec5" },
+    { k: "gold",        nome: "Ouro",         cor: "#f1c40f" },
+    { k: "diamond",     nome: "Diamante",     cor: "#00e5ff" }
 ];
 
 const CATEGORIAS = {
@@ -265,15 +286,16 @@ const CATEGORIAS = {
     material:   { nome: "MATERIAL",   cor: "#95a5a6" }
 };
 function categoriaDe(key) {
-    if (/^(axe|pickaxe|hoe|fishing|repair)/.test(key) || key === "knife_gold") return "ferramenta";
+    if (/^(axe|pickaxe|hoe|fishing|repair|knife)/.test(key)) return "ferramenta";
     if (/^(spear|bow|arrow)/.test(key)) return "arma";
-    if (["campfire", "wall_wood", "gate_wood", "cabin", "bed", "chest", "base_marker"].includes(key)) return "construcao";
-    if (key === "torch") return "utilidade";
+    if (["campfire", "campfire_coal", "wall_wood", "gate_wood", "cabin", "bed", "chest", "base_marker"].includes(key)) return "construcao";
+    if (key === "torch" || key === "winter_coat") return "utilidade";
     return "material";
 }
-// Cor de "raridade" pelo material da ferramenta (ouro > ferro > pedra)
+// Cor de "raridade" pelo material da ferramenta (diamante > ouro > ferro > pedra)
 function corDoTier(id) {
     if (!id) return null;
+    if (id.endsWith("_diamond")) return "#00e5ff";
     if (id.endsWith("_gold")) return "#f1c40f";
     if (id.endsWith("_iron")) return "#cfd8dc";
     if (id.endsWith("_stone") || id === "repair_hammer") return "#9e9e9e";
@@ -282,7 +304,8 @@ function corDoTier(id) {
 const NOMES_ITENS = {
     apple: "Maçã", grape: "Uva", pepper: "Pimenta", coconut: "Coco",
     meat: "Carne", small_meat: "Carne Pequena",
-    fish_small: "Peixe Pequeno", fish: "Peixe", fish_big: "Peixe Nobre"
+    fish_small: "Peixe Pequeno", fish: "Peixe", fish_big: "Peixe Nobre",
+    jaguar_pelt: "Pele de Onça", winter_coat: "Casaco de Onça"
 };
 function nomeDoItem(id) {
     if (recipes[id] && recipes[id].name) return recipes[id].name;
@@ -623,10 +646,11 @@ export function getInvLayout() {
 }
 function acharBauNoPonto(wx, wy) {
     const perto = SpatialGrid.getNearby(wx, wy);
+    const folga = isMobile ? 34 : 18;
     for (let i = 0; i < perto.length; i++) {
         const r = perto[i];
         const ehContainer = r.type === "chest" || r.type === "loot_bag" || (r.type === "gravestone" && r.hasLoot && Array.isArray(r.slots) && r.slots.length > 0);
-        if (ehContainer && r.alive && Math.hypot(wx - r.x, wy - r.y) <= r.r + 16) return r;
+        if (ehContainer && r.alive && Math.hypot(wx - r.x, wy - r.y) <= (r.r || 22) + folga) return r;
     }
     return null;
 }
@@ -674,7 +698,7 @@ export function handleChestSlotClick(slotIndex) {
         return;
     }
 
-    // 1. MÃO VAZIA: pega o item do baú
+    // 1. MÃO VAZIA: pega o item do baú e já sincroniza com o servidor/mundo
     if (player.draggingItem === null) {
         if (bau.slots[slotIndex] !== null) {
             player.draggingItem = bau.slots[slotIndex];
@@ -682,6 +706,9 @@ export function handleChestSlotClick(slotIndex) {
             player.draggingFromChest = bau;
             player.draggingSourceChestIndex = slotIndex;
             bau.slots[slotIndex] = null;
+            if ((bau.type === "chest" || bau.type === "loot_bag" || bau.type === "gravestone") && bau.id) {
+                enviarBauAtualizado(bau.id, bau.slots);
+            }
             tocarSom(SONS.selecionar);
         }
         return;
@@ -1083,23 +1110,22 @@ function checkResources(key) {
     const r = recipes[key];
     if ((r.wood || 0) > player.wood) return false;
     if ((r.stone || 0) > player.stone) return false;
+    if ((r.coal || 0) > player.coal) return false;
     if ((r.sticks || 0) > player.sticks) return false;
     if ((r.feather || 0) > player.feather) return false;
+    if ((r.jaguar_pelt || 0) > player.jaguar_pelt) return false;
     if ((r.iron || 0) > player.iron) return false;
-    if ((r.gold || 0) > player.gold) return false; // --- ADICIONADO VERIFICAÇÃO DE OURO ---
+    if ((r.gold || 0) > player.gold) return false;
+    if ((r.diamond || 0) > player.diamond) return false;
     return true;
 }
 export function tryCraft(id) {
   const r = recipes[id];
   if (!r) return;
+  devolverItemArrastado();
 
   // Verificação de Recursos
-  const canCraft = (player.wood >= (r.wood || 0)) &&
-                   (player.stone >= (r.stone || 0)) &&
-                   (player.sticks >= (r.sticks || 0)) &&
-                   (player.feather >= (r.feather || 0)) &&
-                   (player.gold >= (r.gold || 0)) &&
-                   (player.iron >= (r.iron || 0));
+  const canCraft = checkResources(id);
   if (canCraft) {
     const itemAdicionado = (id === "wood_convert") ? "wood" : id;
     const qtdAdicionada = r.yield || 1;
@@ -1107,10 +1133,13 @@ export function tryCraft(id) {
 
     if (r.wood) gastarDoInventario("wood", r.wood);
     if (r.stone) gastarDoInventario("stone", r.stone);
+    if (r.coal) gastarDoInventario("coal", r.coal);
     if (r.sticks) gastarDoInventario("sticks", r.sticks);
     if (r.feather) gastarDoInventario("feather", r.feather);
+    if (r.jaguar_pelt) gastarDoInventario("jaguar_pelt", r.jaguar_pelt);
     if (r.iron) gastarDoInventario("iron", r.iron);
     if (r.gold) gastarDoInventario("gold", r.gold);
+    if (r.diamond) gastarDoInventario("diamond", r.diamond);
 
     const sucesso = adicionarAoInventario(itemAdicionado, qtdAdicionada);
 
@@ -1123,6 +1152,7 @@ export function tryCraft(id) {
       player.weapon = getWeaponIndexFromKey(itemNaMao ? itemNaMao.id : "hand");
     } else {
       player.slots = backupSlots;
+      sincronizarRecursosDaMochila();
       tocarSom(SONS.erro);
       efeitoCraft = { key: id, t: Date.now(), ok: false, motivo: "INVENTÁRIO CHEIO" };
     }
@@ -1162,12 +1192,17 @@ export function devolverItemArrastado() {
 }
 export function handleSlotMovement(index) {
     player.draggingFromChest = null; // qualquer interação com a mochila/hotbar encerra a "origem baú"
+    player.draggingSourceChestIndex = null;
     // 1. MÃO ESTÁ VAZIA: pega o item do slot
     if (player.draggingItem === null) {
         if (player.slots[index] !== null) {
             player.draggingItem = player.slots[index];
             player.draggingSourceIndex = index;
             player.slots[index] = null; // Retira do slot para a mão
+            if (index < 7) {
+                player.weapon = 0;
+            }
+            sincronizarRecursosDaMochila();
             tocarSom(SONS.selecionar);
         }
         return;
@@ -1379,7 +1414,7 @@ export function drawCraftingMenu() {
 
     // barra de recursos do jogador (PC)
     if (!isMobile && gridBottom) {
-        const iw = 98, bh = 34;
+        const iw = 82, bh = 34;
         const bw = RES_INFO.length * iw + 20;
         const bx = Math.max(8, (canvas.width - bw) / 2);
         const by = gridBottom + (isWindowed ? 14 : 18);
