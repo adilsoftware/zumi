@@ -11,7 +11,10 @@ export function resolverColisoesGrupo(lista, ativoFn, raioFn, empuxo = 0.5, filt
         _sapBuf.push(e);
     }
     const n = _sapBuf.length;
-    if (n < 2) return;
+    if (n < 2) {
+        _sapBuf.length = 0;
+        return;
+    }
     _sapBuf.sort((a, b) => a.x - b.x);
     const limX = maxR * 2 + 4;
 
@@ -28,15 +31,25 @@ export function resolverColisoesGrupo(lista, ativoFn, raioFn, empuxo = 0.5, filt
             if (dx >= minD) continue;
             const dy = e2.y - e1.y;
             if (dy >= minD || dy <= -minD) continue;
-            const d = Math.hypot(dx, dy);
-            if (d < minD) {
-                const ang = d > 0 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
-                const ov = (minD - d) * empuxo;
-                const cx = Math.cos(ang) * ov, cy = Math.sin(ang) * ov;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < minD * minD) {
+                let cx, cy;
+                if (d2 > 0) {
+                    const d = Math.sqrt(d2);
+                    const inv = ((minD - d) * empuxo) / d;
+                    cx = dx * inv;
+                    cy = dy * inv;
+                } else {
+                    const ang = Math.random() * Math.PI * 2;
+                    const ov = minD * empuxo;
+                    cx = Math.cos(ang) * ov;
+                    cy = Math.sin(ang) * ov;
+                }
                 e1.x -= cx; e1.y -= cy;
                 e2.x += cx; e2.y += cy;
                 if (aoColidir) aoColidir(e1, e2);
             }
         }
     }
+    _sapBuf.length = 0;
 }

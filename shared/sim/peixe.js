@@ -16,6 +16,29 @@ export function itemDoPeixe(f) {
 }
 
 
+function virarPeixe(f, alvoAng, dt, taxa = 0.1) {
+    let diff = alvoAng - f.angle;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    f.angle += diff * Math.min(1, taxa * dt);
+}
+
+function acharPeixePresa(fishList, huntTargetId) {
+    for (let i = 0; i < fishList.length; i++) {
+        const q = fishList[i];
+        if (q.id === huntTargetId && q.alive && !q.hookedBy) return q;
+    }
+    return null;
+}
+
+function acharPaiPeixe(fishList, motherId, fatherId) {
+    for (let i = 0; i < fishList.length; i++) {
+        const o = fishList[i];
+        if (o.alive && (o.id === motherId || o.id === fatherId)) return o;
+    }
+    return null;
+}
+
 function manterPeixeNaAgua(f, layout, refletir = true) {
     const r = f.r || 13;
     const aguas = layout.aguas;
@@ -23,12 +46,14 @@ function manterPeixeNaAgua(f, layout, refletir = true) {
         const a0 = aguas[f._aguaIdx];
         const maxR0 = Math.max(4, a0.r - r);
         if (a0.kind === "circle") {
-            if (Math.hypot(f.x - a0.x, f.y - a0.y) <= maxR0) return;
+            const dx0 = f.x - a0.x, dy0 = f.y - a0.y;
+            if (dx0 * dx0 + dy0 * dy0 <= maxR0 * maxR0) return;
         } else {
             const dx = a0.x2 - a0.x1, dy = a0.y2 - a0.y1, len2 = dx * dx + dy * dy;
             let t = len2 > 0 ? ((f.x - a0.x1) * dx + (f.y - a0.y1) * dy) / len2 : 0;
             if (t < 0) t = 0; else if (t > 1) t = 1;
-            if (Math.hypot(f.x - (a0.x1 + t * dx), f.y - (a0.y1 + t * dy)) <= maxR0) return;
+            const ex0 = f.x - (a0.x1 + t * dx), ey0 = f.y - (a0.y1 + t * dy);
+            if (ex0 * ex0 + ey0 * ey0 <= maxR0 * maxR0) return;
         }
     }
     let melhorX = f.x, melhorY = f.y, minDist = Infinity, melhorForma = null, melhorIdx = 0;
@@ -240,12 +265,6 @@ export function criarPeixesSim(ctx) {
             }
 
             if (f.isBoosting && now > f.boostUntil) f.isBoosting = false;
-            const virar = (alvoAng, taxa = 0.1) => {
-                let diff = alvoAng - f.angle;
-                while (diff < -Math.PI) diff += Math.PI * 2;
-                while (diff > Math.PI) diff -= Math.PI * 2;
-                f.angle += diff * Math.min(1, taxa * dt);
-            };
 
             let cacandoJogador = false;
             let cacandoPeixe = false;
@@ -259,7 +278,7 @@ export function criarPeixesSim(ctx) {
                     cacandoJogador = true;
                     f.huntTargetId = null;
                     const angP = Math.atan2(pP.y - f.y, pP.x - f.x);
-                    virar(angP, 0.16);
+                    virarPeixe(f, angP, dt, 0.16);
                     if (dP < 180 && !f.isBoosting && f.biteCooldown <= 0 && now - f.lastBoost > 1800) {
                         f.isBoosting = true; f.boostUntil = now + 550; f.lastBoost = now;
                     }
@@ -289,7 +308,7 @@ export function criarPeixesSim(ctx) {
                         cacandoJogador = true;
                         f.huntTargetId = null;
                         const angF = Math.atan2(filhoteAgua.y - f.y, filhoteAgua.x - f.x);
-                        virar(angF, 0.16);
+                        virarPeixe(f, angF, dt, 0.16);
                         if (mdFil < 160 && !f.isBoosting && f.biteCooldown <= 0 && now - f.lastBoost > 1800) {
                             f.isBoosting = true; f.boostUntil = now + 500; f.lastBoost = now;
                         }
@@ -324,7 +343,7 @@ export function criarPeixesSim(ctx) {
                     }
 
                     if (f.huntTargetId) {
-                        const presa = sim.fish.find(q => q.id === f.huntTargetId && q.alive && !q.hookedBy);
+                        const presa = acharPeixePresa(sim.fish, f.huntTargetId);
                         if (!presa || now >= f.huntEndAt || f.exhausted || f.stamina <= 0) {
                             // Predador cansou ou desistiu: a presa escapou!
                             f.huntTargetId = null;
@@ -334,7 +353,7 @@ export function criarPeixesSim(ctx) {
                             cacandoPeixe = true;
                             const angPr = Math.atan2(presa.y - f.y, presa.x - f.x);
                             const dp = Math.hypot(presa.x - f.x, presa.y - f.y);
-                            virar(angPr, 0.16);
+                            virarPeixe(f, angPr, dt, 0.16);
                             f.stamina -= 0.45 * dt;
                             if (f.stamina <= 0) { f.stamina = 0; f.exhausted = true; }
                             velDesejada = f.exhausted ? 1.5 : 5.3;
@@ -370,7 +389,7 @@ export function criarPeixesSim(ctx) {
                 if (amPred && dAm < 340) {
                     fugindoPredador = true;
                     const angFugaP = Math.atan2(f.y - amPred.y, f.x - amPred.x);
-                    virar(angFugaP, 0.20);
+                    virarPeixe(f, angFugaP, dt, 0.20);
                     if (!f.exhausted && f.stamina > 0) {
                         velDesejada = 5.6;
                         f.stamina -= 0.50 * dt;
@@ -388,20 +407,20 @@ export function criarPeixesSim(ctx) {
                     const dN = Math.hypot(dxN, dyN);
                     const angCentro = Math.atan2(-dyN, -dxN);
                     if (dN > 56) {
-                        virar(angCentro, 0.14);
+                        virarPeixe(f, angCentro, dt, 0.14);
                         velDesejada = 2.4;
                     } else {
                         // Orbita suavemente em volta da vitória-régia/alga
                         const raioAlvo = (dP < 180) ? 16 : 34;
                         const corr = (dN - raioAlvo) * 0.025;
                         const angOrb = angCentro - (f.orbitDir || 1) * (Math.PI * 0.5 - corr);
-                        virar(angOrb, 0.12);
+                        virarPeixe(f, angOrb, dt, 0.12);
                         velDesejada = 1.4;
                     }
                 } else if (dP >= 200) {
-                    const paiP = sim.fish.find(o => o.alive && (o.id === f.motherId || o.id === f.fatherId));
+                    const paiP = acharPaiPeixe(sim.fish, f.motherId, f.fatherId);
                     if (paiP && Math.hypot(paiP.x - f.x, paiP.y - f.y) > 40) {
-                        virar(Math.atan2(paiP.y - f.y, paiP.x - f.x));
+                        virarPeixe(f, Math.atan2(paiP.y - f.y, paiP.x - f.x), dt);
                     }
                 }
             }
@@ -435,7 +454,7 @@ export function criarPeixesSim(ctx) {
                             }
                             if (dA < 65 && f.inspectTimer < 55 * iq) {
                                 f.inspectTimer += dt;
-                                virar(angIsca + Math.PI * 0.42, 0.14);
+                                virarPeixe(f, angIsca + Math.PI * 0.42, dt, 0.14);
                                 inspecionando = true;
                                 break;
                             }
@@ -445,7 +464,7 @@ export function criarPeixesSim(ctx) {
                             }
                         }
 
-                        virar(angIsca, iq < 0.4 ? 0.15 : 0.10);
+                        virarPeixe(f, angIsca, dt, iq < 0.4 ? 0.15 : 0.10);
                         if (dA < 16) {
                             f.hookedBy = pid;
                             f.inspectTimer = 0;
@@ -459,7 +478,7 @@ export function criarPeixesSim(ctx) {
                 const raioFuga = 110 + iq * 125;
                 if (!cacandoJogador && !cacandoPeixe && !fugindoPredador && !inspecionando && pP && dP < raioFuga) {
                     const angFuga = Math.atan2(f.y - pP.y, f.x - pP.x);
-                    virar(angFuga, 0.14);
+                    virarPeixe(f, angFuga, dt, 0.14);
                     if (iq > 0.6 && !f.isBoosting && now - f.lastBoost > 3000) {
                         f.isBoosting = true; f.boostUntil = now + 500; f.lastBoost = now;
                     }

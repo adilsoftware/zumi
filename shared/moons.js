@@ -39,25 +39,29 @@ export const LUAS = [
     desc: "Escuridão total e rara. Só fogueiras e tochas te salvam." }
 ];
 
+const LUAS_POR_ID = Object.create(null);
+for (let i = 0; i < LUAS.length; i++) LUAS_POR_ID[LUAS[i].id] = LUAS[i];
+
 export function luaPorId(id) {
-  return id ? (LUAS.find(l => l.id === id) || null) : null;
+  return id ? (LUAS_POR_ID[id] || null) : null;
 }
 
 // Multiplicador de um efeito da lua (spawn, hp, vel, dano, temp...). Sem lua ou sem o campo = 1.
 export function luaMod(id, prop) {
-  const l = luaPorId(id);
+  const l = id ? LUAS_POR_ID[id] : null;
   return (l && l[prop] !== undefined) ? l[prop] : 1;
 }
 
 // Sorteia a lua da noite respeitando peso e dia mínimo. "rnd" existe para testes.
 export function sortearLua(dayCount, rnd = Math.random) {
   const pool = LUAS.filter(l => dayCount >= l.minDia);
+  if (pool.length === 0) return LUAS[0];
   let total = 0;
-  pool.forEach(l => total += l.peso);
+  for (let i = 0; i < pool.length; i++) total += pool[i].peso;
   let r = rnd() * total;
-  for (const l of pool) {
-    r -= l.peso;
-    if (r <= 0) return l;
+  for (let i = 0; i < pool.length; i++) {
+    r -= pool[i].peso;
+    if (r <= 0) return pool[i];
   }
   return pool[pool.length - 1];
 }

@@ -9,20 +9,46 @@ export const RIO_CIRCULAR = { x: MAP / 2, y: MAP / 2, r: 1700 };
 export const RAIO_MONTANHA = 2150;
 export const CORES_ALGAS = ["#1b5e20", "#2ecc71", "#16a085", "#0a3d1d", "#27ae60"];
 
-function distPontoSegmento(px, py, x1, y1, x2, y2) {
+function distPontoSegmentoSq(px, py, x1, y1, x2, y2) {
     const dx = x2 - x1, dy = y2 - y1;
     const len2 = dx * dx + dy * dy;
-    if (len2 === 0) return Math.hypot(px - x1, py - y1);
+    if (len2 === 0) {
+        const ex = px - x1, ey = py - y1;
+        return ex * ex + ey * ey;
+    }
     let t = ((px - x1) * dx + (py - y1) * dy) / len2;
     if (t < 0) t = 0;
     else if (t > 1) t = 1;
-    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    const ex = px - (x1 + t * dx), ey = py - (y1 + t * dy);
+    return ex * ex + ey * ey;
+}
+
+function distPontoSegmento(px, py, x1, y1, x2, y2) {
+    return Math.sqrt(distPontoSegmentoSq(px, py, x1, y1, x2, y2));
+}
+
+function distCentroFormaSq(a, x, y) {
+    if (a.kind === "circle") {
+        const dx = x - a.x, dy = y - a.y;
+        return dx * dx + dy * dy;
+    }
+    return distPontoSegmentoSq(x, y, a.x1, a.y1, a.x2, a.y2);
+}
+
+function foraCaixaForma(a, x, y, reach) {
+    if (a.kind === "circle") {
+        return x < a.x - reach || x > a.x + reach || y < a.y - reach || y > a.y + reach;
+    }
+    const minX = (a.x1 < a.x2 ? a.x1 : a.x2) - reach;
+    const maxX = (a.x1 > a.x2 ? a.x1 : a.x2) + reach;
+    if (x < minX || x > maxX) return true;
+    const minY = (a.y1 < a.y2 ? a.y1 : a.y2) - reach;
+    const maxY = (a.y1 > a.y2 ? a.y1 : a.y2) + reach;
+    return y < minY || y > maxY;
 }
 
 function distFormaAgua(a, x, y) {
-    return a.kind === "circle"
-        ? Math.hypot(x - a.x, y - a.y) - a.r
-        : distPontoSegmento(x, y, a.x1, a.y1, a.x2, a.y2) - a.r;
+    return Math.sqrt(distCentroFormaSq(a, x, y)) - a.r;
 }
 
 export function limiteNeveY(layout, x) {
@@ -192,7 +218,9 @@ export function setLayoutAtivo(layout) {
 export function pontoEmAgua(layout, x, y) {
     const aguas = layout.aguas;
     for (let i = 0; i < aguas.length; i++) {
-        if (distFormaAgua(aguas[i], x, y) < 0) return true;
+        const a = aguas[i];
+        if (a.r <= 0 || foraCaixaForma(a, x, y, a.r)) continue;
+        if (distCentroFormaSq(a, x, y) < a.r * a.r) return true;
     }
     return false;
 }
@@ -202,9 +230,13 @@ export function pontoEmAreia(layout, x, y) {
     let naAreia = false;
     for (let i = 0; i < aguas.length; i++) {
         const a = aguas[i];
-        const d = distFormaAgua(a, x, y);
-        if (d < 0) return false;
-        if (a.sand > 0 && d < a.sand) naAreia = true;
+        const r = a.r;
+        const sand = (!naAreia && a.sand > 0) ? a.sand : 0;
+        const reach = r + sand;
+        if (reach <= 0 || foraCaixaForma(a, x, y, reach)) continue;
+        const d2 = distCentroFormaSq(a, x, y);
+        if (r > 0 && d2 < r * r) return false;
+        if (sand > 0 && d2 < reach * reach) naAreia = true;
     }
     return naAreia;
 }
@@ -212,7 +244,11 @@ export function pontoEmAreia(layout, x, y) {
 export function pontoEmMontanha(layout, x, y, pad = 20) {
     const ms = layout.montanhas;
     for (let i = 0; i < ms.length; i++) {
-        if (Math.hypot(x - ms[i].x, y - ms[i].y) < ms[i].r + pad) return true;
+        const m = ms[i];
+        const rad = m.r + pad;
+        if (rad <= 0) continue;
+        const dx = x - m.x, dy = y - m.y;
+        if (dx * dx + dy * dy < rad * rad) return true;
     }
     return false;
 }
@@ -221,42 +257,56 @@ export function distanciaAguaLayout(layout, x, y) {
     const aguas = layout.aguas;
     let minD = Infinity;
     for (let i = 0; i < aguas.length; i++) {
-        const d = Math.max(0, distFormaAgua(aguas[i], x, y));
+        const d = distFormaAgua(aguas[i], x, y);
+        if (d <= 0) return 0;
         if (d < minD) minD = d;
     }
     return minD;
 }
 
 export function tipoFlorestaNoPonto(layout, x, y) {
-    const fls = layout.florestas || [];
-    let melhor = "classic", md = Infinity;
+    const fls = layout.florestas;
+    if (!fls) return "classic";
+    let melhor = "classic", md2 = Infinity;
     for (let i = 0; i < fls.length; i++) {
         const f = fls[i];
-        const d = Math.hypot(x - f.x, y - f.y);
-        if (d < f.r && d < md) { md = d; melhor = f.tipo; }
+        const dx = x - f.x, dy = y - f.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < f.r * f.r && d2 < md2) { md2 = d2; melhor = f.tipo; }
     }
     return melhor;
 }
 
+function pesoFormaAgua(a) {
+    return a.kind === "circle"
+        ? Math.PI * a.r * a.r
+        : Math.hypot(a.x2 - a.x1, a.y2 - a.y1) * a.r * 2;
+}
+
 export function pontoAleatorioNaAgua(rng, layout, somenteGrandes = false) {
-    const cand = [];
-    for (let i = 0; i < layout.aguas.length; i++) {
-        const a = layout.aguas[i];
+    const aguas = layout.aguas;
+    let tot = 0, primeiro = null;
+    for (let i = 0; i < aguas.length; i++) {
+        const a = aguas[i];
         if (somenteGrandes && !a.big) continue;
-        if (!somenteGrandes || a.big) {
-            const peso = a.kind === "circle"
-                ? Math.PI * a.r * a.r
-                : Math.hypot(a.x2 - a.x1, a.y2 - a.y1) * a.r * 2;
-            cand.push({ a, peso });
-        }
+        if (!primeiro) primeiro = a;
+        tot += pesoFormaAgua(a);
     }
-    const lista = cand.length > 0 ? cand : layout.aguas.map(a => ({ a, peso: 1 }));
-    let tot = 0;
-    for (let i = 0; i < lista.length; i++) tot += lista[i].peso;
-    let r = rng() * tot, esc = lista[0].a;
-    for (let i = 0; i < lista.length; i++) {
-        r -= lista[i].peso;
-        if (r <= 0) { esc = lista[i].a; break; }
+    let esc = primeiro || aguas[0];
+    if (primeiro) {
+        let r = rng() * tot;
+        for (let i = 0; i < aguas.length; i++) {
+            const a = aguas[i];
+            if (somenteGrandes && !a.big) continue;
+            r -= pesoFormaAgua(a);
+            if (r <= 0) { esc = a; break; }
+        }
+    } else {
+        let r = rng() * aguas.length;
+        for (let i = 0; i < aguas.length; i++) {
+            r -= 1;
+            if (r <= 0) { esc = aguas[i]; break; }
+        }
     }
     if (esc.kind === "circle") {
         const ang = rng() * Math.PI * 2;
@@ -418,7 +468,11 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
                 const rand = rng();
                 let variante = "red";
                 if (naNeve) {
-                    variante = rand < 0.78 ? "snow" : "none";
+                    if (rand < 0.74) variante = "snow";
+                    else if (rand < 0.92) variante = "none";
+                    else if (rand < 0.96) variante = "red";
+                    else if (rand < 0.98) variante = "pepper";
+                    else variante = "grape";
                 } else if (subBioma === "autumn") {
                     if (rand < 0.25) variante = "none";
                     else if (rand < 0.42) variante = "leafy";

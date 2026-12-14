@@ -7,6 +7,14 @@ import { resolverColisoesGrupo } from "./colisoes.js";
 export const MAX_BIRDS = 320;
 const TEMPO_CRESCIMENTO_PASSARO_MS = 90000; // 1 min 30s
 
+function acharPaiPassaro(birds, motherId, fatherId) {
+    for (let i = 0; i < birds.length; i++) {
+        const o = birds[i];
+        if (o.active && (o.id === motherId || o.id === fatherId)) return o;
+    }
+    return null;
+}
+
 export function criarPassarosSim(ctx) {
     const { sim, emit, isInRiver, inMountain } = ctx;
 
@@ -181,16 +189,19 @@ export function criarPassarosSim(ctx) {
 const dtS = 0.016 * dt;
 
 const nestByBird = sim.nests.length ? new Map() : null;
+const nestById = sim.nests.length ? new Map() : null;
 if (nestByBird) {
   for (let ni = 0; ni < sim.nests.length; ni++) {
     const n = sim.nests[ni];
+    nestById.set(n.id, n);
     if (!n.hatched) {
       if (n.motherId) nestByBird.set(n.motherId, n);
       if (n.fatherId) nestByBird.set(n.fatherId, n);
     }
   }
 }
-for (const b of sim.birds) {
+for (let bi = 0; bi < sim.birds.length; bi++) {
+  const b = sim.birds[bi];
   if (!b.active) continue;
 
   // 1. Crescimento do filhote
@@ -203,11 +214,12 @@ for (const b of sim.birds) {
   }
 
   // Busca entidade viva mais próxima (se estiver escondido no arbusto, ~85% dos pássaros não percebem salvo muito perto)
-  let dP = Infinity, pP = null;
+  let dPSq = Infinity, pP = null;
   for (let i = 0; i < vivos.length; i++) {
     const [pid, p] = vivos[i];
-    const d2 = Math.hypot(p.x - b.x, p.y - b.y);
-    if (p.hidden && !p.inCabin && d2 >= 65) {
+    const dx = p.x - b.x, dy = p.y - b.y;
+    const d2Sq = dx * dx + dy * dy;
+    if (p.hidden && !p.inCabin && d2Sq >= 65 * 65) {
       const chaveMato = pid + ":" + (p.bushSession || 0);
       if (b.bushKey !== chaveMato) {
         b.bushKey = chaveMato;
@@ -217,13 +229,15 @@ for (const b of sim.birds) {
     } else if (!p.hidden) {
       b.bushKey = null; b.bushIgnora = false;
     }
-    if (d2 < dP) { dP = d2; pP = p; }
+    if (d2Sq < dPSq) { dPSq = d2Sq; pP = p; }
   }
+  const dP = dPSq < Infinity ? Math.sqrt(dPSq) : Infinity;
 
   // 2. Comportamento de Filhote
   if (b.isBaby) {
-    const ninho = sim.nests.find(n => n.id === b.nestId);
-    const pai = sim.birds.find(o => o.active && (o.id === b.motherId || o.id === b.fatherId));
+    const ninho = (b.nestId && nestById) ? (nestById.get(b.nestId) || null) : null;
+    if (b.nestId && !ninho) b.nestId = null;
+    const pai = ninho ? null : acharPaiPassaro(sim.birds, b.motherId, b.fatherId);
     const ancora = ninho || pai;
     if (ancora) {
       const da = Math.hypot(ancora.x - b.x, ancora.y - b.y);
@@ -387,6 +401,9 @@ for (const b of sim.birds) {
         if (b.flowerTarget) b.angle = Math.atan2(b.flowerTarget.y - b.y, b.flowerTarget.x - b.x);
       } else if (b.flowerTarget) {
         b.hovering = false;
+        if (b.flowerTarget.dead || b.flowerTarget.burning) {
+          b.flowerTarget = null;
+        } else {
         const df = Math.hypot(b.flowerTarget.x - b.x, b.flowerTarget.y - b.y);
         if (df < 14) {
           b.hoverUntil = now + (b.genes?.f1 === 3 ? 2500 + Math.random() * 2500 : 1400 + Math.random() * 1400);
@@ -395,6 +412,7 @@ for (const b of sim.birds) {
         } else {
           b.angle = Math.atan2(b.flowerTarget.y - b.y, b.flowerTarget.x - b.x);
           b.speed = b.maxSpeed * (b.genes?.f1 === 3 ? 1.15 : 0.8);
+        }
         }
       } else {
         b.hovering = false;

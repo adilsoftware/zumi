@@ -23,6 +23,32 @@ export const ONCA = {
 const PI = Math.PI;
 const hip = Math.hypot, atan = Math.atan2, cos = Math.cos, sin = Math.sin;
 
+function acharJogadorVivo(players, id) {
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (p.id === id && !p.dead) return p;
+  }
+  return null;
+}
+
+function acharOncaViva(jaguars, id, apenasFilhote = false) {
+  if (!jaguars || !id) return null;
+  for (let i = 0; i < jaguars.length; i++) {
+    const o = jaguars[i];
+    if (o.alive && o.id === id && (!apenasFilhote || o.isBaby)) return o;
+  }
+  return null;
+}
+
+function acharFilhoteDeMae(jaguars, motherId) {
+  if (!jaguars || !motherId) return null;
+  for (let i = 0; i < jaguars.length; i++) {
+    const o = jaguars[i];
+    if (o.alive && o.isBaby && o.motherId === motherId) return o;
+  }
+  return null;
+}
+
 export function estadoInicialOnca() {
   return {
     mode: "wander",          // wander | crouch | pounce | recover | serious | pin | finish | feed | flee
@@ -147,7 +173,7 @@ function acharCoelho(j, env, maxDist = ONCA.VER_COELHO) {
 }
 
 function obterAlvo(j, env) {
-  if (j.leapKind === "player") return env.players.find(p => p.id === j.preyId && !p.dead) || null;
+  if (j.leapKind === "player") return acharJogadorVivo(env.players, j.preyId);
   const a = j.prey;
   if (!a) return null;
   if (j.leapKind === "rabbit") return (a.alive && !a.isInHole) ? a : null;
@@ -298,7 +324,7 @@ function tick(j, env) {
       return;
     }
     const pais = env.jaguars || [];
-    const pai = pais.find(p => p.alive && p.id === j.motherId) || pais.find(p => p.alive && p.id === j.fatherId);
+    const pai = acharOncaViva(pais, j.motherId) || acharOncaViva(pais, j.fatherId);
     if (pai && pai.inBush) {
       const dp = hip(pai.x - j.x, pai.y - j.y);
       if (dp > 24) {
@@ -344,12 +370,12 @@ function tick(j, env) {
   const listaJ = env.jaguars || [];
   // Verifica se família ainda está ativa
   if (j.protectBabyId) {
-    const bb = listaJ.find(o => o.alive && o.isBaby && o.id === j.protectBabyId);
+    const bb = acharOncaViva(listaJ, j.protectBabyId, true);
     if (!bb) j.protectBabyId = null;
   }
   if (j.providerForId) {
-    const mae = listaJ.find(o => o.alive && o.id === j.providerForId);
-    const bb = mae ? listaJ.find(o => o.alive && o.isBaby && o.motherId === mae.id) : null;
+    const mae = acharOncaViva(listaJ, j.providerForId);
+    const bb = mae ? acharFilhoteDeMae(listaJ, mae.id) : null;
     if (!mae || !bb) j.providerForId = null;
   }
 
@@ -442,7 +468,7 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
 
   // Emboscada ao jogador que passar perto do arbusto
   if (alvoP && !alvoP.inCabin) {
-    if (distP < 165) {
+    if (distP < 165 && (!alvoP.hidden || distP <= j.r + (alvoP.r || 20) + 12)) {
       j.angle = atan(alvoP.y - j.y, alvoP.x - j.x);
       j.prey = null;
       j.preyId = alvoP.id;
@@ -478,7 +504,7 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
   if (now >= j.modeUntil) {
     if (j.protectBabyId) {
       // Mãe renova o descanso no arbusto enquanto o filhote precisar
-      const bb = (env.jaguars || []).find(o => o.alive && o.isBaby && o.id === j.protectBabyId);
+      const bb = acharOncaViva(env.jaguars, j.protectBabyId, true);
       if (bb) { j.modeUntil = now + 12000; return; }
       j.protectBabyId = null;
     }
@@ -490,8 +516,8 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
 function tickEntregarComida(j, env) {
   const { now, acoes } = env;
   const listaJ = env.jaguars || [];
-  const mae = listaJ.find(o => o.alive && o.id === j.providerForId);
-  const bb = mae ? listaJ.find(o => o.alive && o.isBaby && o.motherId === mae.id) : null;
+  const mae = acharOncaViva(listaJ, j.providerForId);
+  const bb = mae ? acharFilhoteDeMae(listaJ, mae.id) : null;
   if (!mae || !bb || now >= j.modeUntil) {
     if (acoes.curarOnca) acoes.curarOnca(j, 75);
     j.carryingRabbit = false;
@@ -516,7 +542,7 @@ function tickSerio(j, env) {
   const { now, dt } = env;
   const q = j.provoker;
   let alvo = null, kind = null;
-  if (q && q.kind === "player") { alvo = env.players.find(p => p.id === q.id && !p.dead) || null; kind = "player"; }
+  if (q && q.kind === "player") { alvo = acharJogadorVivo(env.players, q.id); kind = "player"; }
   else if (q && q.kind === "zombie") { alvo = (q.ref && q.ref.active) ? q.ref : null; kind = "zombie"; }
   if (!alvo) { encerrarSerio(j, now); return; }
 
@@ -576,7 +602,7 @@ function tickSerio(j, env) {
 }
 function tickPerseguir(j, env) {
   const { now, dt } = env;
-  const alvo = env.players.find(p => p.id === j.chasePid && !p.dead);
+  const alvo = acharJogadorVivo(env.players, j.chasePid);
   if (!alvo || alvo.inCabin) {
     j.chasePid = null;
     mudarModo(j, "wander", now);
@@ -728,7 +754,7 @@ function impacto(j, alvo, kind, env) {
       j.prey = alvo;
       mudarModo(j, "finish", now, 9000);
     } else {
-      const temFamilia = j.providerForId && (env.jaguars || []).some(o => o.alive && o.id === j.providerForId);
+      const temFamilia = Boolean(j.providerForId && acharOncaViva(env.jaguars, j.providerForId));
       if (temFamilia) {
         j.carryingRabbit = true;
         mudarModo(j, "deliver_food", now, 25000);
@@ -755,7 +781,7 @@ function impacto(j, alvo, kind, env) {
 
 function tickPin(j, env) {
   const { now, dt, acoes } = env;
-  const p = env.players.find(q => q.id === j.pinPid && !q.dead);
+  const p = acharJogadorVivo(env.players, j.pinPid);
   if (!p || now >= j.pinUntil) {
     if (p) acoes.soltarJogador(j.pinPid, j.angle);
     j.pinPid = null;
@@ -791,7 +817,7 @@ function tickFinalizar(j, env) {
     acoes.matarCoelho(a);
     j.atk = 1;
     j.paw *= -1;
-    const temFamilia = j.providerForId && (env.jaguars || []).some(o => o.alive && o.id === j.providerForId);
+    const temFamilia = Boolean(j.providerForId && acharOncaViva(env.jaguars, j.providerForId));
     if (temFamilia) {
       j.carryingRabbit = true;
       mudarModo(j, "deliver_food", now, 25000);

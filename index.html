@@ -112,8 +112,16 @@
     #nameErrorMsg{ color:#ff6b6b; font-size:13px; font-weight:700; text-align:center; animation: zShake .35s; }
     @keyframes zShake{ 20%,60%{transform:translateX(-5px)} 40%,80%{transform:translateX(5px)} }
 
+    .z-net-pill{
+      display:flex; align-items:center; justify-content:center; gap:7px;
+      font-size:12px; font-weight:800; padding:6px 10px; border-radius:10px;
+      background:rgba(46,204,113,.12); border:1px solid rgba(46,204,113,.35); color:#a7f3c9;
+    }
+    .z-net-pill.is-offline{
+      background:rgba(243,156,18,.16); border-color:rgba(243,156,18,.55); color:#ffd27d;
+    }
     .z-btns{ display:flex; flex-direction:column; gap:9px; width:100%; margin-top:4px; }
-    #overlay #startBtn, #overlay #manualBtn{
+    #overlay #startBtn, #overlay #offlineBtn, #overlay #manualBtn{
       width:100%; border:none; border-radius:16px; color:#fff; font-weight:900; cursor:pointer; position:relative; overflow:hidden;
       transition:transform .12s, box-shadow .2s, filter .2s; font-family:var(--z-font-ui);
     }
@@ -124,12 +132,20 @@
     #overlay #startBtn::after{ content:""; position:absolute; top:0; left:-60%; width:40%; height:100%;
       background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent); transform:skewX(-20deg); animation:zShine 3.4s ease-in-out infinite; }
     @keyframes zShine{ 0%,55%{left:-60%} 100%{left:130%} }
+    #overlay #offlineBtn{
+      font-size:15px; padding:10px 18px;
+      background:linear-gradient(180deg,#3c4d63,#283547); box-shadow:0 4px 0 #19222e;
+    }
+    #overlay #offlineBtn.is-highlight{
+      background:linear-gradient(180deg,#f5a244,#d4690f); box-shadow:0 4px 0 #9a4c08;
+    }
     #overlay #manualBtn{
       font-size:16px !important; padding:11px 20px !important;
       background:linear-gradient(180deg,#4aa8e8,#2b82c0) !important; box-shadow:0 4px 0 #1d5d8c;
     }
-    #overlay #startBtn:hover, #overlay #manualBtn:hover{ filter:brightness(1.08); transform:translateY(-2px); }
+    #overlay #startBtn:hover, #overlay #offlineBtn:hover, #overlay #manualBtn:hover{ filter:brightness(1.08); transform:translateY(-2px); }
     #overlay #startBtn:active{ transform:translateY(3px); box-shadow:0 2px 0 #14753d; }
+    #overlay #offlineBtn:active{ transform:translateY(3px); box-shadow:0 1px 0 #19222e; }
     #overlay #manualBtn:active{ transform:translateY(3px); box-shadow:0 1px 0 #1d5d8c; }
 
     /* ---------- sala privada ---------- */
@@ -504,8 +520,11 @@
           </div>
         </div>
 
+        <div id="netStatusPill" class="z-net-pill">🟢 Online · Servidores disponíveis</div>
+
         <div class="z-btns">
           <button id="startBtn" type="button">Começar Jogo</button>
+          <button id="offlineBtn" type="button">Jogar Offline (Sozinho)</button>
           <button id="manualBtn" type="button">Como Jogar</button>
         </div>
 
@@ -585,7 +604,7 @@
       <div id="deathTip" style="display:none;"></div>
       <div class="z-gameover-actions">
         <button id="bedRespawnBtn" type="button" onclick="renascerNaCama()" style="display:none;">🛏️ Voltar para a Cama</button>
-        <button id="restartBtn" type="button" onclick="location.reload()">Tentar Novamente</button>
+        <button id="restartBtn" type="button" onclick="try{sessionStorage.removeItem('zumi_session_token');}catch(e){}location.reload()">Tentar Novamente</button>
       </div>
     </div>
   </div>
@@ -635,6 +654,16 @@
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/></svg>
                   <input type="range" id="sfxVolume" min="0" max="100" value="85" aria-label="Volume dos efeitos sonoros">
                   <span id="sfxVolLabel" class="z-vol-label">85%</span>
+              </div>
+          </div>
+
+          <div class="z-set">
+              <div class="z-set-head">
+                  <label for="lowPerfToggle" class="z-set-name">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    Modo Leve (Mais FPS)
+                  </label>
+                  <input type="checkbox" id="lowPerfToggle">
               </div>
           </div>
 
@@ -816,6 +845,10 @@
         moveKeyEl.innerHTML = "<kbd>" + k + "</kbd> mover";
       };
       if (layoutSel) {
+        var savedLayout = localStorage.getItem("zumi_keyboard_layout");
+        if (savedLayout && layoutSel.querySelector('option[value="' + savedLayout + '"]')) {
+          layoutSel.value = savedLayout;
+        }
         layoutSel.addEventListener("change", updateKeyHint);
         updateKeyHint();
       }

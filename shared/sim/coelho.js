@@ -7,6 +7,21 @@ import { resolverColisoesGrupo } from "./colisoes.js";
 
 export const MAX_RABBITS = 64;
 const TEMPO_CRESCIMENTO_COELHO_MS = 120000; // 2 min
+const ESTRUTURAS_BLOQUEIO_COELHO = new Set(["wall_wood", "gate_wood", "campfire", "campfire_coal", "chest"]);
+
+function ehArbustoFrutifero(b, pickedBushes) {
+    return b && !b.dead && !b.burning &&
+        (b.variante === "red" || b.variante === "grape" || b.variante === "pepper") &&
+        !pickedBushes[b.idx];
+}
+
+function acharPaiCoelho(animals, motherId, fatherId) {
+    for (let i = 0; i < animals.length; i++) {
+        const p = animals[i];
+        if (p.alive && (p.id === motherId || p.id === fatherId)) return p;
+    }
+    return null;
+}
 
 export function criarCoelhosSim(ctx) {
     const { sim, emit, isInRiver, inMountain, acharSpawnLivre } = ctx;
@@ -81,13 +96,23 @@ export function criarCoelhosSim(ctx) {
     }
 
     let holeCountsCache = null;
+    let tocasByIdCache = null;
+
+    function obterTocaPorId(holeId) {
+        if (!holeId) return null;
+        if (tocasByIdCache) return tocasByIdCache.get(holeId) || null;
+        for (let i = 0; i < sim.tocas.length; i++) {
+            if (sim.tocas[i].id === holeId) return sim.tocas[i];
+        }
+        return null;
+    }
 
     function aprenderToca(a, holeId) {
         if (!holeId) return;
         if (!Array.isArray(a.knownHoles)) a.knownHoles = [];
         if (a.knownHoles.includes(holeId)) return;
         if (a.knownHoles.length >= 6) {
-            a.knownHoles = a.knownHoles.filter(id => sim.tocas.some(t => t.id === id));
+            a.knownHoles = a.knownHoles.filter(id => Boolean(obterTocaPorId(id)));
             if (a.knownHoles.length >= 6) a.knownHoles.shift();
         }
         a.knownHoles.push(holeId);
@@ -96,18 +121,20 @@ export function criarCoelhosSim(ctx) {
     function contarNaToca(holeId) {
         if (holeCountsCache) return holeCountsCache.get(holeId) || 0;
         let n = 0;
-        for (const r of sim.animals) {
+        for (let i = 0; i < sim.animals.length; i++) {
+            const r = sim.animals[i];
             if (r.alive && r.isInHole && r.holeId === holeId) n++;
         }
         return n;
     }
 
     function tocaConhecidaMaisPerto(a, max) {
-        if (!a.knownHoles || a.knownHoles.length === 0 || sim.tocas.length === 0) return null;
+        const known = a.knownHoles;
+        if (!known || known.length === 0 || sim.tocas.length === 0) return null;
         let melhor = null, md = max;
-        for (let i = 0; i < sim.tocas.length; i++) {
-            const t = sim.tocas[i];
-            if (!a.knownHoles.includes(t.id)) continue;
+        for (let i = 0; i < known.length; i++) {
+            const t = obterTocaPorId(known[i]);
+            if (!t) continue;
             if (contarNaToca(t.id) >= 4) continue;
             const dx = t.x - a.x, dy = t.y - a.y;
             if (Math.abs(dx) >= md || Math.abs(dy) >= md) continue;
@@ -164,11 +191,13 @@ export function criarCoelhosSim(ctx) {
 
     // Crescimento dos filhotes + regeneração dentro da toca (chamado 1x por segundo)
     function crescer(now) {
-        for (const a of sim.animals) {
+        for (let i = 0; i < sim.animals.length; i++) {
+            const a = sim.animals[i];
+            if (!a.alive) continue;
             if (a.isBaby && now >= a.growAt) {
                 a.isBaby = false; a.r = 15; a.maxHp = a.adultMaxHp || 120; a.hp = a.maxHp;
             }
-            if (a.alive && a.isInHole && a.hp < a.maxHp) {
+            if (a.isInHole && a.hp < a.maxHp) {
                 a.hp = Math.min(a.maxHp, a.hp + 4);
             }
         }
@@ -198,6 +227,11 @@ export function criarCoelhosSim(ctx) {
     function tick(env) {
         const { now, dt, vivos, chovendo, empurrarDeObstaculos, estruturasPerto } = env;
         holeCountsCache = new Map();
+        tocasByIdCache = new Map();
+        for (let i = 0; i < sim.tocas.length; i++) {
+            const t = sim.tocas[i];
+            tocasByIdCache.set(t.id, t);
+        }
         for (let i = 0; i < sim.animals.length; i++) {
             const r = sim.animals[i];
             if (r.alive && r.isInHole && r.holeId) {
@@ -205,8 +239,9 @@ export function criarCoelhosSim(ctx) {
             }
         }
 
-        sim.animals.forEach(a => {
-            if (!a.alive) return;
+        for (let ai = 0; ai < sim.animals.length; ai++) {
+            const a = sim.animals[ai];
+            if (!a.alive) continue;
             if (a.burnTimer > 0) {
                 if (isInRiver(a.x, a.y) || sim.weather === "storm") {
                     a.burnTimer = 0;
@@ -215,8 +250,14 @@ export function criarCoelhosSim(ctx) {
                     a.hp -= 0.30 * dt;
                     if (a.hp <= 0) {
                         a.hp = 0; a.alive = false;
+                        if (a.isInHole && a.holeId) {
+                            const oldId = a.holeId;
+                            a.isInHole = false;
+                            a.holeId = null;
+                            atualizarOcupacaoToca(oldId);
+                        }
                         emit("entity-killed", { kind: "animal", id: a.id, killerId: null, x: a.x, y: a.y, isBaby: Boolean(a.isBaby) });
-                        return;
+                        continue;
                     }
                 }
             }
@@ -226,7 +267,7 @@ export function criarCoelhosSim(ctx) {
                 a.run = false;
                 a.digging = false;
                 a.digTarget = null;
-                const toca = sim.tocas.find(t => t.id === a.holeId);
+                const toca = obterTocaPorId(a.holeId);
                 if (!toca) {
                     a.isInHole = false;
                     a.holeId = null;
@@ -244,14 +285,15 @@ export function criarCoelhosSim(ctx) {
                         atualizarOcupacaoToca(oldId);
                     }
                 }
-                return;
+                continue;
             }
 
             // 🕳️ Se esbarrar numa toca desconhecida pelo caminho, guarda na memória!
             for (let ti = 0; ti < sim.tocas.length; ti++) {
                 const tc = sim.tocas[ti];
                 const limT = (tc.r || 18) + a.r + 16;
-                if (Math.abs(tc.x - a.x) < limT && Math.abs(tc.y - a.y) < limT && Math.hypot(tc.x - a.x, tc.y - a.y) < limT) {
+                const dxT = tc.x - a.x, dyT = tc.y - a.y;
+                if (Math.abs(dxT) < limT && Math.abs(dyT) < limT && dxT * dxT + dyT * dyT < limT * limT) {
                     aprenderToca(a, tc.id);
                 }
             }
@@ -313,7 +355,7 @@ export function criarCoelhosSim(ctx) {
                         a.digCooldown = 1800 + Math.random() * 1800;
                         criarNovaTocaEm(a);
                     }
-                    return;
+                    continue;
                 }
                 if (emHorarioDeCavar()) {
                     if (a.digTarget) {
@@ -324,7 +366,7 @@ export function criarCoelhosSim(ctx) {
                             a.digging = true;
                             a.digTimer = 180 + Math.random() * 60;
                             a.digCooldown = 1800;
-                            return;
+                            continue;
                         } else if (a.digTargetTimer <= 0) {
                             a.digTarget = null;
                             a.digCooldown = 300;
@@ -340,7 +382,7 @@ export function criarCoelhosSim(ctx) {
                             a.digging = true;
                             a.digTimer = 180 + Math.random() * 60;
                             a.digCooldown = 1800;
-                            return;
+                            continue;
                         }
                     }
                 } else {
@@ -373,7 +415,8 @@ export function criarCoelhosSim(ctx) {
                         for (let ri = 0; ri < sim.animals.length; ri++) {
                             const o = sim.animals[ri];
                             if (o === a || !o.alive || o.isInHole || o.crippled) continue;
-                            if (Math.abs(o.x - a.x) < 175 && Math.abs(o.y - a.y) < 175 && Math.hypot(o.x - a.x, o.y - a.y) < 175) {
+                            const dxO = o.x - a.x, dyO = o.y - a.y;
+                            if (Math.abs(dxO) < 175 && Math.abs(dyO) < 175 && dxO * dxO + dyO * dyO < 175 * 175) {
                                 o.alertUntil = now + 1800;
                                 o.alertAngle = a.angle;
                             }
@@ -400,33 +443,37 @@ export function criarCoelhosSim(ctx) {
                     alvoToca = casa;
                     a.angle = (a.evadeTimer > 0) ? a.evadeAngle : Math.atan2(casa.y - a.y, casa.x - a.x);
                 } else if (a.isBaby) {
-                    const pai = sim.animals.find(p => p.alive && (p.id === a.motherId || p.id === a.fatherId));
+                    const pai = acharPaiCoelho(sim.animals, a.motherId, a.fatherId);
                     if (pai) {
                         if (pai.isInHole && pai.holeId) {
                             aprenderToca(a, pai.holeId);
-                            const tPai = sim.tocas.find(t => t.id === pai.holeId);
+                            const tPai = obterTocaPorId(pai.holeId);
                             if (tPai) { alvoToca = tPai; a.angle = Math.atan2(tPai.y - a.y, tPai.x - a.x); }
-                        } else if (Math.hypot(pai.x - a.x, pai.y - a.y) > 42) {
-                            a.angle = Math.atan2(pai.y - a.y, pai.x - a.x);
-                            spd = Math.min(4.2, Math.hypot(pai.x - a.x, pai.y - a.y) > 120 ? 4.2 : 2.6);
                         } else {
-                            spd = 0.6;
+                            const dp = Math.hypot(pai.x - a.x, pai.y - a.y);
+                            if (dp > 42) {
+                                a.angle = Math.atan2(pai.y - a.y, pai.x - a.x);
+                                spd = dp > 120 ? 4.2 : 2.6;
+                            } else {
+                                spd = 0.6;
+                            }
                         }
                     } else {
                         a.timer -= dt / 60;
                         if (a.timer <= 0) { a.angle = Math.random() * Math.PI * 2; a.timer = 3 + Math.random() * 4; }
                     }
                 } else {
-                    const ehFrutifero = (b) => b && !b.dead && !b.burning && (b.variante === "red" || b.variante === "grape" || b.variante === "pepper") && !sim.pickedBushes[b.idx];
                     if ((a.grazeUntil || 0) > now) {
                         spd = 0;
                     } else if (!a.bushTarget && Math.random() < (a.hp < a.maxHp ? 0.03 : 0.008) * dt && sim.arbustos.length > 0) {
                         let melhorArb = null;
-                        for (const b of gridNearby(sim.bushGrid, a.x, a.y)) {
+                        const pertoArb = gridNearby(sim.bushGrid, a.x, a.y);
+                        for (let bi = 0; bi < pertoArb.length; bi++) {
+                            const b = pertoArb[bi];
                             if (b.dead || b.burning) continue;
                             const da = Math.hypot(b.x - a.x, b.y - a.y);
                             if (da <= 55 || da >= 420) continue;
-                            if (ehFrutifero(b)) { melhorArb = b; break; }
+                            if (ehArbustoFrutifero(b, sim.pickedBushes)) { melhorArb = b; break; }
                             if (!melhorArb) melhorArb = b;
                         }
                         if (melhorArb) { a.bushTarget = melhorArb; a.bushTargetUntil = now + 6000; }
@@ -438,7 +485,7 @@ export function criarCoelhosSim(ctx) {
                             if (now > a.bushTargetUntil || db < (arb.r || 40) + 16) {
                                 if (db < (arb.r || 40) + 22) {
                                     a.grazeUntil = now + 2200 + Math.random() * 2000;
-                                    if (ehFrutifero(arb) && (a.hp < a.maxHp || Math.random() < 0.35)) {
+                                    if (ehArbustoFrutifero(arb, sim.pickedBushes) && (a.hp < a.maxHp || Math.random() < 0.35)) {
                                         sim.pickBush(arb.idx, now);
                                         emit("bush-picked", { bushIdx: arb.idx });
                                         a.hp = Math.min(a.maxHp, a.hp + 24);
@@ -472,7 +519,7 @@ export function criarCoelhosSim(ctx) {
                 a.holeUntil = fugindo ? now + 6000 + Math.random() * 6000 : 0;
                 a.run = false;
                 atualizarOcupacaoToca(alvoToca.id);
-                return;
+                continue;
             }
 
             if (isInRiver(a.x, a.y)) spd /= 2;
@@ -480,17 +527,20 @@ export function criarCoelhosSim(ctx) {
             a.y += Math.sin(a.angle) * spd * dt;
 
             let angCol = empurrarDeObstaculos(a, a.r + 2);
-            for (const res of estruturasPerto(a.x, a.y, 170)) {
-                if (["wall_wood", "gate_wood", "campfire", "campfire_coal", "chest"].includes(res.type)) {
+            const estPerto = estruturasPerto(a.x, a.y, 170);
+            for (let ei = 0; ei < estPerto.length; ei++) {
+                const res = estPerto[ei];
+                if (ESTRUTURAS_BLOQUEIO_COELHO.has(res.type)) {
                     const minD = a.r + (res.r || 24);
-                    if (Math.abs(a.x - res.x) >= minD || Math.abs(a.y - res.y) >= minD) continue;
-                    const d = Math.hypot(a.x - res.x, a.y - res.y);
-                    if (d < minD && d > 0) {
-
-                        const ang = Math.atan2(a.y - res.y, a.x - res.x);
-                        a.x += Math.cos(ang) * (minD - d);
-                        a.y += Math.sin(ang) * (minD - d);
-                        angCol = ang;
+                    const dxE = a.x - res.x, dyE = a.y - res.y;
+                    if (Math.abs(dxE) >= minD || Math.abs(dyE) >= minD) continue;
+                    const d2 = dxE * dxE + dyE * dyE;
+                    if (d2 < minD * minD && d2 > 0) {
+                        const d = Math.sqrt(d2);
+                        const inv = (minD - d) / d;
+                        a.x += dxE * inv;
+                        a.y += dyE * inv;
+                        angCol = Math.atan2(dyE, dxE);
                     }
                 }
             }
@@ -517,12 +567,14 @@ export function criarCoelhosSim(ctx) {
                 const tc = sim.tocas[ti];
                 if (!tc.occupied || (alvoToca && alvoToca.id === tc.id)) continue;
                 const minD = a.r + (tc.r || 18);
-                if (Math.abs(a.x - tc.x) >= minD || Math.abs(a.y - tc.y) >= minD) continue;
-                const d = Math.hypot(a.x - tc.x, a.y - tc.y);
-                if (d < minD && d > 0) {
-                    const ang = Math.atan2(a.y - tc.y, a.x - tc.x);
-                    a.x += Math.cos(ang) * (minD - d);
-                    a.y += Math.sin(ang) * (minD - d);
+                const dx = a.x - tc.x, dy = a.y - tc.y;
+                if (Math.abs(dx) >= minD || Math.abs(dy) >= minD) continue;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < minD * minD && d2 > 0) {
+                    const d = Math.sqrt(d2);
+                    const inv = (minD - d) / d;
+                    a.x += dx * inv;
+                    a.y += dy * inv;
                 }
             }
 
@@ -533,11 +585,11 @@ export function criarCoelhosSim(ctx) {
                 const dx = a.x - zb.x, dy = a.y - zb.y;
                 const minD = a.r + zb.r;
                 if (Math.abs(dx) >= minD || Math.abs(dy) >= minD) continue;
-                const d = Math.hypot(dx, dy);
-                if (d < minD && d > 0) {
-                    const ang = Math.atan2(dy, dx);
-                    const ov = (minD - d) * 0.6;
-                    a.x += Math.cos(ang) * ov; a.y += Math.sin(ang) * ov;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < minD * minD && d2 > 0) {
+                    const d = Math.sqrt(d2);
+                    const inv = ((minD - d) * 0.6) / d;
+                    a.x += dx * inv; a.y += dy * inv;
                 }
             }
 
@@ -547,8 +599,9 @@ export function criarCoelhosSim(ctx) {
                 a.angle = Math.atan2(MAP / 2 - a.y, MAP / 2 - a.x);
                 a.evadeTimer = 0;
             }
-        });
+        }
         holeCountsCache = null;
+        tocasByIdCache = null;
         resolverColisoesGrupo(sim.animals, (a) => a.alive && !a.isInHole, (a) => a.r, 0.5);
     }
 
