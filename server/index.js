@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import { MAP, MAX_PLAYERS_PER_ROOM } from "../shared/constants.js";
 import { createWorldSim } from "../shared/sim/worldSim.js";
 import { limparTextoChat, validarENormalizarNome, validarNomeCla, validarTagCla } from "../src/net/nameFilter.js";
+import { agruparPorCelula, filtrarSnapshot, idsDeChefes, idsPerto } from "./interesse.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,6 +68,12 @@ function getRoom(serverId = "brasil") {
                 if (payload && payload.targetId !== undefined) {
                     const sock = io.sockets.sockets.get(payload.targetId);
                     if (sock) sock.emit(ev, payload);
+                    return;
+                }
+                // rugidos/mordidas de onça são locais: só quem está perto precisa ouvir
+                if (ev === "jaguar-event") {
+                    const perto = idsPerto(rooms[id]?.players, payload.x, payload.y);
+                    if (perto.length) io.to(perto).emit(ev, payload); // lista vazia enviaria para TODOS
                     return;
                 }
                 io.to(id).emit(ev, payload);
@@ -181,6 +188,12 @@ function limparEstadoJogadorNaSala(room, socketId) {
 io.on("connection", (socket) => {
     console.log("NOVA CONEXÃO:", socket.id);
 
+    // um cliente mandando `null` não passa pelo "= {}" dos handlers e derrubaria o servidor
+    socket.use((packet, next) => {
+        if (packet[1] === null) packet[1] = undefined;
+        next();
+    });
+
     socket.on("join-server", (data = {}) => {
         const room = getRoom(data.serverId || "brasil");
         if (!room) {
@@ -287,7 +300,7 @@ io.on("connection", (socket) => {
             destroyedResources: Object.keys(sim.destroyedResources).map(Number),
             pickedBushes: Object.keys(sim.pickedBushes).map(Number),
             clans: serializarClas(room),
-            entities: sim.getEntitiesSnapshot(),
+            entities: filtrarSnapshot(sim.getEntitiesSnapshot(), room.players[socket.id].x, room.players[socket.id].y, idsDeChefes(sim), 0),
             restoredPlayer,
             ...sim.getWorldExtras()
         });
@@ -580,7 +593,7 @@ io.on("connection", (socket) => {
         }
     });
 
-    socket.on("chest-update", ({ id, slots }) => {
+    socket.on("chest-update", ({ id, slots } = {}) => {
         const room = rooms[socket.data.roomId];
         const st = id ? room?.sim.structures[id] : null;
         if (!room || !st || (st.type !== "chest" && st.type !== "loot_bag" && st.type !== "gravestone")) return;
@@ -788,8 +801,15 @@ setInterval(() => {
         room.sim.tickStep(dt || 1, agora);
 
         const playersSnap = montarSnapshotJogadores(room.players);
-        if (playersSnap) io.to(room.id).emit("players-update", playersSnap);
-        io.to(room.id).emit("entities-update", room.sim.getEntitiesSnapshot());
+        // volatile: conexão lenta descarta o pacote velho em vez de acumular fila na Pi
+        if (playersSnap) io.to(room.id).volatile.emit("players-update", playersSnap);
+
+        // 📡 entidades só da região de cada grupo de jogadores
+        const snap = room.sim.getEntitiesSnapshot();
+        const chefes = idsDeChefes(room.sim);
+        for (const g of agruparPorCelula(room.players)) {
+            io.to(g.ids).volatile.emit("entities-update", filtrarSnapshot(snap, g.cx, g.cy, chefes));
+        }
 
         // pássaros e peixes: 10 Hz por jogador, intercalado em 2 grupos para diluir pico de CPU em salas cheias
         room.wildTick = (room.wildTick || 0) + 1;
@@ -798,7 +818,7 @@ setInterval(() => {
         for (const pid in room.players) {
             if ((idx++ & 1) !== grupo) continue;
             const sock = io.sockets.sockets.get(pid);
-            if (sock) sock.emit("wildlife-update", room.sim.getWildlifeFor(room.players[pid]));
+            if (sock) sock.volatile.emit("wildlife-update", room.sim.getWildlifeFor(room.players[pid]));
         }
     }
 }, 50);

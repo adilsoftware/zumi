@@ -1486,6 +1486,14 @@ export function createWorldSim({ seed, onEmit }) {
                 slots[i] = { id: String(itens[i].id), count: Math.floor(Number(itens[i].count)) };
             }
         }
+        // Ao morrer de novo, apaga a lápide anterior desse mesmo jogador
+        for (const id in sim.structures) {
+            const st = sim.structures[id];
+            if (st.type === "gravestone" && st.ownerId === pid) {
+                delete sim.structures[id];
+                emit("structure-destroyed", { id });
+            }
+        }
         const grave = {
             type: "gravestone",
             id: "grave_" + (sim.nextEntityId++),

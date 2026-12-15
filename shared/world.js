@@ -23,10 +23,6 @@ function distPontoSegmentoSq(px, py, x1, y1, x2, y2) {
     return ex * ex + ey * ey;
 }
 
-function distPontoSegmento(px, py, x1, y1, x2, y2) {
-    return Math.sqrt(distPontoSegmentoSq(px, py, x1, y1, x2, y2));
-}
-
 function distCentroFormaSq(a, x, y) {
     if (a.kind === "circle") {
         const dx = x - a.x, dy = y - a.y;
@@ -342,30 +338,60 @@ function criarPedra(x, y, raio, tipo, rng) {
     return { type: tipo, x, y, r: raio, points };
 }
 
+// Os vértices de uma pedra chegam a 1.3x o raio (ver criarPedra).
+const ALCANCE_PEDRA = 1.3;
+const FOLGA_PEDRAS = 8;
+const ANGULO_AUREO = Math.PI * (3 - Math.sqrt(5));
+
+function localLivre(ocupadas, x, y, raio) {
+    for (let i = 0; i < ocupadas.length; i++) {
+        const o = ocupadas[i];
+        const min = (raio + o.r) * ALCANCE_PEDRA + FOLGA_PEDRAS;
+        const dx = x - o.x, dy = y - o.y;
+        if (dx * dx + dy * dy < min * min) return false;
+    }
+    return true;
+}
+
+// Se a pedra caiu em cima de outra, procura um lugar livre no mesmo anel da montanha.
+// Não consome o rng: o resto do mundo gerado pela mesma seed não muda de lugar.
+function afastarPedra(pedra, ocupadas, m, angulo, u) {
+    for (let k = 1; k <= 200 && !localLivre(ocupadas, pedra.x, pedra.y, pedra.r); k++) {
+        const a = angulo + k * ANGULO_AUREO;
+        const d = m.r * (0.30 + ((u + k * 0.618034) % 1) * 0.60);
+        pedra.x = m.x + Math.cos(a) * d;
+        pedra.y = m.y + Math.sin(a) * d;
+    }
+    ocupadas.push(pedra);
+}
+
 export function gerarMontanhas(rng, layout = layoutAtivo) {
     const montanhas = layout.montanhas.map(m => ({
         x: m.x, y: m.y, r: m.r, cold: Boolean(m.cold),
         ouro: [], pedra: [], ferro: [], carvao: [], diamante: []
     }));
-    const addRock = (arr, m, raio, tipo) => {
-        const a = rng() * Math.PI * 2;
-        const d = m.r * (0.30 + rng() * 0.60);
-        arr.push(criarPedra(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, raio, tipo, rng));
+    // Todas as pedras de cada montanha, de qualquer tipo
+    const ocupadas = montanhas.map(() => []);
+    const addRocks = (i, lista, quantidade, raio, tipo) => {
+        const m = montanhas[i];
+        for (let n = 0; n < quantidade; n++) {
+            const a = rng() * Math.PI * 2;
+            const u = rng();
+            const d = m.r * (0.30 + u * 0.60);
+            const pedra = criarPedra(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, raio, tipo, rng);
+            afastarPedra(pedra, ocupadas[i], m, a, u);
+            lista.push(pedra);
+        }
     };
 
-    montanhas.forEach(m => {
-        const qtdOuro = m.cold ? 10 : (m.r < 1700 ? 20 : 28);
-        const qtdPedra = m.cold ? 18 : (m.r < 1700 ? 20 : 28);
-        for (let i = 0; i < qtdOuro; i++) addRock(m.ouro, m, 25, "gold");
-        for (let i = 0; i < qtdPedra; i++) addRock(m.pedra, m, 30, "stone");
+    montanhas.forEach((m, i) => {
+        addRocks(i, m.ouro, m.cold ? 10 : (m.r < 1700 ? 20 : 28), 25, "gold");
+        addRocks(i, m.pedra, m.cold ? 18 : (m.r < 1700 ? 20 : 28), 30, "stone");
     });
-    montanhas.forEach(m => {
-        const qtdFerro = m.cold ? 18 : (m.r < 1700 ? 15 : 22);
-        const qtdCarvao = m.cold ? 24 : 20;
-        const qtdDiamante = m.cold ? 15 : 2;
-        for (let i = 0; i < qtdFerro; i++) addRock(m.ferro, m, 27, "iron");
-        for (let i = 0; i < qtdCarvao; i++) addRock(m.carvao, m, 25, "coal");
-        for (let i = 0; i < qtdDiamante; i++) addRock(m.diamante, m, 23, "diamond");
+    montanhas.forEach((m, i) => {
+        addRocks(i, m.ferro, m.cold ? 18 : (m.r < 1700 ? 15 : 22), 27, "iron");
+        addRocks(i, m.carvao, m.cold ? 24 : 20, 25, "coal");
+        addRocks(i, m.diamante, m.cold ? 15 : 2, 23, "diamond");
     });
     return montanhas;
 }
@@ -395,19 +421,44 @@ const CORES_FLORES_OUTONO = ["#fdcb6e", "#ff7675", "#e17055", "#ffeaa7", "#fffff
 
 export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
     const arvores = [], arbustos = [], palmeiras = [], gravetos = [], flores = [];
-    const dentroMontanha = (x, y) => montanhas.some(m => Math.hypot(x - m.x, y - m.y) < m.r);
+    const areaMontanhas = { montanhas };
+    const dentroMontanha = (x, y) => pontoEmMontanha(areaMontanhas, x, y, 0);
     const gridPerto = new Map();
     const gridArvores = new Map();
+    const pertoDe = (grid, x, y, raioDe) => {
+        const perto = gridNearby(grid, x, y);
+        for (let k = 0; k < perto.length; k++) {
+            const dx = x - perto[k].x, dy = y - perto[k].y, lim = raioDe(perto[k]);
+            if (dx * dx + dy * dy < lim * lim) return true;
+        }
+        return false;
+    };
+    const limProprio = o => o.lim;
+    const limFixo = () => 80;
+
+    // Canteiro de flores ao redor de uma árvore
+    const espalharFlores = (arv, quantidade, distMin, distVar, tamMin, tamVar, paleta, nearHive) => {
+        for (let f = 0; f < quantidade; f++) {
+            const a = rng() * Math.PI * 2;
+            const d = arv.r + distMin + rng() * distVar;
+            const fx = Math.max(40, Math.min(MAP - 40, arv.x + Math.cos(a) * d));
+            const fy = Math.max(40, Math.min(MAP - 40, arv.y + Math.sin(a) * d));
+            if (pontoEmAgua(layout, fx, fy) || dentroMontanha(fx, fy)) continue;
+            const flor = {
+                x: fx, y: fy,
+                color: paleta[Math.floor(rng() * paleta.length)],
+                size: tamMin + rng() * tamVar
+            };
+            if (nearHive) flor.nearHive = true;
+            flores.push(flor);
+        }
+    };
 
     for (let i = 0; i < 16500; i++) {
         const x = rng() * MAP, y = rng() * MAP;
-        const inM = dentroMontanha(x, y);
-        let tooClose = false;
-        const perto = gridNearby(gridPerto, x, y);
-        for (let k = 0; k < perto.length; k++) {
-            if (Math.hypot(x - perto[k].x, y - perto[k].y) < perto[k].lim) { tooClose = true; break; }
-        }
-        if (!pontoEmAgua(layout, x, y) && !pontoEmAreia(layout, x, y) && !inM && !tooClose) {
+        // Testes do mais barato ao mais caro
+        if (dentroMontanha(x, y) || pertoDe(gridPerto, x, y, limProprio)) continue;
+        if (!pontoEmAgua(layout, x, y) && !pontoEmAreia(layout, x, y)) {
             const naNeve = pontoNoBiomaFrio(layout, x, y);
             const subBioma = naNeve ? "snow" : tipoFlorestaNoPonto(layout, x, y);
             const probArvore = naNeve ? 0.56 : (subBioma === "deep" ? 0.58 : (subBioma === "autumn" ? 0.46 : 0.50));
@@ -433,36 +484,9 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
 
                 const paletaF = subBioma === "autumn" ? CORES_FLORES_OUTONO : CORES_FLORES;
                 if (hasHive) {
-                    const qtdFlores = 5 + Math.floor(rng() * 12);
-                    for (let f = 0; f < qtdFlores; f++) {
-                        const a = rng() * Math.PI * 2;
-                        const d = arv.r + 14 + rng() * 78;
-                        const fx = Math.max(40, Math.min(MAP - 40, x + Math.cos(a) * d));
-                        const fy = Math.max(40, Math.min(MAP - 40, y + Math.sin(a) * d));
-                        if (!pontoEmAgua(layout, fx, fy) && !dentroMontanha(fx, fy)) {
-                            flores.push({
-                                x: fx, y: fy,
-                                color: paletaF[Math.floor(rng() * paletaF.length)],
-                                size: 3.5 + rng() * 2.8,
-                                nearHive: true
-                            });
-                        }
-                    }
+                    espalharFlores(arv, 5 + Math.floor(rng() * 12), 14, 78, 3.5, 2.8, paletaF, true);
                 } else if (hasFlowers) {
-                    const qtdF = 2 + Math.floor(rng() * 4);
-                    for (let f = 0; f < qtdF; f++) {
-                        const a = rng() * Math.PI * 2;
-                        const d = arv.r + 10 + rng() * 42;
-                        const fx = Math.max(40, Math.min(MAP - 40, x + Math.cos(a) * d));
-                        const fy = Math.max(40, Math.min(MAP - 40, y + Math.sin(a) * d));
-                        if (!pontoEmAgua(layout, fx, fy) && !dentroMontanha(fx, fy)) {
-                            flores.push({
-                                x: fx, y: fy,
-                                color: paletaF[Math.floor(rng() * paletaF.length)],
-                                size: 3 + rng() * 2.5
-                            });
-                        }
-                    }
+                    espalharFlores(arv, 2 + Math.floor(rng() * 4), 10, 42, 3, 2.5, paletaF, false);
                 }
             } else {
                 const rand = rng();
@@ -504,8 +528,7 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
         const x = rng() * MAP;
         const y = rng() * MAP;
         if (pontoEmAreia(layout, x, y)) {
-            const pertoP = gridNearby(gridPalmas, x, y);
-            if (!pertoP.some(p => Math.hypot(x - p.x, y - p.y) < 80)) {
+            if (!pertoDe(gridPalmas, x, y, limFixo)) {
                 const palma = { type: "palm", x, y, r: 35, colR: 20 };
                 palmeiras.push(palma);
                 gridInsert(gridPalmas, palma);
@@ -516,22 +539,15 @@ export function gerarFlora(rng, montanhas, layout = layoutAtivo) {
     for (let i = 0; i < 800; i++) {
         const x = rng() * MAP;
         const y = rng() * MAP;
-        const inM = dentroMontanha(x, y);
-        const naAgua = pontoEmAgua(layout, x, y) || pontoEmAreia(layout, x, y);
-        let sobArvore = false;
-        const pertoA = gridNearby(gridArvores, x, y);
-        for (let k = 0; k < pertoA.length; k++) {
-            if (Math.hypot(x - pertoA[k].x, y - pertoA[k].y) < 80) { sobArvore = true; break; }
-        }
-        if (!naAgua && !inM && !sobArvore) gravetos.push({ type: "stick", x, y, r: 10 });
+        if (dentroMontanha(x, y) || pontoEmAgua(layout, x, y) || pontoEmAreia(layout, x, y)) continue;
+        if (!pertoDe(gridArvores, x, y, limFixo)) gravetos.push({ type: "stick", x, y, r: 10 });
     }
 
     for (let i = 0; i < 1300; i++) {
         const x = rng() * MAP;
         const y = rng() * MAP;
         if (pontoNoBiomaFrio(layout, x, y) || pontoEmAgua(layout, x, y) || pontoEmAreia(layout, x, y) || dentroMontanha(x, y)) continue;
-        const sobArv = gridNearby(gridArvores, x, y).some(a => Math.hypot(x - a.x, y - a.y) < 80);
-        if (!sobArv) {
+        if (!pertoDe(gridArvores, x, y, limFixo)) {
             const subB = tipoFlorestaNoPonto(layout, x, y);
             const paletaF = subB === "autumn" ? CORES_FLORES_OUTONO : CORES_FLORES;
             flores.push({
