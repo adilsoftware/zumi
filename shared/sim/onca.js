@@ -65,6 +65,7 @@ export function estadoInicialOnca() {
     leapT: 0, leapDur: 0, leapFromX: 0, leapFromY: 0, leapToX: 0, leapToY: 0, hitDone: false,
     atk: 0, paw: 1, lp: 0,   // animação: golpe (1 -> 0), pata que ataca (+1/-1) e progresso do pulo
     fleeing: false, panicChecked: false,
+    furiousUntil: 0, furious: false, lastFishDay: -1,
     inBush: false, shelterBush: null, bushCooldownAt: 0, nextBushRoarAt: 0,
     carryingRabbit: false, providerForId: null, protectBabyId: null,
     fireAvoidUntil: 0, fireDashUntil: 0, fireAwayAng: 0, fireCheckAt: 0, chaseFireCheckAt: 0, fireIgnoreUntil: 0,
@@ -75,6 +76,16 @@ export function estadoInicialOnca() {
 // ---------- API pública ----------
 
 // quem = { kind: "player", id } ou { kind: "zombie", ref: zumbi }
+export function ativarFuriaOnca(j, now, durMs = 12000) {
+  if (!j || !j.alive || j.fleeing || j.isBaby) return;
+  const eraFuriosa = (j.furiousUntil || 0) > now;
+  j.furiousUntil = Math.max(j.furiousUntil || 0, now + durMs);
+  j.furious = true;
+  j.charging = true;
+  j.fireAvoidUntil = 0;
+  if (!eraFuriosa) j._furyRoarPending = true;
+}
+
 export function provocarOnca(j, quem, now) {
   if (!j || !j.alive || j.fleeing || !quem) return;
   const jaEstavaSeria = j.seriousUntil > now;
@@ -86,11 +97,15 @@ export function provocarOnca(j, quem, now) {
   } else if (!(j.provoker && j.provoker.kind === "player" && quem.kind === "zombie")) {
     j.provoker = quem;
   }
+  if (!j.isBaby && quem.kind === "player" && (j.isBlackMiniBoss || j.protectBabyId || j.hp < j.maxHp * 0.38)) {
+    ativarFuriaOnca(j, now, j.protectBabyId ? 14000 : 12000);
+  }
   if (j.mode === "wander" || j.mode === "chase" || j.mode === "alert" || j.mode === "finish" || j.mode === "feed" || j.mode === "go_bush" || j.mode === "bush_rest" || (j.mode === "crouch" && j.leapKind === "rabbit")) {
     j.chasePid = null;
     mudarModo(j, "serious", now);
   }
 }
+
 
 // o jogador se debate: tira tempo da prisão
 export function aliviarPin(j, ms) {
@@ -103,18 +118,20 @@ export function atualizarOnca(j, env) {
   if (j.mode !== "pounce") j.lp = 0;
 
   if (!j.alive || j.fleeing) {
-    j.chasingPlayerId = null;
-  } else if (j.mode === "pin") {
-    j.chasingPlayerId = j.pinPid;
-  } else if ((j.mode === "crouch" || j.mode === "pounce") && j.leapKind === "player") {
-    j.chasingPlayerId = j.preyId;
-  } else if (j.mode === "serious" && j.provoker && j.provoker.kind === "player") {
-    j.chasingPlayerId = j.provoker.id;
-  } else if (j.mode === "chase") {
-    j.chasingPlayerId = j.chasePid;
-  } else {
-    j.chasingPlayerId = null;
-  }
+      j.chasingPlayerId = null;
+    } else if (j.mode === "pin") {
+      j.chasingPlayerId = j.pinPid;
+    } else if ((j.mode === "crouch" || j.mode === "pounce") && j.leapKind === "player") {
+      j.chasingPlayerId = j.preyId;
+    } else if (j.mode === "recover" && (j.leapKind === "player" || (j.provoker && j.provoker.kind === "player" && j.seriousUntil > env.now))) {
+      j.chasingPlayerId = j.leapKind === "player" ? j.preyId : j.provoker.id;
+    } else if (j.mode === "serious" && j.provoker && j.provoker.kind === "player") {
+      j.chasingPlayerId = j.provoker.id;
+    } else if (j.mode === "chase") {
+      j.chasingPlayerId = j.chasePid;
+    } else {
+      j.chasingPlayerId = null;
+    }
 }
 
 // ---------- internos ----------
@@ -130,7 +147,8 @@ function mudarModo(j, modo, now, ms = 0) {
 }
 
 function andar(j, ang, vel, env) {
-  const v = env.emRio(j.x, j.y) ? vel / 2 : vel;
+  const vMult = (j.furiousUntil > env.now) ? 1.12 : 1.0;
+  const v = (env.emRio(j.x, j.y) ? vel * 0.5 : vel) * vMult;
   j.x += cos(ang) * v * env.dt;
   j.y += sin(ang) * v * env.dt;
 }
@@ -138,10 +156,16 @@ function andar(j, ang, vel, env) {
 function vagar(j, env, fator = 1) {
   j.timer -= env.dt / 60;
   if (!(j.timer > 0)) {
-    j.angle = Math.random() * PI * 2;
+    if (j.homeBiome === "cold" && env.noBiomaFrio && !env.noBiomaFrio(j.x, j.y)) {
+      j.angle = -PI / 2 + (Math.random() - 0.5) * 0.6;
+    } else if (j.homeBiome === "temperate" && env.noBiomaFrio && env.noBiomaFrio(j.x, j.y)) {
+      j.angle = PI / 2 + (Math.random() - 0.5) * 0.6;
+    } else {
+      j.angle = Math.random() * PI * 2;
+    }
     j.timer = 3 + Math.random() * 5;
   }
-  andar(j, j.angle, 2.5 * fator, env);
+  andar(j, j.angle, (j.isSabertooth ? 2.85 : 2.5) * fator, env);
 }
 
 // velocidade do alvo em px/frame (para mirar à frente do jogador que corre)
@@ -163,11 +187,15 @@ function condicaoFavoravel(p) {
 }
 
 function acharCoelho(j, env, maxDist = ONCA.VER_COELHO) {
-  let melhor = null, md = maxDist;
-  for (const a of env.rabbits) {
-    if (!a.alive || a.isInHole || env.emRio(a.x, a.y)) continue;
-    const d = hip(a.x - j.x, a.y - j.y);
-    if (d < md) { md = d; melhor = a; }
+  let melhor = null, md = maxDist, md2 = maxDist * maxDist;
+  const rabbits = env.rabbits;
+  for (let i = 0; i < rabbits.length; i++) {
+    const a = rabbits[i];
+    if (!a.alive || a.isInHole) continue;
+    const dx = a.x - j.x, dy = a.y - j.y;
+    if (Math.abs(dx) >= md || Math.abs(dy) >= md) continue;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < md2 && !env.emRio(a.x, a.y)) { md2 = d2; md = Math.sqrt(d2); melhor = a; }
   }
   return melhor;
 }
@@ -213,11 +241,21 @@ function tick(j, env) {
   if (j.biteCooldown > 0) j.biteCooldown -= dt;
   if (j.atk > 0) j.atk = Math.max(0, j.atk - 0.09 * dt);
 
-  let alvoP = null, distP = Infinity;
-  for (const p of env.players) {
+  let alvoP = null, distP2 = Infinity;
+  const players = env.players;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
     if (p.dead) continue;
-    const d = hip(p.x - j.x, p.y - j.y);
-    if (d < distP) { distP = d; alvoP = p; }
+    const dx = p.x - j.x, dy = p.y - j.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < distP2) { distP2 = d2; alvoP = p; }
+  }
+  const distP = alvoP ? Math.sqrt(distP2) : Infinity;
+
+  j.furious = !j.fleeing && !j.isBaby && (j.furiousUntil || 0) > now;
+  if (!j.isBaby && !j.fleeing && (j.mode === "serious" || j.mode === "chase") &&
+      (j.hp < j.maxHp * 0.38 || j.isBlackMiniBoss)) {
+    ativarFuriaOnca(j, now, 10000);
   }
 
   // pânico (HP < 10%): larga qualquer presa e foge mancando, 20% mais devagar
@@ -226,6 +264,8 @@ function tick(j, env) {
     j.pinPid = null;
     j.inBush = false;
     j.shelterBush = null;
+    j.furious = false;
+    j.furiousUntil = 0;
     j.mode = "flee";
     j.isDashing = false;
     j.seriousUntil = 0;
@@ -253,19 +293,22 @@ function tick(j, env) {
   if (j.mode === "bush_rest") return tickDescansoArbusto(j, env, alvoP, distP);
   if (j.mode === "deliver_food") return tickEntregarComida(j, env);
 
-  // 🔥 Medo de fogo (fogueiras, arbustos em chamas e fogo de raio com impulso)
-  if (j.fireAvoidUntil > now) {
+  // 🔥 Medo de fogo (no Modo Furioso ela ignora o fogo!)
+  if (!j.furious && j.fireAvoidUntil > now) {
     j.angle = j.fireAwayAng;
     const boost = j.fireDashUntil > now ? 1.75 : 1.0;
     andar(j, j.fireAwayAng, j.speed * boost, env);
     return;
   }
-  if (env.fires && env.fires.length > 0) {
-    let fogoPerto = null, mdF = Infinity;
+  if (!j.furious && env.fires && env.fires.length > 0) {
+    let fogoPerto = null, mdF2 = Infinity;
     for (let fi = 0; fi < env.fires.length; fi++) {
       const f = env.fires[fi];
-      const df = hip(f.x - j.x, f.y - j.y);
-      if (df < (f.r || 160) && df < mdF) { mdF = df; fogoPerto = f; }
+      const rF = f.r || 160;
+      const dx = f.x - j.x, dy = f.y - j.y;
+      if (Math.abs(dx) >= rF || Math.abs(dy) >= rF) continue;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < rF * rF && d2 < mdF2) { mdF2 = d2; fogoPerto = f; }
     }
     if (fogoPerto) {
       const perseguindo = (j.mode === "chase" || j.mode === "serious" || (j.mode === "crouch" && j.leapKind === "player"));
@@ -305,21 +348,39 @@ function tick(j, env) {
   }
 
   if (j.seriousUntil && now > j.seriousUntil) encerrarSerio(j, now);
-  // 🐆 Comportamento do FILHOTE DE ONÇA:
-  // Acompanha os pais; se vê jogador, entra em posição de alerta e só morde (dano pequeno) se encostar muito perto!
-  if (j.isBaby && !j.seriousUntil) {
+  // 🐆 Comportamento do FILHOTE DE ONÇA (Mini-Boss filhote já contra-ataca com buffs menores!)
+  if (j.isBaby) {
+    if (j.seriousUntil && alvoP && !alvoP.inCabin && distP < 300) {
+      j.inBush = false;
+      if (j.isBlackMiniBoss) {
+        j.mode = "chase";
+        j.angle = atan(alvoP.y - j.y, alvoP.x - j.x);
+        if (distP > j.r + 16) andar(j, j.angle, j.speed * 1.12, env);
+        if (distP <= j.r + (alvoP.r || 20) + 14 && j.biteCooldown <= 0) {
+          j.biteCooldown = 50;
+          j.atk = 1; j.paw *= -1;
+          acoes.danoJogador(alvoP.id, 9, j.angle, { bleedMs: 1800, fromBlackMiniBoss: true });
+        }
+      } else {
+        j.mode = "flee";
+        j.angle = atan(j.y - alvoP.y, j.x - alvoP.x);
+        andar(j, j.angle, j.speed * 0.9, env);
+      }
+      return;
+    }
     const contatoMato = alvoP && !alvoP.inCabin && alvoP.hidden && distP <= j.r + (alvoP.r || 20) + 12;
     const abertoPerto = alvoP && !alvoP.inCabin && !alvoP.hidden && distP < 240;
     if (contatoMato || abertoPerto) {
       j.inBush = false;
       j.shelterBush = null;
-      j.mode = "alert";
+      j.mode = j.isBlackMiniBoss ? "chase" : "alert";
       j.angle = atan(alvoP.y - j.y, alvoP.x - j.x);
+      if (j.isBlackMiniBoss && distP > j.r + 16) andar(j, j.angle, j.speed * 1.05, env);
       if (distP <= j.r + (alvoP.r || 20) + 16 && j.biteCooldown <= 0) {
-        j.biteCooldown = 65;
+        j.biteCooldown = j.isBlackMiniBoss ? 52 : 65;
         j.atk = 1;
         j.paw *= -1;
-        acoes.danoJogador(alvoP.id, 5, j.angle);
+        acoes.danoJogador(alvoP.id, j.isBlackMiniBoss ? 9 : 5, j.angle, j.isBlackMiniBoss ? { bleedMs: 1800, fromBlackMiniBoss: true } : null);
       }
       return;
     }
@@ -350,15 +411,20 @@ function tick(j, env) {
     }
     return;
   }
-  // Avanço territorial (SEM olhos vermelhos e SEM salto/bote): só corre atrás e morde se chegar perto demais
+  // Avanço territorial (Onça Negra Mini-Boss já entra direto para dar o bote ao ver o jogador!)
   if (!j.seriousUntil && now >= (j.fireIgnoreUntil || 0) && alvoP && !alvoP.inCabin) {
-    const contatoMato = alvoP.hidden && distP <= j.r + (alvoP.r || 20) + 12;
-    const abertoPerto = !alvoP.hidden && distP < 360;
+    const alcMato = (j.furious || j.isBlackMiniBoss) ? 95 : (j.r + (alvoP.r || 20) + 12);
+    const contatoMato = alvoP.hidden && distP <= alcMato;
+    const abertoPerto = !alvoP.hidden && distP < (j.isBlackMiniBoss ? 430 : 360);
     if ((contatoMato || abertoPerto) && j.mode !== "chase" && j.mode !== "pounce" && j.mode !== "pin" && j.mode !== "recover") {
-      j.chasePid = alvoP.id;
-      j.prey = null;
-      j.leapKind = null;
-      mudarModo(j, "chase", now);
+      if (j.isBlackMiniBoss) {
+        provocarOnca(j, { kind: "player", id: alvoP.id }, now);
+      } else {
+        j.chasePid = alvoP.id;
+        j.prey = null;
+        j.leapKind = null;
+        mudarModo(j, "chase", now);
+      }
     }
   }
 
@@ -389,10 +455,56 @@ function tick(j, env) {
     }
   }
 
+  // Onça Negra Mini-Boss à noite: caça zumbis apenas para derrotá-los!
+  if (j.isBlackMiniBoss && !j.isBaby && env.isDay === false && env.zombies && env.zombies.length > 0) {
+    let zAlvo = null, mdZ2 = 230400; // 480px
+    for (let zi = 0; zi < env.zombies.length; zi++) {
+      const zb = env.zombies[zi];
+      if (!zb.active || zb.type === "fire_boss" || zb.type === "blood") continue;
+      const dxz = zb.x - j.x, dyz = zb.y - j.y;
+      if (Math.abs(dxz) >= 480 || Math.abs(dyz) >= 480) continue;
+      const dz2 = dxz * dxz + dyz * dyz;
+      if (dz2 < mdZ2) { mdZ2 = dz2; zAlvo = zb; }
+    }
+    if (zAlvo) {
+      provocarOnca(j, { kind: "zombie", ref: zAlvo }, now);
+    }
+  }
+
+  // Dente-de-Sabre na neve ou Onça Negra Mini-Boss (1 peixe por dia)
+  const podePescarDia = (j.isSabertooth && now >= j.huntReadyAt) ||
+    (j.isBlackMiniBoss && j.lastFishDay !== (env.dayCount || 1));
+  if (!j.isBaby && env.fishes && podePescarDia) {
+    const pertoLimite = j.x < 950 || j.x > 37050 || j.y < 950 || (env.noBiomaFrio && !env.noBiomaFrio(j.x, j.y));
+    if (pertoLimite || Math.random() < 0.012 * dt) {
+      let peixeAlvo = null, mdF = 260;
+      for (let fi = 0; fi < env.fishes.length; fi++) {
+        const f = env.fishes[fi];
+        if (!f.alive || f.hookedBy) continue;
+        const df = hip(f.x - j.x, f.y - j.y);
+        if (df < mdF) { mdF = df; peixeAlvo = f; }
+      }
+      if (peixeAlvo) {
+        j.angle = atan(peixeAlvo.y - j.y, peixeAlvo.x - j.x);
+        if (mdF < j.r + (peixeAlvo.r || 13) + 18) {
+          j.atk = 1; j.paw *= -1;
+          if (acoes.matarPeixe) acoes.matarPeixe(peixeAlvo);
+          if (acoes.curarOnca) acoes.curarOnca(j, 55);
+          if (j.isBlackMiniBoss) j.lastFishDay = env.dayCount || 1;
+          j.huntReadyAt = now + ONCA.COOLDOWN_CACA_MS;
+          mudarModo(j, "feed", now, 1500);
+        } else {
+          andar(j, j.angle, j.speed * 0.9, env);
+        }
+        return;
+      }
+    }
+  }
+
   // Provedor (ou onça normal): caça coelho (provedor tem alcance maior para alimentar a família)
   const buscandoParaFamilia = Boolean(j.providerForId);
   if (buscandoParaFamilia || (now >= j.huntReadyAt && now >= (j.huntCheckAt || 0))) {
-    const a = acharCoelho(j, env, buscandoParaFamilia ? 620 : ONCA.VER_COELHO);
+    const a = acharCoelho(j, env, (buscandoParaFamilia || j.isSabertooth) ? 620 : ONCA.VER_COELHO);
     if (a) {
       if (buscandoParaFamilia || Math.random() < 0.65) {
         j.prey = a;
@@ -487,11 +599,15 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
 
   // Emboscada a coelho desprevenido passando perto (se não estiver protegendo filhote, ou bem na porta)
   if (!j.protectBabyId) {
-    let coelhoPerto = null, mdC = 175;
-    for (const a of env.rabbits) {
-      if (!a.alive || a.isInHole || env.emRio(a.x, a.y)) continue;
-      const da = hip(a.x - j.x, a.y - j.y);
-      if (da < mdC) { mdC = da; coelhoPerto = a; }
+    let coelhoPerto = null, mdC = 175, mdC2 = 30625;
+    const rabbits = env.rabbits;
+    for (let i = 0; i < rabbits.length; i++) {
+      const a = rabbits[i];
+      if (!a.alive || a.isInHole) continue;
+      const dx = a.x - j.x, dy = a.y - j.y;
+      if (Math.abs(dx) >= mdC || Math.abs(dy) >= mdC) continue;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < mdC2 && !env.emRio(a.x, a.y)) { mdC2 = d2; mdC = Math.sqrt(d2); coelhoPerto = a; }
     }
     if (coelhoPerto) {
       j.prey = coelhoPerto;
@@ -551,7 +667,7 @@ function tickSerio(j, env) {
   rastrear(j, alvo, dt, now);
   j.angle = ang;
 
-  const distContato = j.r + (alvo.r || 20) + 12;
+  const distContato = j.furious ? 95 : (j.r + (alvo.r || 20) + 12);
 
   // Jogador na cabana ou escondido no arbusto sem contato: ela perde o rastro
   if (kind === "player" && (alvo.inCabin || (alvo.hidden && d > distContato))) {
@@ -562,7 +678,8 @@ function tickSerio(j, env) {
     return;
   }
 
-  const podePular = d <= ONCA.ALCANCE_PULO_ALVO && now >= j.nextPounceAt;
+  const alcPulo = j.isBlackMiniBoss ? 295 : (j.isSabertooth ? 285 : ONCA.ALCANCE_PULO_ALVO);
+  const podePular = d <= alcPulo && now >= j.nextPounceAt;
   if (kind === "zombie") {
     if (podePular) {
       j.prey = alvo; j.preyId = null; j.leapKind = "zombie";
@@ -575,11 +692,11 @@ function tickSerio(j, env) {
     return;
   } else {
     // Se o jogador se aproximou demais (fora dos arbustos), ativa perseguição feroz com dash
-    if (!j.charging && (d < 250 || now - j.seriousSince > ONCA.PACIENCIA_MS)) {
+    if (!j.charging && (j.furious || j.isBlackMiniBoss || d < 250 || now - j.seriousSince > ONCA.PACIENCIA_MS)) {
       j.charging = true;
     }
     if (podePular && !alvo.inCabin) {
-      const chance = condicaoFavoravel(alvo) ? 1 : (j.charging ? 0.004 : 0.0008) * dt;
+      const chance = (j.furious || j.isBlackMiniBoss || condicaoFavoravel(alvo)) ? 1 : (j.charging ? 0.004 : 0.0008) * dt;
       if (Math.random() < chance) {
         j.prey = null; j.preyId = alvo.id; j.leapKind = "player";
         mudarModo(j, "crouch", now);
@@ -609,7 +726,7 @@ function tickPerseguir(j, env) {
     return;
   }
   const d = hip(alvo.x - j.x, alvo.y - j.y);
-  const distContato = j.r + (alvo.r || 20) + 12;
+  const distContato = j.furious ? 95 : (j.r + (alvo.r || 20) + 12);
   if ((alvo.hidden && d > distContato) || d > 480) {
     j.chasePid = null;
     mudarModo(j, "wander", now);
@@ -624,7 +741,8 @@ function tickAgachar(j, env) {
   const { now, dt } = env;
   const kind = j.leapKind;
   const alvo = obterAlvo(j, env);
-  if (!alvo || (kind === "player" && (alvo.inCabin || (alvo.hidden && hip(alvo.x - j.x, alvo.y - j.y) > j.r + (alvo.r || 20) + 12)))) {
+  const alcAgacharMato = j.furious ? 95 : (j.r + (alvo?.r || 20) + 12);
+  if (!alvo || (kind === "player" && (alvo.inCabin || (alvo.hidden && hip(alvo.x - j.x, alvo.y - j.y) > alcAgacharMato)))) {
     voltar(j, env);
     return;
   }
@@ -632,7 +750,7 @@ function tickAgachar(j, env) {
   const d = hip(alvo.x - j.x, alvo.y - j.y);
   j.angle = atan(alvo.y - j.y, alvo.x - j.x);
   rastrear(j, alvo, dt, now);
-  const alcance = kind === "rabbit" ? ONCA.ALCANCE_PULO_COELHO : ONCA.ALCANCE_PULO_ALVO;
+  const alcance = kind === "rabbit" ? ONCA.ALCANCE_PULO_COELHO : (j.isBlackMiniBoss ? 295 : (j.isSabertooth ? 285 : ONCA.ALCANCE_PULO_ALVO));
 
   if (!j.armed) {
     if (d > alcance) {
@@ -654,24 +772,28 @@ function tickAgachar(j, env) {
     j.armed = true;
     j.armedAt = now;
   }
-  if (now - j.armedAt >= ONCA.AGACHAR_MS) iniciarPulo(j, alvo, kind, env);
+  const agacharMs = (j.furious || j.isBlackMiniBoss) ? 450 : ONCA.AGACHAR_MS;
+  if (now - j.armedAt >= agacharMs) iniciarPulo(j, alvo, kind, env);
 }
 
-// perdeu a paciência: corre e morde (dash a cada 2s), como antes
+// perdeu a paciência: corre e morde (no Modo Furioso os dashes são bem mais frequentes!)
 function investir(j, alvo, d, ang, env) {
   const { now } = env;
-  if (now - (j.lastDash || 0) > 2000 && !j.isDashing) {
-    j.isDashing = true; j.lastDash = now; j.dashEndTime = now + 400;
+  const dashInterval = j.furious ? 1100 : 2000;
+  const dashDur = j.furious ? 520 : 400;
+  if (now - (j.lastDash || 0) > dashInterval && !j.isDashing) {
+    j.isDashing = true; j.lastDash = now; j.dashEndTime = now + dashDur;
   }
   if (j.isDashing && now > j.dashEndTime) j.isDashing = false;
-  if (d > j.r + 18) andar(j, ang, j.isDashing ? j.speed * 1.8 : j.speed, env);
+  if (d > j.r + 18) andar(j, ang, j.isDashing ? j.speed * (j.furious ? 1.9 : 1.8) : j.speed, env);
   if (d < j.r + (alvo.r || 20) + 2 && j.biteCooldown <= 0) {
-    j.biteCooldown = 45;
+    j.biteCooldown = j.furious ? 40 : 45;
     j.isDashing = false;
     j.lastDash = now;
     j.atk = 1;
     j.paw *= -1;
-    env.acoes.danoJogador(alvo.id, 12, ang);
+    const danoMordida = (j.isBlackMiniBoss || j.isSabertooth) ? 18 : (j.furious ? 14 : 12);
+    env.acoes.danoJogador(alvo.id, danoMordida, ang, (j.furious || j.isBlackMiniBoss) ? { bleedMs: 2600, fromBlackMiniBoss: Boolean(j.isBlackMiniBoss) } : null);
   }
 }
 
@@ -683,15 +805,16 @@ function iniciarPulo(j, alvo, kind, env) {
     tx += (j._vx || 0) * lead;
     ty += (j._vy || 0) * lead;
   }
+  const puloMax = j.isBlackMiniBoss ? 320 : (j.isSabertooth ? 310 : ONCA.PULO_MAX);
   const dd = hip(tx - j.x, ty - j.y);
-  if (dd > ONCA.PULO_MAX) {
-    tx = j.x + (tx - j.x) / dd * ONCA.PULO_MAX;
-    ty = j.y + (ty - j.y) / dd * ONCA.PULO_MAX;
+  if (dd > puloMax) {
+    tx = j.x + (tx - j.x) / dd * puloMax;
+    ty = j.y + (ty - j.y) / dd * puloMax;
   }
   j.leapFromX = j.x; j.leapFromY = j.y;
   j.leapToX = tx; j.leapToY = ty;
   j.leapT = 0;
-  j.leapDur = ONCA.PULO_FRAMES;
+  j.leapDur = j.furious ? 18 : ONCA.PULO_FRAMES;
   j.hitDone = false;
   j.angle = atan(ty - j.y, tx - j.x);
   mudarModo(j, "pounce", env.now);
@@ -748,7 +871,7 @@ function impacto(j, alvo, kind, env) {
       return;
     }
 
-    acoes.danoCoelho(alvo, ONCA.DANO_PULO_COELHO);
+    acoes.danoCoelho(alvo, j.isSabertooth ? 130 : ONCA.DANO_PULO_COELHO);
     if (alvo.alive) {
       alvo.crippled = true; // quase não se mexe
       j.prey = alvo;
@@ -765,16 +888,21 @@ function impacto(j, alvo, kind, env) {
       }
     }
   } else if (kind === "zombie") {
-    acoes.danoZumbi(alvo, ONCA.DANO_PULO_ZUMBI);
-    j.nextPounceAt = now + ONCA.COOLDOWN_PULO_MS;
-    mudarModo(j, "recover", now, 500);
+    acoes.danoZumbi(alvo, j.isBlackMiniBoss ? 95 : (j.isSabertooth ? 75 : ONCA.DANO_PULO_ZUMBI));
+    j.nextPounceAt = now + (j.isBlackMiniBoss ? 2500 : ONCA.COOLDOWN_PULO_MS);
+    mudarModo(j, "recover", now, j.isBlackMiniBoss ? 280 : 500);
   } else {
     j.angle = atan(alvo.y - j.y, alvo.x - j.x);
-    acoes.danoJogador(alvo.id, ONCA.DANO_PULO_JOGADOR);
+    const danoPulo = j.isBlackMiniBoss ? 28 : (j.isSabertooth ? 26 : (j.furious ? 22 : ONCA.DANO_PULO_JOGADOR));
+    acoes.danoJogador(alvo.id, danoPulo, j.angle, {
+      fromSaber: Boolean(j.isSabertooth || j.furious),
+      bleedMs: (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 4800 : 2400,
+      fromBlackMiniBoss: Boolean(j.isBlackMiniBoss)
+    });
     acoes.prenderJogador(alvo.id, j, ONCA.PIN_MS);
     j.pinPid = alvo.id;
     j.pinUntil = now + ONCA.PIN_MS;
-    j.pinBiteT = ONCA.PIN_MORDIDA_FRAMES;
+    j.pinBiteT = j.furious ? 18 : ONCA.PIN_MORDIDA_FRAMES;
     mudarModo(j, "pin", now);
   }
 }
@@ -783,23 +911,26 @@ function tickPin(j, env) {
   const { now, dt, acoes } = env;
   const p = acharJogadorVivo(env.players, j.pinPid);
   if (!p || now >= j.pinUntil) {
-    if (p) acoes.soltarJogador(j.pinPid, j.angle);
+    if (p) acoes.soltarJogador(j.pinPid, j.angle, {
+      fromSaber: Boolean(j.isSabertooth || j.furious),
+      bleedMs: (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 5200 : 2600
+    });
     j.pinPid = null;
-    j.nextPounceAt = now + ONCA.COOLDOWN_PULO_MS;
+    j.nextPounceAt = now + (j.furious ? 4200 : ONCA.COOLDOWN_PULO_MS);
     j.seriousUntil = Math.max(j.seriousUntil, now + 8000); // continua de olho em quem escapou
     j.seriousSince = now;
-    j.charging = false;
-    mudarModo(j, "recover", now, 1200);
+    j.charging = Boolean(j.furious || j.isBlackMiniBoss);
+    mudarModo(j, "recover", now, j.furious ? 500 : 1200);
     return;
   }
   j.x = p.x - cos(j.angle) * 22;
   j.y = p.y - sin(j.angle) * 22;
   j.pinBiteT -= dt;
   if (j.pinBiteT <= 0) {
-    j.pinBiteT = ONCA.PIN_MORDIDA_FRAMES;
+    j.pinBiteT = j.furious ? 18 : ONCA.PIN_MORDIDA_FRAMES;
     j.atk = 1;
     j.paw *= -1;
-    acoes.danoJogador(p.id, ONCA.PIN_MORDIDA_DANO);
+    acoes.danoJogador(p.id, (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 9 : ONCA.PIN_MORDIDA_DANO, undefined, j.isBlackMiniBoss ? { fromBlackMiniBoss: true } : null);
   }
 }
 

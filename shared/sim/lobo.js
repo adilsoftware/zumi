@@ -33,7 +33,15 @@ export const LOBO_CFG = {
 };
 
 export function criarEstadoLobos() {
-    return { matilhas: new Map(), rastros: new Map(), _zonasMedo: [], _zonasCorajosa: [], _zonasTick: -1 };
+    return {
+        matilhas: new Map(),
+        rastros: new Map(),
+        _zonasMedo: [],
+        _zonasCorajosa: [],
+        _poolMedo: [],
+        _poolCorajosa: [],
+        _zonasTick: -1
+    };
 }
 
 const _estadoPadrao = criarEstadoLobos();
@@ -45,9 +53,16 @@ export function resetarMatilhas(estado = _estadoPadrao) {
     estado._zonasTick = -1;
 }
 
+// Buffers reutilizáveis para zero alocação no loop da matilha (60 FPS na RPi 3)
+const _ativosBuf = [];
+const _livresBuf = [];
+const _futuroBuf = { x: 0, y: 0 };
+
 // ⚠️ Ajuste aqui para o nome que o seu player usa quando segura uma tocha
 function temTocha(p) {
-    return Boolean(p.hasTorch || p.torchLit || p.holding === "torch" || p.weapon === 6 || p.weapon === "torch" || p.weapon === "tocha" || p.accessory === "torch");
+    if (p.holding === "torch" || p.weapon === 6 || p.weapon === "torch" || p.weapon === "tocha" || p.accessory === "torch") return true;
+    if (p.torchLit !== undefined) return Boolean(p.torchLit && p.hasTorch !== false);
+    return Boolean(p.hasTorch);
 }
 
 function acharTocaDoPack(tocas, packId) {
@@ -60,21 +75,33 @@ function acharTocaDoPack(tocas, packId) {
 export function criarLobo(opts = {}, nextIdFn = () => Date.now()) {
     const isPup = Boolean(opts.isPup);
     const isAlpha = !isPup && Boolean(opts.isAlpha);
-    const maxHp = isPup ? 60 : (isAlpha ? 260 : 185);
+    const g = opts.genes || null;
+    const sz = g?.sz || 1;
+    const sp = g?.sp || 1;
+    const maxHp = isPup ? 60 : Math.round((isAlpha ? 260 : 185) * (0.85 + (sz - 0.85) * 0.9));
     return {
         id: "w_" + nextIdFn(),
         packId: opts.packId || "pack_1",
         isAlpha,
         isPup,
+        sex: opts.sex || (rand() < 0.5 ? "M" : "F"),
+        growAt: isPup ? (opts.now || Date.now()) + 180000 : 0,
+        motherId: opts.motherId || null,
+        fatherId: opts.fatherId || null,
+        loveUntil: 0,
+        mateCooldownAt: (opts.now || Date.now()) + 40000,
+        courtWith: null,
+        courtSec: 0,
+        genes: g,
         x: opts.x || 1000,
         y: opts.y || 1000,
-        r: isPup ? 11 : (isAlpha ? 22 : 19),
+        r: isPup ? 11 : Math.round((isAlpha ? 22 : 19) * Math.max(0.88, Math.min(1.16, sz))),
         hp: maxHp,
         maxHp,
         hpAnt: maxHp,
         alive: true,
         angle: rand() * PI * 2,
-        speed: isPup ? 2.4 : (isAlpha ? 3.45 : 3.30),
+        speed: (isPup ? 2.4 : (isAlpha ? 3.45 : 3.30)) * sp,
         mode: "patrol",
         timer: 2 + rand() * 4,
         flankAngle: opts.flankAngle || 0,
@@ -149,12 +176,24 @@ function rastrearJogadores(players, dt, now, rastros) {
         t.y = p.y;
         t.visto = now;
     }
-    for (const [id, t] of rastros) if (t.visto !== now) rastros.delete(id);
+    if (rastros.size > players.length) {
+        for (const [id, t] of rastros) if (t.visto !== now) rastros.delete(id);
+    }
 }
 
 function prever(p, frames, rastros) {
     const t = rastros.get(p.id);
-    return t ? { x: p.x + t.vx * frames, y: p.y + t.vy * frames } : { x: p.x, y: p.y };
+    _futuroBuf.x = t ? p.x + t.vx * frames : p.x;
+    _futuroBuf.y = t ? p.y + t.vy * frames : p.y;
+    return _futuroBuf;
+}
+
+function pushZona(arr, pool, x, y, r) {
+    const idx = arr.length;
+    let z = pool[idx];
+    if (!z) { z = { x: 0, y: 0, r: 0 }; pool[idx] = z; }
+    z.x = x; z.y = y; z.r = r;
+    arr.push(z);
 }
 
 /** Zonas de fogo que este lobo teme agora. Com coragem, a tocha é ignorada e a fogueira encolhe. */
@@ -167,13 +206,13 @@ function zonasDeMedo(env, corajoso, estado) {
         for (let i = 0; i < fires.length; i++) {
             const f = fires[i];
             const r = f.r || 160;
-            estado._zonasMedo.push({ x: f.x, y: f.y, r });
-            estado._zonasCorajosa.push({ x: f.x, y: f.y, r: Math.min(30, r) });
+            pushZona(estado._zonasMedo, estado._poolMedo, f.x, f.y, r);
+            pushZona(estado._zonasCorajosa, estado._poolCorajosa, f.x, f.y, Math.min(30, r));
         }
         for (let i = 0; i < env.players.length; i++) {
             const p = env.players[i];
             if (!p.dead && !p.inCabin && temTocha(p)) {
-                estado._zonasMedo.push({ x: p.x, y: p.y, r: LOBO_CFG.raioTocha });
+                pushZona(estado._zonasMedo, estado._poolMedo, p.x, p.y, LOBO_CFG.raioTocha);
             }
         }
     }
@@ -181,15 +220,23 @@ function zonasDeMedo(env, corajoso, estado) {
 }
 
 function dentroDeZona(x, y, zonas) {
-    for (const z of zonas) if (hip(x - z.x, y - z.y) < z.r) return true;
+    for (let i = 0; i < zonas.length; i++) {
+        const z = zonas[i];
+        const dx = x - z.x, dy = y - z.y;
+        if (dx * dx + dy * dy < z.r * z.r) return true;
+    }
     return false;
 }
 
 /** Move o lobo desviando do fogo (contorna pela borda em vez de atravessar). */
 function mover(w, ang, vel, env, zonas) {
     const v = (env.emRio(w.x, w.y) ? vel * 0.5 : vel) * env.dt;
-    for (const z of zonas) {
-        const d = hip(w.x - z.x, w.y - z.y);
+    for (let zi = 0; zi < zonas.length; zi++) {
+        const z = zonas[zi];
+        const dxz = w.x - z.x, dyz = w.y - z.y;
+        const limZ = z.r + v + 2;
+        if (Math.abs(dxz) > limZ || Math.abs(dyz) > limZ) continue;
+        const d = hip(dxz, dyz);
         const nd = hip(w.x + cos(ang) * v - z.x, w.y + sin(ang) * v - z.y);
         if (nd >= z.r) continue;
         const fora = atan(w.y - z.y, w.x - z.x);
@@ -222,8 +269,10 @@ function separar(wolves, dt) {
             if (!b.alive) continue;
             const dx = b.x - a.x, dy = b.y - a.y;
             const min = a.r + b.r;
-            const d = hip(dx, dy);
-            if (d >= min) continue;
+            if (Math.abs(dx) >= min || Math.abs(dy) >= min) continue;
+            const d2 = dx * dx + dy * dy;
+            if (d2 >= min * min) continue;
+            const d = Math.sqrt(d2);
             const ux = d > 0.01 ? dx / d : 1, uy = d > 0.01 ? dy / d : 0;
             const emp = Math.min((min - d) * 0.5, 0.8 * dt);
             a.x -= ux * emp; a.y -= uy * emp;
@@ -241,6 +290,8 @@ function novaMatilha() {
         uivoAte: 0, jaUivou: false,
         proximoBote: 0, proximoCerco: 0, proximoReagrupar: 0,
         danoRecente: 0, corajosa: false,
+        toca: null, temFilhotes: false, defendendoFilhotes: false,
+        pupX: 0, pupY: 0, ferida: false, hpMax: 0, algumFerido: false,
         coelho: null, coelhoAte: 0, proximaCaca: 0
     };
 }
@@ -257,21 +308,24 @@ function cancelarBote(w) {
 }
 
 function esquecerAlvo(m, now) {
-    for (const w of m.membros) {
+    for (let i = 0; i < m.membros.length; i++) {
+        const w = m.membros[i];
         w.packTargetPid = null;
         w.packAlertUntil = 0;
         cancelarBote(w);
     }
     m.alvo = null;
     m.jaUivou = false;
+    m.defendendoFilhotes = false;
     mudarFase(m, "patrol", now);
 }
 
-function montarMatilhas(wolves, env, matilhas) {
+function montarMatilhas(wolves, env, matilhas, tocas) {
     const { now, dt } = env;
     for (const m of matilhas.values()) {
         m.membros.length = 0;
         m.filhotes.length = 0;
+        m.toca = null;
     }
     for (let i = 0; i < wolves.length; i++) {
         const w = wolves[i];
@@ -287,12 +341,42 @@ function montarMatilhas(wolves, env, matilhas) {
     for (const [id, m] of matilhas) {
         if (!m.membros.length && !m.filhotes.length) { matilhas.delete(id); continue; }
         m.danoRecente = Math.max(0, m.danoRecente - 0.6 * dt);
+        m.toca = tocas.length ? acharTocaDoPack(tocas, id) : null;
+        m.temFilhotes = m.filhotes.length > 0;
+        if (m.toca) {
+            m.pupX = m.toca.x;
+            m.pupY = m.toca.y;
+        } else if (m.temFilhotes) {
+            let sx = 0, sy = 0;
+            for (let fi = 0; fi < m.filhotes.length; fi++) {
+                sx += m.filhotes[fi].x; sy += m.filhotes[fi].y;
+            }
+            m.pupX = sx / m.filhotes.length;
+            m.pupY = sy / m.filhotes.length;
+        }
 
-        let alfa = m.membros.find(w => w.id === m.alfaId) || null;
-        if (!alfa && m.membros.length) {
+        let alfa = null;
+        let melhorFallback = null;
+        let hpMax = 0;
+        let ferida = false;
+        let algumFerido = false;
+        for (let i = 0; i < m.membros.length; i++) {
+            const w = m.membros[i];
+            hpMax += w.maxHp;
+            if (w.hp < w.maxHp) algumFerido = true;
+            if (w.hp < w.maxHp * 0.6) ferida = true;
+            if (w.id === m.alfaId) alfa = w;
+            if (!melhorFallback || (w.isAlpha && !melhorFallback.isAlpha) || (!melhorFallback.isAlpha && w.hp > melhorFallback.hp)) {
+                melhorFallback = w;
+            }
+        }
+        m.hpMax = hpMax;
+        m.ferida = ferida;
+        m.algumFerido = algumFerido;
+
+        if (!alfa && melhorFallback) {
             const perdeuAlfa = m.alfaId !== null;
-            alfa = m.membros.find(w => w.isAlpha)
-                || m.membros.reduce((a, b) => (b.hp > a.hp ? b : a));
+            alfa = melhorFallback;
             if (!alfa.isAlpha) {
                 alfa.isAlpha = true;
                 alfa.r = 22;
@@ -303,7 +387,9 @@ function montarMatilhas(wolves, env, matilhas) {
             m.alfaId = alfa.id;
             if (perdeuAlfa && m.alvo) reagrupar(m, now);
         }
-        for (const w of m.membros) if (w !== alfa) w.isAlpha = false;
+        for (let i = 0; i < m.membros.length; i++) {
+            if (m.membros[i] !== alfa) m.membros[i].isAlpha = false;
+        }
         m.alfa = alfa;
     }
 }
@@ -316,51 +402,59 @@ function reagrupar(m, now) {
     mudarFase(m, "regroup", now);
 }
 
+const _CERCO_OFFSETS = [PI, 1.92, -1.92, 0.95, -0.95, 2.55, -2.55];
+
 /** Distribui os lobos em volta da presa: alfa pressiona, depois corta a fuga (180°) e os lados (±110°). */
 function distribuirCerco(m, alvo, lobos) {
     const base = atan(m.alfa.y - alvo.y, m.alfa.x - alvo.x);
-    const offsets = [PI, 1.92, -1.92, 0.95, -0.95, 2.55, -2.55];
-    const livres = lobos.filter(w => w !== m.alfa);
+    _livresBuf.length = 0;
+    for (let i = 0; i < lobos.length; i++) {
+        if (lobos[i] !== m.alfa) _livresBuf.push(lobos[i]);
+    }
     m.alfa.cercoOffset = 0;
-    for (let s = 0; livres.length; s++) {
-        const off = offsets[s % offsets.length];
+    for (let s = 0; _livresBuf.length; s++) {
+        const off = _CERCO_OFFSETS[s % _CERCO_OFFSETS.length];
         let melhor = 0, md = Infinity;
-        for (let i = 0; i < livres.length; i++) {
-            const a = atan(livres[i].y - alvo.y, livres[i].x - alvo.x);
+        for (let i = 0; i < _livresBuf.length; i++) {
+            const a = atan(_livresBuf[i].y - alvo.y, _livresBuf[i].x - alvo.x);
             const d = Math.abs(difAng(a, base + off));
             if (d < md) { md = d; melhor = i; }
         }
-        livres[melhor].cercoOffset = off;
-        livres.splice(melhor, 1);
+        _livresBuf[melhor].cercoOffset = off;
+        _livresBuf.splice(melhor, 1);
     }
 }
 
-/** Escolhe quem dá o bote: prefere quem está pelas costas da presa. */
+/** Escolhe quem dá o bote: prefere quem está pelas costas da presa (ou mais rápido se defendendo filhotes). */
 function escolherBote(m, alvo, env, zonas, rastros) {
     const { now } = env;
     if (now < m.proximoBote || (!m.corajosa && dentroDeZona(alvo.x, alvo.y, zonas))) return;
     let saltando = 0;
     for (let i = 0; i < m.membros.length; i++) if (m.membros[i].lungeFase) saltando++;
-    if (saltando >= (m.membros.length >= 4 ? 2 : 1)) return;
+    const maxSaltando = m.defendendoFilhotes ? (m.membros.length >= 2 ? 2 : 1) : (m.membros.length >= 4 ? 2 : 1);
+    if (saltando >= maxSaltando) return;
 
     const t = rastros.get(alvo.id);
-    const andando = t && hip(t.vx, t.vy) > 0.6;
+    const andando = t && (t.vx * t.vx + t.vy * t.vy) > 0.36;
     const costas = andando ? atan(-t.vy, -t.vx) : null;
 
     let melhor = null, nota = -Infinity;
-    for (const w of m.membros) {
+    for (let i = 0; i < m.membros.length; i++) {
+        const w = m.membros[i];
         if (w.lungeFase || w.mode === "flee" || w.biteCooldown > 0) continue;
-        const d = hip(alvo.x - w.x, alvo.y - w.y);
-        if (d < 70 || d > 250) continue;
+        const dx = alvo.x - w.x, dy = alvo.y - w.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 4900 || d2 > 62500) continue;
+        const d = Math.sqrt(d2);
         let n = rand() * 0.8 - Math.abs(d - 150) / 150;
         if (costas !== null) n += 1.5 * cos(difAng(atan(w.y - alvo.y, w.x - alvo.x), costas));
         if (n > nota) { nota = n; melhor = w; }
     }
     if (!melhor) return;
     melhor.lungeFase = "preparo";
-    melhor.lungeAte = now + LOBO_CFG.botePreparo;
+    melhor.lungeAte = now + (m.defendendoFilhotes ? Math.round(LOBO_CFG.botePreparo * 0.78) : LOBO_CFG.botePreparo);
     melhor.lungeAcertou = false;
-    m.proximoBote = now + LOBO_CFG.boteIntervalo;
+    m.proximoBote = now + (m.defendendoFilhotes ? Math.round(LOBO_CFG.boteIntervalo * 0.65) : LOBO_CFG.boteIntervalo);
 }
 
 function planejar(m, wolves, env, estado) {
@@ -369,54 +463,77 @@ function planejar(m, wolves, env, estado) {
 
     // alvo da matilha = o alerta mais recente
     let pid = null, ate = now;
-    for (const w of m.membros) {
+    for (let i = 0; i < m.membros.length; i++) {
+        const w = m.membros[i];
         if (w.packTargetPid && w.packAlertUntil > ate) { ate = w.packAlertUntil; pid = w.packTargetPid; }
     }
     const alvo = pid ? acharJogadorVivo(players, pid) : null;
 
     if (alvo) {
         let dMin = Infinity;
-        for (const w of m.membros) dMin = Math.min(dMin, hip(alvo.x - w.x, alvo.y - w.y));
-        const saiuDoFrio = !noBiomaFrio(alvo.x, alvo.y) && dMin > 420;
-        const escondido = alvo.hidden && dMin > 150;
+        for (let i = 0; i < m.membros.length; i++) {
+            const w = m.membros[i];
+            const d = hip(alvo.x - w.x, alvo.y - w.y);
+            if (d < dMin) dMin = d;
+        }
+        const pertoNinho = m.temFilhotes && ((alvo.x - m.pupX) * (alvo.x - m.pupX) + (alvo.y - m.pupY) * (alvo.y - m.pupY)) < 313600;
+        const saiuDoFrio = !noBiomaFrio(alvo.x, alvo.y) && dMin > (pertoNinho ? 540 : 420);
+        const escondido = alvo.hidden && dMin > (pertoNinho ? 220 : 150);
         if (alvo.inCabin || saiuDoFrio || escondido) { esquecerAlvo(m, now); return; }
+        m.defendendoFilhotes = pertoNinho;
     } else {
         if (m.alvo || m.fase !== "patrol") esquecerAlvo(m, now);
+        else m.defendendoFilhotes = false;
         return;
     }
     m.alvo = alvo;
     m.coelho = null;
 
     // quem ouviu o alerta depois também entra
-    for (const w of m.membros) {
+    for (let i = 0; i < m.membros.length; i++) {
+        const w = m.membros[i];
         if (w.mode === "flee") continue;
         w.packTargetPid = pid;
         w.packAlertUntil = ate;
     }
 
-    const ativos = m.membros.filter(w => w.mode !== "flee");
-    const perto = ativos.filter(w => hip(alvo.x - w.x, alvo.y - w.y) < 420).length;
-    const defensores = players.filter(p => !p.dead && !p.inCabin && hip(p.x - alvo.x, p.y - alvo.y) < 250).length;
-    m.corajosa = perto >= LOBO_CFG.vantagemPorDefensor * Math.max(1, defensores);
+    _ativosBuf.length = 0;
+    let perto = 0;
+    for (let i = 0; i < m.membros.length; i++) {
+        const w = m.membros[i];
+        if (w.mode === "flee") continue;
+        _ativosBuf.push(w);
+        const dx = alvo.x - w.x, dy = alvo.y - w.y;
+        if (dx * dx + dy * dy < 176400) perto++;
+    }
+    let defensores = 0;
+    for (let i = 0; i < players.length; i++) {
+        const p = players[i];
+        if (!p.dead && !p.inCabin) {
+            const dx = p.x - alvo.x, dy = p.y - alvo.y;
+            if (dx * dx + dy * dy < 62500) defensores++;
+        }
+    }
+    const ativos = _ativosBuf;
+    // Na defesa da toca com filhotes presentes, a matilha perde o medo de fogo/tocha
+    m.corajosa = m.defendendoFilhotes || (perto >= LOBO_CFG.vantagemPorDefensor * Math.max(1, defensores));
 
-    const hpMax = m.membros.reduce((s, w) => s + w.maxHp, 0);
-    if (m.danoRecente > hpMax * 0.28) reagrupar(m, now);
+    if (!m.defendendoFilhotes && m.danoRecente > m.hpMax * 0.28) reagrupar(m, now);
 
     const dAlfa = hip(alvo.x - m.alfa.x, alvo.y - m.alfa.y);
-    const ferido = m.membros.some(w => w.hp < w.maxHp);
 
     if (m.fase === "patrol") mudarFase(m, "stalk_howl", now);
 
     if (m.fase === "stalk_howl") {
-        // uiva quando chega à distância de espreita
-        if (!m.jaUivou && dAlfa < LOBO_CFG.raioEspreita + 80) {
+        // uiva quando chega à distância de espreita (ou imediatamente se defendendo filhotes)
+        if (!m.jaUivou && (m.defendendoFilhotes || dAlfa < LOBO_CFG.raioEspreita + 80)) {
             m.jaUivou = true;
-            m.uivoAte = now + LOBO_CFG.tempoUivo;
+            m.uivoAte = now + (m.defendendoFilhotes ? 650 : LOBO_CFG.tempoUivo);
             alertarMatilha(wolves, m.alfa.packId, m.alfa.x, m.alfa.y, pid, now, LOBO_CFG.alcanceUivo);
             env.acoes.uivo?.(m.alfa.x, m.alfa.y, m.alfa.packId);
         }
         const terminouUivo = m.jaUivou && now >= m.uivoAte;
-        if (terminouUivo || dAlfa < 130 || ferido || now - m.faseDesde > LOBO_CFG.tempoEspreitaMax) {
+        if (m.defendendoFilhotes ? (terminouUivo || dAlfa < 200) : (terminouUivo || dAlfa < 130 || m.algumFerido || now - m.faseDesde > LOBO_CFG.tempoEspreitaMax)) {
             mudarFase(m, "encircle", now);
         }
     } else if (m.fase === "regroup" && now - m.faseDesde > LOBO_CFG.reagruparMs) {
@@ -427,7 +544,7 @@ function planejar(m, wolves, env, estado) {
     }
 
     if (m.fase === "encircle") {
-        if (now >= m.proximoCerco && ativos.includes(m.alfa)) {
+        if (now >= m.proximoCerco && m.alfa.mode !== "flee") {
             m.proximoCerco = now + 450;
             distribuirCerco(m, alvo, ativos);
         }
@@ -437,15 +554,15 @@ function planejar(m, wolves, env, estado) {
 
 // ---------- comportamento individual ----------
 
-function morder(w, alvo, dano, env) {
-    w.biteCooldown = w.isAlpha ? 44 : 52;
+function morder(w, alvo, dano, env, furia = false) {
+    w.biteCooldown = furia ? (w.isAlpha ? 34 : 42) : (w.isAlpha ? 44 : 52);
     w.atk = 1;
     w.paw *= -1;
-    env.acoes.danoJogador(alvo.id, dano, atan(alvo.y - w.y, alvo.x - w.x));
+    env.acoes.danoJogador(alvo.id, dano + (furia ? 3 : 0), atan(alvo.y - w.y, alvo.x - w.x));
     w.packAlertUntil = Math.max(w.packAlertUntil, env.now + 10000);
 }
 
-function executarBote(w, alvo, env, zonas, rastros) {
+function executarBote(w, alvo, env, zonas, rastros, furia = false) {
     const { now } = env;
     const alcance = w.r + (alvo.r || 20) + 12;
 
@@ -462,14 +579,14 @@ function executarBote(w, alvo, env, zonas, rastros) {
         }
     } else if (w.lungeFase === "bote") {
         w.angle = w.lungeAng;
-        mover(w, w.lungeAng, LOBO_CFG.boteVel, env, zonas);
+        mover(w, w.lungeAng, LOBO_CFG.boteVel * (furia ? 1.08 : 1), env, zonas);
         if (!w.lungeAcertou && hip(alvo.x - w.x, alvo.y - w.y) <= alcance) {
             w.lungeAcertou = true;
-            morder(w, alvo, w.isAlpha ? LOBO_CFG.danoBote.alfa : LOBO_CFG.danoBote.comum, env);
+            morder(w, alvo, w.isAlpha ? LOBO_CFG.danoBote.alfa : LOBO_CFG.danoBote.comum, env, furia);
         }
         if (now >= w.lungeAte || w.lungeAcertou || w.medo) {
             w.lungeFase = "recuo";
-            w.lungeAte = now + LOBO_CFG.boteRecuo;
+            w.lungeAte = now + (furia ? Math.round(LOBO_CFG.boteRecuo * 0.72) : LOBO_CFG.boteRecuo);
             w.isDashing = false;
         }
     } else {
@@ -482,39 +599,43 @@ function executarBote(w, alvo, env, zonas, rastros) {
 
 function emCombate(w, m, env, estado) {
     const alvo = m.alvo;
+    const furia = Boolean(m.defendendoFilhotes);
     const zonas = zonasDeMedo(env, m.corajosa, estado);
     const d = hip(alvo.x - w.x, alvo.y - w.y);
     const angAlvo = atan(alvo.y - w.y, alvo.x - w.x);
     const contato = w.r + (alvo.r || 20);
+    const multFuria = furia ? 1.14 : 1.0;
 
     w.mode = w.lungeFase ? "lunge" : m.fase;
     w.angle = angAlvo;
-    if (w.lungeFase) { executarBote(w, alvo, env, zonas, estado.rastros); return; }
+    if (w.lungeFase) { executarBote(w, alvo, env, zonas, estado.rastros, furia); return; }
 
     if (m.fase === "stalk_howl") {
         if (w === m.alfa && env.now < m.uivoAte) { w.howl = 1; return; }
-        w.crouch = 0.6;
+        w.crouch = w === m.alfa ? 0.6 : 0.7;
         // abre em leque para ninguém ficar na frente do outro
         const i = m.membros.indexOf(w);
         const leque = w === m.alfa ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.55;
         const a = atan(m.alfa.y - alvo.y, m.alfa.x - alvo.x) + leque;
         irPara(w, alvo.x + cos(a) * LOBO_CFG.raioEspreita, alvo.y + sin(a) * LOBO_CFG.raioEspreita,
-            d > 500 ? w.speed : w.speed * 0.55, env, zonas);
+            (d > 500 || furia ? w.speed : w.speed * 0.55) * multFuria, env, zonas);
     } else if (m.fase === "regroup") {
         // junta-se atrás do alfa, longe da presa
         const fuga = atan(m.alfa.y - alvo.y, m.alfa.x - alvo.x);
         const ang = fuga + (w === m.alfa ? 0 : difAng(w.slotAngle, 0) * 0.25);
         irPara(w, alvo.x + cos(ang) * 340, alvo.y + sin(ang) * 340, w.speed * 1.2, env, zonas, 25);
     } else {
-        const pressiona = w === m.alfa && (m.corajosa || !dentroDeZona(alvo.x, alvo.y, zonas));
+        // Na defesa furiosa da toca/filhotes, até metade da matilha pressiona de frente sem rodear
+        const pressiona = (w === m.alfa || (furia && (w.slotAngle >= 0))) && (m.corajosa || !dentroDeZona(alvo.x, alvo.y, zonas));
         if (pressiona) {
             const futuro = prever(alvo, Math.min(20, d / 12), estado.rastros);
-            if (d > contato + 2) irPara(w, futuro.x, futuro.y, w.speed * 1.18, env, zonas);
+            if (d > contato + 2) irPara(w, futuro.x, futuro.y, w.speed * 1.18 * multFuria, env, zonas);
         } else {
             // cortadores miram à frente da presa; o anel cresce para ficar fora do fogo
             const centro = prever(alvo, 25, estado.rastros);
-            let raio = LOBO_CFG.raioCerco;
-            for (const z of zonas) {
+            let raio = furia ? Math.round(LOBO_CFG.raioCerco * 0.82) : LOBO_CFG.raioCerco;
+            for (let zi = 0; zi < zonas.length; zi++) {
+                const z = zonas[zi];
                 const dz = hip(z.x - alvo.x, z.y - alvo.y);
                 if (dz < z.r) raio = Math.max(raio, z.r - dz + 30);
             }
@@ -523,13 +644,14 @@ function emCombate(w, m, env, estado) {
             // contorna pelo anel em vez de cortar por cima da presa
             const passo = Math.max(-0.8, Math.min(0.8, difAng(desejado, atual)));
             irPara(w, centro.x + cos(atual + passo) * raio, centro.y + sin(atual + passo) * raio,
-                w.speed * (d > 300 ? 1.3 : 1.15), env, zonas);
+                w.speed * (d > 360 ? 1.35 : (d > 300 ? 1.28 : 1.15)) * multFuria, env, zonas);
+
             w.angle = atan(alvo.y - w.y, alvo.x - w.x);
         }
     }
 
     if (hip(alvo.x - w.x, alvo.y - w.y) <= contato + 12 && w.biteCooldown <= 0) {
-        morder(w, alvo, w.isAlpha ? LOBO_CFG.danoMordida.alfa : LOBO_CFG.danoMordida.comum, env);
+        morder(w, alvo, w.isAlpha ? LOBO_CFG.danoMordida.alfa : LOBO_CFG.danoMordida.comum, env, furia);
     }
 }
 
@@ -543,11 +665,14 @@ function cacarCoelho(w, m, env, zonas) {
             m.proximaCaca = now + 5000;
         }
         if (!m.coelho && now >= m.proximaCaca) {
-            let md = 320;
-            for (const a of rabbits) {
-                if (!a.alive || a.isInHole || !noBiomaFrio(a.x, a.y)) continue;
-                const d = hip(a.x - w.x, a.y - w.y);
-                if (d < md) { md = d; m.coelho = a; m.coelhoAte = now + 6000; }
+            let md = 320, md2 = 102400;
+            for (let ri = 0; ri < rabbits.length; ri++) {
+                const a = rabbits[ri];
+                if (!a.alive || a.isInHole) continue;
+                const dx = a.x - w.x, dy = a.y - w.y;
+                if (Math.abs(dx) >= md || Math.abs(dy) >= md) continue;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < md2 && noBiomaFrio(a.x, a.y)) { md2 = d2; md = Math.sqrt(d2); m.coelho = a; m.coelhoAte = now + 6000; }
             }
         }
     }
@@ -585,8 +710,7 @@ function patrulhar(w, m, env, toca, estado) {
     if (m.alfa && cacarCoelho(w, m, env, zonas)) return;
 
     // alfa ferido (ou matilha ferida) volta para a toca
-    const ferida = m.membros.some(x => x.hp < x.maxHp * 0.6);
-    if (toca && ferida) {
+    if (toca && m.ferida) {
         irPara(w, toca.x + cos(w.slotAngle) * 80, toca.y + sin(w.slotAngle) * 80, 2.2, env, zonas, 20);
         return;
     }
@@ -622,11 +746,13 @@ function patrulhar(w, m, env, toca, estado) {
 function fugir(w, env, estado) {
     const { dt, noBiomaFrio, players } = env;
     const zonas = zonasDeMedo(env, false, estado);
-    let perto = null, md = 700;
-    for (const p of players) {
+    let perto = null, md2 = 490000;
+    for (let i = 0; i < players.length; i++) {
+        const p = players[i];
         if (p.dead) continue;
-        const d = hip(p.x - w.x, p.y - w.y);
-        if (d < md) { md = d; perto = p; }
+        const dx = p.x - w.x, dy = p.y - w.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < md2) { md2 = d2; perto = p; }
     }
     if (perto) {
         w.angle = atan(w.y - perto.y, w.x - perto.x);
@@ -666,9 +792,9 @@ export function atualizarLobos(wolves, env) {
     const tocas = env.tocas || [];
 
     rastrearJogadores(players, dt, now, estado.rastros);
-    montarMatilhas(wolves, env, estado.matilhas);
+    montarMatilhas(wolves, env, estado.matilhas, tocas);
 
-    // 1. Temporizadores e fuga individual
+    // 1. Temporizadores e fuga individual (com filhotes na toca, adultos lutam até quase o fim)
     for (let i = 0; i < wolves.length; i++) {
         const w = wolves[i];
         if (!w.alive) continue;
@@ -678,7 +804,9 @@ export function atualizarLobos(wolves, env) {
         if (w.biteCooldown > 0) w.biteCooldown -= dt;
         if (w.atk > 0) w.atk = Math.max(0, w.atk - 0.09 * dt);
         if (w.isPup) continue;
-        if (w.hp < w.maxHp * 0.14) {
+        const m = estado.matilhas.get(w.packId);
+        const limFuga = (m && m.temFilhotes && m.alvo) ? 0.05 : 0.14;
+        if (w.hp < w.maxHp * limFuga) {
             w.mode = "flee";
             cancelarBote(w);
         } else if (w.mode === "flee" && w.hp >= w.maxHp * 0.30) {
@@ -686,20 +814,29 @@ export function atualizarLobos(wolves, env) {
         }
     }
 
-    // 2. Percepção e defesa da toca
+    // 2. Percepção e defesa furiosa da toca / ninhada
     for (let i = 0; i < wolves.length; i++) {
         const w = wolves[i];
         if (!w.alive || w.isPup || w.mode === "flee") continue;
         const m = estado.matilhas.get(w.packId);
         if (m && m.alvo && w.packTargetPid && w.packAlertUntil > now + LOBO_CFG.duracaoAlerta - 500) continue;
-        const toca = tocas.length ? acharTocaDoPack(tocas, w.packId) : null;
+        const toca = m ? m.toca : null;
+        const temDefesa = Boolean(toca || (m && m.temFilhotes));
+        const defX = toca ? toca.x : (m ? m.pupX : 0);
+        const defY = toca ? toca.y : (m ? m.pupY : 0);
+        const raioDef2 = (m && m.temFilhotes) ? 144400 : 102400; // 380px com filhotes, 320px sem
         for (let pi = 0; pi < players.length; pi++) {
             const p = players[pi];
             if (p.dead || p.inCabin || !noBiomaFrio(p.x, p.y)) continue;
-            const d = hip(p.x - w.x, p.y - w.y);
-            if (p.hidden && d > w.r + 36) continue;
-            const invadiuToca = toca && hip(p.x - toca.x, p.y - toca.y) < 320;
-            if (d < LOBO_CFG.visao || invadiuToca) {
+            const dx = p.x - w.x, dy = p.y - w.y;
+            const d2 = dx * dx + dy * dy;
+            let invadiuToca = false;
+            if (temDefesa) {
+                const dtx = p.x - defX, dty = p.y - defY;
+                invadiuToca = (dtx * dtx + dty * dty) < raioDef2;
+            }
+            if (p.hidden && d2 > (w.r + 36) * (w.r + 36) && !(invadiuToca && (p.x - defX) * (p.x - defX) + (p.y - defY) * (p.y - defY) < 19600)) continue;
+            if (d2 < LOBO_CFG.visao * LOBO_CFG.visao || invadiuToca) {
                 alertarMatilha(wolves, w.packId, w.x, w.y, p.id, now,
                     invadiuToca ? LOBO_CFG.alcanceUivo : LOBO_CFG.alcanceAlerta);
                 break;
@@ -715,7 +852,7 @@ export function atualizarLobos(wolves, env) {
         const w = wolves[i];
         if (!w.alive) continue;
         const m = estado.matilhas.get(w.packId);
-        const toca = tocas.length ? acharTocaDoPack(tocas, w.packId) : null;
+        const toca = m ? m.toca : null;
         if (w.isPup) filhote(w, m, env, toca, estado);
         else if (w.mode === "flee") fugir(w, env, estado);
         else if (m.alvo) emCombate(w, m, env, estado);

@@ -1,9 +1,9 @@
 // 🐟 PEIXES: criação, crescimento, reprodução e IA — extraído de worldSim.js
-import { pontoAleatorioNaAgua } from "../world.js";
-import { RACAS_PEIXE, sortearGenes, herdarGenes } from "./genetica.js";
+import { pontoAleatorioNaAgua, pontoEmPantano, pontoNoBiomaFrio } from "../world.js";
+import { RACAS_PEIXE, RACAS_PEIXE_FRIO, RACAS_PEIXE_PANTANO, sortearGenes, herdarGenes } from "./genetica.js";
 import { resolverColisoesGrupo } from "./colisoes.js";
 
-export const MAX_FISH = 160;
+export const MAX_FISH = 320;
 const TEMPO_CRESCIMENTO_PEIXE_MS = 100000; // 1 min 40s
 
 export function itemDoPeixe(f) {
@@ -11,8 +11,21 @@ export function itemDoPeixe(f) {
     const iq = f.iq ?? (f.genes?.iq ?? 0.5);
     const sz = f.genes?.sz || 1;
     if (f.isBaby || f.forma === 4 || (sz < 0.96 && f.forma !== 3) || (iq < 0.35 && sz < 1.04)) return "fish_small";
-    if (sz >= 1.08 || (f.forma === 3 && sz >= 1.00) || iq >= 0.76) return "fish_big";
+    // Piranha comum (predador menor, sem corpo de traíra/lúcio) dá peixe normal em vez de grande
+    if (f.aggro && !f.isGoldenPred && f.forma !== 3 && f.genes?.f2 !== 4) return "fish";
+    if (f.isGiantPeaceful || f.isGoldenPred || sz >= 1.08 || (f.forma === 3 && sz >= 1.00) || iq >= 0.76) return "fish_big";
     return "fish";
+}
+
+function ehPiranhaPeixe(f) {
+    return Boolean(f && f.aggro && !f.isGoldenPred && f.forma !== 3 && f.genes?.f2 !== 4);
+}
+function ehTrairaPeixe(f) {
+    return Boolean(f && f.aggro && !f.isGoldenPred && (f.forma === 3 || f.genes?.f2 === 4 || (f.genes?.sz || 1) >= 1.12));
+}
+function ehGrandePassivoPeixe(f) {
+    return Boolean(f && !f.aggro && !f.isGiantPeaceful && !f.noBreed &&
+        ((f.genes?.sz || 1) >= 1.08 || f.forma === 3 || f.forma === 5 || (f.iq ?? 0.5) >= 0.70));
 }
 
 
@@ -61,6 +74,7 @@ function manterPeixeNaAgua(f, layout, refletir = true) {
 
     for (let i = 0; i < aguas.length; i++) {
         const a = aguas[i];
+        if (a.frozen) continue;
         const maxR = Math.max(4, a.r - r);
         if (a.kind === "circle") {
             const dx = f.x - a.x, dy = f.y - a.y;
@@ -108,37 +122,70 @@ function manterPeixeNaAgua(f, layout, refletir = true) {
 
 export function criarPeixesSim(ctx) {
     const { sim, emit, isInRiver } = ctx;
+    const _cacadosPor = new Map();
+    const _predatorFish = [];
+    const _fishVenoms = new Map();
+    let _fishTickIdx = 0;
+    const _fAtivo = (f) => f.alive && !f.hookedBy;
+    const _fRaio = (f) => f.r + 2;
+    const _fColidir = (f1, f2) => {
+        manterPeixeNaAgua(f1, sim.layout, false);
+        manterPeixeNaAgua(f2, sim.layout, false);
+    };
 
     function criarPeixe(opts = {}) {
         const isBaby = Boolean(opts.isBaby);
         const now = opts.now || Date.now();
-        const emRioGrande = opts.x === undefined ? (Math.random() < 0.82) : true;
-        const posAgua = opts.x !== undefined ? { x: opts.x, y: opts.y, big: true } : pontoAleatorioNaAgua(Math.random, sim.layout, emRioGrande);
-        let genes = opts.genes || sortearGenes(RACAS_PEIXE);
-        if (!opts.genes && !posAgua.big && genes.ag) {
-            // Mini-rios ficam com poucos peixes e menores (sem grandes predadores)
+        const filtroAgua = opts.filtro || (opts.x === undefined ? (Math.random() < 0.80) : true);
+        const posAgua = opts.x !== undefined
+            ? { x: opts.x, y: opts.y, big: true, cold: pontoNoBiomaFrio(sim.layout, opts.x, opts.y), swamp: pontoEmPantano(sim.layout, opts.x, opts.y) }
+            : pontoAleatorioNaAgua(Math.random, sim.layout, filtroAgua);
+        const ehFrio = Boolean(posAgua.cold || pontoNoBiomaFrio(sim.layout, posAgua.x, posAgua.y));
+        const ehPantano = Boolean(posAgua.swamp || pontoEmPantano(sim.layout, posAgua.x, posAgua.y));
+        const poolPeixe = ehFrio ? RACAS_PEIXE_FRIO : (ehPantano ? RACAS_PEIXE_PANTANO : RACAS_PEIXE);
+        let genes = opts.genes || sortearGenes(poolPeixe);
+        if (!opts.genes && !posAgua.big && !ehFrio && !ehPantano && genes.ag) {
+            // Mini-rios temperados ficam com poucos peixes e menores (sem grandes predadores)
             genes = sortearGenes(RACAS_PEIXE.slice(0, 3));
         }
         const cor = opts.color || genes.b;
         const iqP = genes.iq ?? 0.5;
         const szP = genes.sz || 1;
-        const hpAdulto = genes.ag
-            ? Math.round(55 + szP * 18)
-            : (genes.f1 === 3 || iqP >= 0.70)
-                ? Math.round(45 + szP * 14)
-                : (iqP >= 0.35 || szP >= 1.05)
-                    ? Math.round(32 + szP * 10)
-                    : Math.round(22 + szP * 6);
-        const hpPeixe = isBaby ? 18 : hpAdulto;
+        const spP = genes.sp || 1;
+        const isGoldenPred = Boolean(opts.isGoldenPred);
+        const isGiantPeaceful = Boolean(opts.isGiantPeaceful);
+        const formaFinal = opts.forma !== undefined ? opts.forma : genes.f1;
+        const isSpikyFish = Boolean(opts.isSpikyFish || formaFinal === 6);
+        const hpAdulto = isGiantPeaceful
+            ? 145
+            : (isGoldenPred
+                ? 108
+                : (isSpikyFish
+                    ? Math.round(28 + szP * 8) // mais fraco que piranhas (~76)
+                    : (genes.ag
+                        ? Math.round(55 + szP * 22)
+                        : (genes.f1 === 3 || genes.f1 === 5 || iqP >= 0.70)
+                            ? Math.round(44 + szP * 18)
+                            : (iqP >= 0.35 || szP >= 1.05)
+                                ? Math.round(30 + szP * 12)
+                                : Math.round(18 + szP * 8))));
+        const hpPeixe = isBaby ? (isGiantPeaceful ? 36 : (isGoldenPred ? 28 : (isSpikyFish ? 14 : 18))) : hpAdulto;
+        const adultR = isSpikyFish ? Math.round(11 * Math.max(0.85, szP)) : Math.round(13 * Math.max(0.85, Math.min(1.32, szP)));
         sim.fish.push({
             id: "f_" + (sim.nextEntityId++),
             x: posAgua.x,
             y: posAgua.y,
-            r: isBaby ? 8 : 13, hp: hpPeixe, maxHp: hpPeixe, adultMaxHp: hpAdulto, angle: Math.random() * Math.PI * 2,
+            r: isBaby ? 8 : adultR, adultR, hp: hpPeixe, maxHp: hpPeixe, adultMaxHp: hpAdulto, angle: Math.random() * Math.PI * 2,
+            isGoldenPred,
+            isGiantPeaceful,
+            isSpikyFish,
+            noBreed: Boolean(opts.noBreed || isGoldenPred || isGiantPeaceful),
+            dropCount: opts.dropCount || ((isGoldenPred || isGiantPeaceful) ? 2 : 1),
             color: cor,
             pele: opts.pele !== undefined ? opts.pele : Math.floor(Math.random() * 3),
             forma: opts.forma !== undefined ? opts.forma : genes.f1,
             genes,
+            speedMult: spP,
             iq: genes.iq ?? 0.5,
             aggro: genes.ag ? 1 : 0,
             biteCooldown: 0,
@@ -172,7 +219,7 @@ export function criarPeixesSim(ctx) {
         }
         for (const f of sim.fish) {
             if (f.isBaby && now >= f.growAt) {
-                f.isBaby = false; f.r = 13; f.nurseryX = null; f.nurseryY = null;
+                f.isBaby = false; f.r = f.adultR || 13; f.nurseryX = null; f.nurseryY = null;
                 f.maxHp = f.adultMaxHp || 40;
                 f.hp = f.maxHp;
             }
@@ -184,7 +231,7 @@ export function criarPeixesSim(ctx) {
         // Peixes (10s perto -> pais escolhem vitória-régia ou alga e regeneram parte do HP ao acasalar)
         processarNamoro(
             sim.fish, MAX_FISH, 110, 90000, 0.85,
-            (f) => f.alive && !f.isBaby && !f.hookedBy,
+            (f) => f.alive && !f.isBaby && !f.hookedBy && !f.noBreed,
             (mae, pai) => {
                 if (mae.maxHp) mae.hp = Math.min(mae.maxHp, (mae.hp || mae.maxHp) + 15);
                 if (pai.maxHp) pai.hp = Math.min(pai.maxHp, (pai.hp || pai.maxHp) + 15);
@@ -193,7 +240,12 @@ export function criarPeixesSim(ctx) {
                 else if (mae.forma === 4 && pai.forma === 4) formaFilho = 4;
                 else formaFilho = Math.random() < 0.5 ? mae.forma : pai.forma;
                 const donoPele = Math.random() < 0.5 ? mae : pai;
-                const qtd = Math.random() < 0.55 ? 1 : 2;
+
+                const cruzPiranhaTraira = (ehPiranhaPeixe(mae) && ehTrairaPeixe(pai)) || (ehTrairaPeixe(mae) && ehPiranhaPeixe(pai));
+                const cruzGigante = !cruzPiranhaTraira && ehGrandePassivoPeixe(mae) && ehGrandePassivoPeixe(pai);
+                const nasceDourado = cruzPiranhaTraira && Math.random() < 0.24;
+                const nasceGigante = !nasceDourado && cruzGigante && Math.random() < 0.18;
+                const qtd = (nasceDourado || nasceGigante) ? 1 : (Math.random() < 0.55 ? 1 : 2);
 
                 // Os pais escolhem uma vitória-régia ou alga próxima para os filhotes ficarem protegidos
                 let abrigo = null, menorD = 1100;
@@ -207,18 +259,30 @@ export function criarPeixesSim(ctx) {
                 const ny = abrigo ? abrigo.y : mae.y;
 
                 for (let k = 0; k < qtd && sim.fish.length < MAX_FISH; k++) {
-                    const genesFilho = herdarGenes(mae.genes, pai.genes, RACAS_PEIXE);
-                    if ((mae.forma === 3 && pai.forma === 3) || (mae.forma === 4 && pai.forma === 4)) {
+                    let genesFilho = herdarGenes(mae.genes, pai.genes, RACAS_PEIXE);
+                    let peleFilho = donoPele.pele;
+                    if (nasceDourado) {
+                        genesFilho = { b: "#ffd54f", s: "#ff8f00", pt: 5, f1: 3, f2: 1, ey: "#ff1744", sz: 1.14, sp: 1.24, iq: 0.94, ag: 1 };
+                        formaFilho = 3;
+                        peleFilho = 2;
+                    } else if (nasceGigante) {
+                        genesFilho = { ...genesFilho, pt: 5, f1: 3, f2: 3, sz: 1.32, sp: 0.72, iq: 0.95, ag: 0 };
+                        formaFilho = 3;
+                    } else if ((mae.forma === 3 && pai.forma === 3) || (mae.forma === 4 && pai.forma === 4)) {
                         genesFilho.f1 = formaFilho;
                     } else {
                         formaFilho = genesFilho.f1;
                     }
                     criarPeixe({
                         isBaby: true,
+                        isGoldenPred: nasceDourado,
+                        isGiantPeaceful: nasceGigante,
+                        noBreed: nasceDourado || nasceGigante,
+                        dropCount: (nasceDourado || nasceGigante) ? 2 : 1,
                         x: mae.x + (Math.random() - 0.5) * 24,
                         y: mae.y + (Math.random() - 0.5) * 24,
                         nurseryX: nx, nurseryY: ny,
-                        forma: formaFilho, pele: donoPele.pele, color: genesFilho.b, genes: genesFilho,
+                        forma: formaFilho, pele: peleFilho, color: genesFilho.b, genes: genesFilho,
                         motherId: mae.id, fatherId: pai.id, now
                     });
                 }
@@ -229,9 +293,12 @@ export function criarPeixesSim(ctx) {
     // IA por tick (env: now, dt, vivos)
     function tick(env) {
         const { now, dt, vivos } = env;
+        const faseScan = (_fishTickIdx = (_fishTickIdx + 1) & 3);
         // 🐟 PEIXES (filhotes nas algas/vitórias-régias, predadores caçando às vezes com cansaço e fuga)
-        const cacadosPor = new Map();
-        const predatorFish = [];
+        _cacadosPor.clear();
+        _predatorFish.length = 0;
+        const cacadosPor = _cacadosPor;
+        const predatorFish = _predatorFish;
         for (let fi = 0; fi < sim.fish.length; fi++) {
             const pred = sim.fish[fi];
             if (!pred.alive || !pred.aggro) continue;
@@ -239,18 +306,56 @@ export function criarPeixesSim(ctx) {
             if (pred.huntTargetId) cacadosPor.set(pred.huntTargetId, pred);
         }
 
-        for (const f of sim.fish) {
+        for (let fi = 0; fi < sim.fish.length; fi++) {
+            const f = sim.fish[fi];
             if (!f.alive) continue;
+            const tomouDano = f._prevHp !== undefined && f.hp < f._prevHp;
+            f._prevHp = f.hp;
             if (f.biteCooldown > 0) f.biteCooldown -= dt;
             if (f.stamina === undefined) f.stamina = 100;
             const iq = f.iq ?? (f.genes?.iq ?? 0.5);
 
-            let dP = Infinity, pP = null, pPid = null;
+            // ⚡ Peixe Gigante Passivo: solta descarga elétrica quando sofre dano
+            if (f.isGiantPeaceful && !f.isBaby && tomouDano && now >= (f.shockCdAt || 0)) {
+                f.shockCdAt = now + 3200;
+                f.shockUntil = now + 850;
+                f.isBoosting = true;
+                f.boostUntil = now + 850;
+                for (let vi = 0; vi < vivos.length; vi++) {
+                    const p = vivos[vi][1];
+                    if (p.inCabin) continue;
+                    const dx = p.x - f.x, dy = p.y - f.y;
+                    if (dx * dx + dy * dy < 27225) { // 165px
+                        emit("take-damage", {
+                            targetId: vivos[vi][0], damage: 12,
+                            knockAngle: Math.atan2(dy, dx), knockForce: 7,
+                            fromFish: true, fromElectric: true
+                        });
+                    }
+                }
+                for (let pi = 0; pi < predatorFish.length; pi++) {
+                    const pr = predatorFish[pi];
+                    const dx = pr.x - f.x, dy = pr.y - f.y;
+                    if (dx * dx + dy * dy < 27225) {
+                        pr.hp -= 20;
+                        pr.angle = Math.atan2(dy, dx);
+                        pr.isBoosting = true; pr.boostUntil = now + 600;
+                        if (pr.hp <= 0) {
+                            pr.hp = 0; pr.alive = false;
+                            emit("entity-killed", { kind: "fish", id: pr.id, killerId: null, x: pr.x, y: pr.y, isBaby: Boolean(pr.isBaby), itemId: itemDoPeixe(pr) });
+                        }
+                    }
+                }
+            }
+
+            let dP2 = Infinity, pP = null, pPid = null;
             for (let i = 0; i < vivos.length; i++) {
                 const p = vivos[i][1];
-                const d2 = Math.hypot(p.x - f.x, p.y - f.y);
-                if (d2 < dP) { dP = d2; pP = p; pPid = vivos[i][0]; }
+                const dx = p.x - f.x, dy = p.y - f.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < dP2) { dP2 = d2; pP = p; pPid = vivos[i][0]; }
             }
+            const dP = pP ? Math.sqrt(dP2) : Infinity;
 
             if (f.hookedBy) {
                 const dono = sim.players[f.hookedBy];
@@ -269,11 +374,83 @@ export function criarPeixesSim(ctx) {
             let cacandoJogador = false;
             let cacandoPeixe = false;
             let fugindoPredador = false;
+            let fugindoVidaBaixa = false;
+            let spikyAtivo = false;
             let inspecionando = false;
             let velDesejada = 1.25;
 
-            // 1) Peixe predador (Piranha / Traíra) ataca jogador dentro da água OU caça outro peixe de vez em quando
-            if (f.aggro && !f.isBaby) {
+            // 🐡 Peixe-Espinho do Pântano: se assustado (dano ou perto), foge inflando espinhos, volta para morder com veneno e foge de novo
+            if (f.isSpikyFish && !f.isBaby) {
+                if ((tomouDano || (pP && !pP.inCabin && dP < 125)) && !f.spikyMode && now >= (f.spikyCdAt || 0)) {
+                    f.spikyMode = "flee";
+                    f.spikyUntil = now + 1100;
+                    f.spikyTargetPid = pPid;
+                    f.spiked = true;
+                }
+                if (f.spikyMode) {
+                    const alvoS = f.spikyTargetPid ? sim.players[f.spikyTargetPid] : pP;
+                    if (!alvoS || alvoS.dead || alvoS.inCabin) {
+                        f.spikyMode = null;
+                        f.spiked = false;
+                    } else if (f.spikyMode === "flee") {
+                        spikyAtivo = true;
+                        f.spiked = true;
+                        const angF = Math.atan2(f.y - alvoS.y, f.x - alvoS.x);
+                        virarPeixe(f, angF, dt, 0.24);
+                        velDesejada = 4.2;
+                        if (now >= f.spikyUntil) {
+                            f.spikyMode = f.spikyHitDone ? null : "strike";
+                            f.spikyUntil = now + 3200;
+                            if (!f.spikyMode) { f.spiked = false; f.spikyHitDone = false; f.spikyCdAt = now + 3500; }
+                        }
+                    } else if (f.spikyMode === "strike") {
+                        spikyAtivo = true;
+                        f.spiked = true;
+                        const dxs = alvoS.x - f.x, dys = alvoS.y - f.y;
+                        const ds = Math.sqrt(dxs * dxs + dys * dys);
+                        if (ds > 340 || now >= f.spikyUntil) {
+                            f.spikyMode = null; f.spiked = false; f.spikyCdAt = now + 2500;
+                        } else {
+                            const angA = Math.atan2(dys, dxs);
+                            virarPeixe(f, angA, dt, 0.22);
+                            velDesejada = 4.1;
+                            if (ds < f.r + 22) {
+                                emit("take-damage", {
+                                    targetId: f.spikyTargetPid || pPid, damage: 3,
+                                    knockAngle: angA, knockForce: 4,
+                                    fromFish: true, fromFishVenom: true
+                                });
+                                const vPid = f.spikyTargetPid || pPid;
+                                let v = _fishVenoms.get(vPid);
+                                if (!v) { v = { stacks: 0, until: 0, nextTick: 0 }; _fishVenoms.set(vPid, v); }
+                                v.stacks = Math.min(3, v.stacks + 1);
+                                v.until = now + 3600;
+                                if (!v.nextTick || v.nextTick < now) v.nextTick = now + 1100;
+                                f.spikyHitDone = true;
+                                f.spikyMode = "flee";
+                                f.spikyUntil = now + 1700;
+                            }
+                        }
+                    }
+                } else {
+                    f.spiked = false;
+                }
+            }
+
+            // Peixe Dourado Predador: somente ele foge ao ficar abaixo de 40% da vida
+            if (f.isGoldenPred && !f.isBaby && f.hp < (f.maxHp || 108) * 0.40 && pP && dP < 420) {
+                fugindoVidaBaixa = true;
+                f.huntTargetId = null;
+                f.refuseUntil = now + 4000;
+                virarPeixe(f, Math.atan2(f.y - pP.y, f.x - pP.x), dt, 0.22);
+                if (!f.isBoosting && dP < 220 && now - f.lastBoost > 1800) {
+                    f.isBoosting = true; f.boostUntil = now + 650; f.lastBoost = now;
+                }
+                velDesejada = 4.6;
+            }
+
+            // 1) Peixe predador (Piranha / Traíra / Dourado) ataca jogador dentro da água OU caça outro peixe de vez em quando
+            if (f.aggro && !f.isBaby && !fugindoVidaBaixa) {
                 if (pP && isInRiver(pP.x, pP.y) && dP < 310) {
                     cacandoJogador = true;
                     f.huntTargetId = null;
@@ -283,26 +460,32 @@ export function criarPeixesSim(ctx) {
                         f.isBoosting = true; f.boostUntil = now + 550; f.lastBoost = now;
                     }
                     if (dP < f.r + 22 && f.biteCooldown <= 0) {
-                        f.biteCooldown = 110;
+                        f.biteCooldown = f.isGoldenPred ? 90 : 110;
                         f.isBoosting = false;
-                        const dano = (f.genes?.sz || 1) > 1.05 ? 7 : 4;
+                        const dano = f.isGoldenPred ? 10 : ((f.genes?.sz || 1) > 1.05 ? 7 : 4);
                         emit("take-damage", { targetId: pPid, damage: dano, knockAngle: angP, knockForce: 5, fromFish: true });
                         f.angle = angP + Math.PI + (Math.random() - 0.5) * 0.8;
                     }
                 } else {
-                    // Procura primeiro filhotes de animais (coelho/onça) que entraram na água!
-                    let filhoteAgua = null, mdFil = 280, filKind = null;
-                    for (let ai = 0; ai < sim.animals.length; ai++) {
-                        const a = sim.animals[ai];
-                        if (!a.alive || a.isInHole || !a.isBaby || !isInRiver(a.x, a.y)) continue;
-                        const d = Math.hypot(a.x - f.x, a.y - f.y);
-                        if (d < mdFil) { mdFil = d; filhoteAgua = a; filKind = "animal"; }
-                    }
-                    for (let ji = 0; ji < sim.jaguars.length; ji++) {
-                        const j = sim.jaguars[ji];
-                        if (!j.alive || !j.isBaby || !isInRiver(j.x, j.y)) continue;
-                        const d = Math.hypot(j.x - f.x, j.y - f.y);
-                        if (d < mdFil) { mdFil = d; filhoteAgua = j; filKind = "jaguar"; }
+                    // Procura primeiro filhotes de animais (coelho/onça) que entraram na água (a cada 4 ticks)
+                    let filhoteAgua = null, mdFil = 280, mdFil2 = 78400, filKind = null;
+                    if (!f.huntTargetId && (fi & 3) === faseScan) {
+                        for (let ai = 0; ai < sim.animals.length; ai++) {
+                            const a = sim.animals[ai];
+                            if (!a.alive || !a.isBaby || a.isInHole) continue;
+                            const dx = a.x - f.x, dy = a.y - f.y;
+                            if (Math.abs(dx) >= mdFil || Math.abs(dy) >= mdFil) continue;
+                            const d2 = dx * dx + dy * dy;
+                            if (d2 < mdFil2 && isInRiver(a.x, a.y)) { mdFil2 = d2; mdFil = Math.sqrt(d2); filhoteAgua = a; filKind = "animal"; }
+                        }
+                        for (let ji = 0; ji < sim.jaguars.length; ji++) {
+                            const j = sim.jaguars[ji];
+                            if (!j.alive || !j.isBaby) continue;
+                            const dx = j.x - f.x, dy = j.y - f.y;
+                            if (Math.abs(dx) >= mdFil || Math.abs(dy) >= mdFil) continue;
+                            const d2 = dx * dx + dy * dy;
+                            if (d2 < mdFil2 && isInRiver(j.x, j.y)) { mdFil2 = d2; mdFil = Math.sqrt(d2); filhoteAgua = j; filKind = "jaguar"; }
+                        }
                     }
                     if (filhoteAgua) {
                         cacandoJogador = true;
@@ -323,8 +506,8 @@ export function criarPeixesSim(ctx) {
                             }
                         }
                     } else {
-                    // Procura um peixe não-predador de vez em quando para se alimentar
-                    if (!f.huntTargetId && !f.exhausted && f.stamina > 50 && now >= (f.nextHuntAt || 0)) {
+                    // Procura um peixe não-predador de vez em quando para se alimentar (a cada 4 ticks)
+                    if (!f.huntTargetId && !f.exhausted && f.stamina > 50 && now >= (f.nextHuntAt || 0) && (fi & 3) === faseScan) {
                         let melhor = null, md = 310;
                         for (let qi = 0; qi < sim.fish.length; qi++) {
                             const q = sim.fish[qi];
@@ -374,16 +557,20 @@ export function criarPeixesSim(ctx) {
             }
 
             // 2) Peixe não-predador foge do predador até escapar ou cansar
-            if (!f.aggro) {
+            if (!f.aggro && !spikyAtivo) {
                 const cacador = cacadosPor.get(f.id) || null;
                 let amPred = cacador;
                 let dAm = amPred ? Math.hypot(amPred.x - f.x, amPred.y - f.y) : Infinity;
-                if (!amPred) {
+                if (!amPred && (fi & 3) === faseScan) {
                     for (let pi = 0; pi < predatorFish.length; pi++) {
                         const p = predatorFish[pi];
                         if (Math.abs(p.x - f.x) >= 170 || Math.abs(p.y - f.y) >= 170) continue;
                         const dp2 = Math.hypot(p.x - f.x, p.y - f.y);
                         if (dp2 < 170 && dp2 < dAm) { dAm = dp2; amPred = p; }
+                    }
+                    if (amPred) {
+                        f._predFleeAng = Math.atan2(f.y - amPred.y, f.x - amPred.x);
+                        f._predFleeUntil = now + 260;
                     }
                 }
                 if (amPred && dAm < 340) {
@@ -397,6 +584,10 @@ export function criarPeixesSim(ctx) {
                     } else {
                         velDesejada = 2.0; // cansou: corre risco de ser devorado!
                     }
+                } else if (now < (f._predFleeUntil || 0)) {
+                    fugindoPredador = true;
+                    virarPeixe(f, f._predFleeAng, dt, 0.20);
+                    velDesejada = f.exhausted ? 2.0 : 5.2;
                 }
             }
 
@@ -433,8 +624,9 @@ export function criarPeixesSim(ctx) {
 
             // 4) Reação ao anzol e fuga do jogador (só para peixes próximos do jogador)
             if (dP <= 1050) {
-                if (!cacandoJogador && !cacandoPeixe && !fugindoPredador && !f.isBaby && now >= f.refuseUntil) {
-                    for (const [pid, p] of vivos) {
+                if (!cacandoJogador && !cacandoPeixe && !fugindoPredador && !fugindoVidaBaixa && !spikyAtivo && !f.isBaby && now >= f.refuseUntil) {
+                    for (let vi = 0; vi < vivos.length; vi++) {
+                        const pid = vivos[vi][0], p = vivos[vi][1];
                         if (!p.hook) { p.fishOn = null; continue; }
                         if (p.fishOn) continue;
                         const dA = Math.hypot(f.x - p.hook.x, f.y - p.hook.y);
@@ -475,14 +667,14 @@ export function criarPeixesSim(ctx) {
                     }
                 }
 
-                const raioFuga = 110 + iq * 125;
-                if (!cacandoJogador && !cacandoPeixe && !fugindoPredador && !inspecionando && pP && dP < raioFuga) {
+                const raioFuga = 68 + iq * 72;
+                if (!cacandoJogador && !cacandoPeixe && !fugindoPredador && !fugindoVidaBaixa && !spikyAtivo && !inspecionando && pP && dP < raioFuga) {
                     const angFuga = Math.atan2(f.y - pP.y, f.x - pP.x);
                     virarPeixe(f, angFuga, dt, 0.14);
-                    if (iq > 0.6 && !f.isBoosting && now - f.lastBoost > 3000) {
-                        f.isBoosting = true; f.boostUntil = now + 500; f.lastBoost = now;
+                    if (iq > 0.6 && dP < 82 && !f.isBoosting && now - f.lastBoost > 3200) {
+                        f.isBoosting = true; f.boostUntil = now + 450; f.lastBoost = now;
                     }
-                    velDesejada = 2.5 + iq * 1.8;
+                    velDesejada = 2.0 + iq * 1.2;
                 }
 
                 if (pP && dP < f.r + 20 && dP > 0) {
@@ -495,17 +687,34 @@ export function criarPeixesSim(ctx) {
                 if (inspecionando) velDesejada = 1.8;
             }
 
-            const v = f.isBoosting ? 8.5 : (cacandoJogador ? 4.2 : velDesejada);
+            const v = (f.isBoosting ? 8.5 : (cacandoJogador ? 4.2 : velDesejada)) * (f.speedMult || 1) * (f.isBaby ? 0.78 : 1);
             f.x += Math.cos(f.angle) * v * dt;
             f.y += Math.sin(f.angle) * v * dt;
             manterPeixeNaAgua(f, sim.layout, true);
         }
 
+     // Pulsos de veneno do Peixe-Espinho do Pântano
+     if (_fishVenoms.size > 0) {
+         for (const [pid, v] of _fishVenoms) {
+             const p = sim.players[pid];
+             if (!p || p.dead || p.inCabin || now >= v.until) {
+                 _fishVenoms.delete(pid);
+                 continue;
+             }
+             if (now >= v.nextTick) {
+                 v.nextTick = now + 1100;
+                 emit("take-damage", {
+                     targetId: pid,
+                     damage: v.stacks >= 2 ? 2 : 1,
+                     fromFish: true,
+                     fromFishVenom: true
+                 });
+             }
+         }
+     }
+
      // Colisão suave entre peixes (via Sweep-and-Prune, mantendo todos dentro da água)
-     resolverColisoesGrupo(sim.fish, (f) => f.alive && !f.hookedBy, (f) => f.r + 2, 0.4, null, (f1, f2) => {
-         manterPeixeNaAgua(f1, sim.layout, false);
-         manterPeixeNaAgua(f2, sim.layout, false);
-     });
+     resolverColisoesGrupo(sim.fish, _fAtivo, _fRaio, 0.4, null, _fColidir);
     }
 
     return { criarPeixe, crescer, reproduzir, tick };

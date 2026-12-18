@@ -6,23 +6,39 @@ export const CELULA_AOI = 600;       // tamanho da célula que agrupa jogadores
 export const RAIO_ENTIDADES = 1600;  // alcance mínimo garantido em cada eixo (pássaros/peixes usam 1300)
 
 const LISTAS = ["zombies", "wolves", "jaguars", "animals", "pocoes"];
+const _gruposMap = new Map();
+const _gruposPool = [];
+const _gruposAtivos = [];
+const _snapPool = { zombies: [], wolves: [], jaguars: [], animals: [], pocoes: [] };
 
-// Agrupa os jogadores pela célula em que estão
+// Agrupa os jogadores pela célula em que estão (com reuso de buffers para evitar GC na Pi 3)
 export function agruparPorCelula(players, tamanho = CELULA_AOI) {
-    const grupos = new Map();
+    _gruposMap.clear();
+    _gruposAtivos.length = 0;
+    let poolIdx = 0;
     for (const pid in players) {
         const p = players[pid];
         const col = Math.floor(p.x / tamanho);
         const lin = Math.floor(p.y / tamanho);
         const chave = col * 100000 + lin;
-        let g = grupos.get(chave);
+        let g = _gruposMap.get(chave);
         if (!g) {
-            g = { cx: (col + 0.5) * tamanho, cy: (lin + 0.5) * tamanho, ids: [] };
-            grupos.set(chave, g);
+            g = _gruposPool[poolIdx];
+            if (!g) {
+                g = { cx: 0, cy: 0, ids: [] };
+                _gruposPool[poolIdx] = g;
+            } else {
+                g.ids.length = 0;
+            }
+            poolIdx++;
+            g.cx = (col + 0.5) * tamanho;
+            g.cy = (lin + 0.5) * tamanho;
+            _gruposMap.set(chave, g);
+            _gruposAtivos.push(g);
         }
         g.ids.push(pid);
     }
-    return grupos.values();
+    return _gruposAtivos;
 }
 
 // Recorta o snapshot completo em volta de (cx, cy).
@@ -30,11 +46,11 @@ export function agruparPorCelula(players, tamanho = CELULA_AOI) {
 // `sempreVisiveis` = Set de ids enviados a qualquer distância (chefes).
 export function filtrarSnapshot(snap, cx, cy, sempreVisiveis = null, folga = CELULA_AOI / 2) {
     const alcance = RAIO_ENTIDADES + folga;
-    const saida = {};
     for (let li = 0; li < LISTAS.length; li++) {
         const nome = LISTAS[li];
         const origem = snap[nome] || [];
-        const destino = [];
+        const destino = _snapPool[nome];
+        destino.length = 0;
         for (let i = 0; i < origem.length; i++) {
             const e = origem[i];
             if ((Math.abs(e.x - cx) <= alcance && Math.abs(e.y - cy) <= alcance) ||
@@ -42,9 +58,8 @@ export function filtrarSnapshot(snap, cx, cy, sempreVisiveis = null, folga = CEL
                 destino.push(e);
             }
         }
-        saida[nome] = destino;
     }
-    return saida;
+    return _snapPool;
 }
 
 const _chefesIds = new Set();

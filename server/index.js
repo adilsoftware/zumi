@@ -7,11 +7,39 @@ import { MAP, MAX_PLAYERS_PER_ROOM } from "../shared/constants.js";
 import { createWorldSim } from "../shared/sim/worldSim.js";
 import { limparTextoChat, validarENormalizarNome, validarNomeCla, validarTagCla } from "../src/net/nameFilter.js";
 import { agruparPorCelula, filtrarSnapshot, idsDeChefes, idsPerto } from "./interesse.js";
+import {
+    acharEntidadeSim,
+    alcanceMaxPorArma,
+    aplicarHeadersSeguranca,
+    aplicarProtecaoSocket,
+    arcoTemVisaoLivre,
+    armaDoJogador,
+    atualizarMovimentoSeguro,
+    capSessoesDesconectadas,
+    checkRate,
+    checkRateHttp,
+    idSeguro,
+    limitarDanoPorArma,
+    podeAtualizarCorEstrutura,
+    podeDestruirEstrutura,
+    podeMinerarRecurso,
+    registrarConexaoIP,
+    registrarDanoServidor,
+    registrarStrikeCheat,
+    sanitizarClientEvent,
+    sanitizarSlotsBau,
+    validarCooldownMelee,
+    validarDanoEstrutura,
+    validarDanoRecurso,
+    validarEstruturaColocada
+} from "./seguranca.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+aplicarHeadersSeguranca(app);
+
 const server = http.createServer(app);
 
 const distPath = path.join(__dirname, "../dist");
@@ -24,6 +52,7 @@ app.use(express.static(distPath, {
 
 const io = new Server(server, {
     cors: { origin: "*", methods: ["GET", "POST"] },
+    maxHttpBufferSize: 16 * 1024, // 16 KB máx por pacote para proteger a RAM da Pi 3
     perMessageDeflate: false,
     pingInterval: 20000,
     pingTimeout: 45000,
@@ -50,12 +79,20 @@ function sanitizeRoomId(raw) {
     return "brasil";
 }
 
-function getRoom(serverId = "brasil") {
+const MAX_PRIVATE_PER_IP = 2;
+function getRoom(serverId = "brasil", creatorIp = null) {
     const id = sanitizeRoomId(serverId);
     if (!Object.hasOwn(rooms, id)) {
         if (id.startsWith("priv_")) {
-            const privateCount = Object.keys(rooms).filter(k => k.startsWith("priv_")).length;
-            if (privateCount >= MAX_PRIVATE_ROOMS) return null;
+            const privList = Object.keys(rooms).filter(k => k.startsWith("priv_"));
+            if (privList.length >= MAX_PRIVATE_ROOMS) return null;
+            if (creatorIp) {
+                let doIp = 0;
+                for (let i = 0; i < privList.length; i++) {
+                    if (rooms[privList[i]]?.creatorIp === creatorIp) doIp++;
+                }
+                if (doIp >= MAX_PRIVATE_PER_IP) return null;
+            }
         }
         const seed = Math.floor(100000 + Math.random() * 899999);
         const sim = createWorldSim({
@@ -66,12 +103,15 @@ function getRoom(serverId = "brasil") {
                 }
                 // eventos com targetId (dano, prisão da onça, peixe mordendo...) vão só para o jogador alvo
                 if (payload && payload.targetId !== undefined) {
+                    if (ev === "take-damage" && rooms[id]?.players?.[payload.targetId]) {
+                        registrarDanoServidor(rooms[id].players[payload.targetId], payload.damage);
+                    }
                     const sock = io.sockets.sockets.get(payload.targetId);
                     if (sock) sock.emit(ev, payload);
                     return;
                 }
-                // rugidos/mordidas de onça são locais: só quem está perto precisa ouvir
-                if (ev === "jaguar-event") {
+                // rugidos/mordidas de onça, capivara e jacaré são locais: só quem está perto precisa ouvir
+                if (ev === "jaguar-event" || ev === "fauna-event") {
                     const perto = idsPerto(rooms[id]?.players, payload.x, payload.y);
                     if (perto.length) io.to(perto).emit(ev, payload); // lista vazia enviaria para TODOS
                     return;
@@ -81,12 +121,15 @@ function getRoom(serverId = "brasil") {
         });
         rooms[id] = {
             id,
+            creatorIp,
             sim,
             players: sim.players,
+            spectators: Object.create(null),
             clans: {},
             clanReqAt: {},
             chestLocks: {},
             disconnectedSessions: {},
+            nextPlayerNum: 0,
             lastTick: Date.now(),
             emptySince: null
         };
@@ -96,14 +139,30 @@ function getRoom(serverId = "brasil") {
     return rooms[id];
 }
 
+function getLimiteSala(roomId, room = null) {
+    if (String(roomId).startsWith("priv_")) return 12;
+    const tetoBase = Math.min(25, MAX_PLAYERS_PER_ROOM || 25);
+    if (!room) return tetoBase;
+    const avgMs = room._avgStepMs || 0;
+    const zCount = room.sim ? room.sim.zombies.length : 0;
+    const pCount = room.players ? Object.keys(room.players).length : 0;
+    if (avgMs > 24 || zCount > 210) return 20;
+    if (pCount >= 20 && avgMs < 14 && zCount < 150) return 30;
+    return tetoBase;
+}
+
 app.get("/api/servers", (req, res) => {
+    if (!checkRateHttp(req, 30, 10000)) {
+        res.status(429).json({ error: "Too many requests" });
+        return;
+    }
     res.setHeader("Access-Control-Allow-Origin", "*");
     const info = {};
     for (const id of PUBLIC_SERVERS) {
         const r = Object.hasOwn(rooms, id) ? rooms[id] : null;
         info[id] = {
             players: r ? Object.keys(r.players).length : 0,
-            max: MAX_PLAYERS_PER_ROOM
+            max: getLimiteSala(id, r)
         };
     }
     res.json(info);
@@ -185,23 +244,84 @@ function limparEstadoJogadorNaSala(room, socketId) {
     if (limparPedidosDoJogador(room, socketId)) emitirClas(room);
 }
 
-io.on("connection", (socket) => {
-    console.log("NOVA CONEXÃO:", socket.id);
+function removerEspectador(socket) {
+    const specRoomId = socket.data.spectateRoomId;
+    if (!specRoomId) return;
+    const oldSpecRoom = rooms[specRoomId];
+    if (oldSpecRoom?.spectators) delete oldSpecRoom.spectators[socket.id];
+    if (socket.data.roomId !== specRoomId) socket.leave(specRoomId);
+    socket.data.spectateRoomId = null;
+}
 
-    // um cliente mandando `null` não passa pelo "= {}" dos handlers e derrubaria o servidor
-    socket.use((packet, next) => {
-        if (packet[1] === null) packet[1] = undefined;
-        next();
+io.on("connection", (socket) => {
+    if (!registrarConexaoIP(socket)) return;
+    console.log("NOVA CONEXÃO:", socket.id);
+    aplicarProtecaoSocket(socket);
+
+    // Anti-Ghost-Socket: desconecta sockets ociosos que não entraram nem espectam em 15s
+    const idleGuard = setTimeout(() => {
+        if (!socket.data.roomId && !socket.data.spectateRoomId) socket.disconnect(true);
+    }, 15000);
+    socket.once("disconnect", () => clearTimeout(idleGuard));
+
+    // 🎥 Espectador da tela inicial: só assiste ao mundo real do servidor selecionado (sem corpo, sem vaga e sem agro)
+    socket.on("spectate-server", (data = {}) => {
+        if (!data || typeof data !== "object" || !checkRate(socket, "spectate", 6, 10000)) return;
+        const reqId = String(data.serverId || "brasil").trim().toLowerCase();
+        const safeId = PUBLIC_SERVERS.has(reqId) ? reqId : "brasil";
+        const room = getRoom(safeId);
+        if (!room) return;
+        if (socket.data.roomId && rooms[socket.data.roomId]?.players[socket.id]) return;
+
+        removerEspectador(socket);
+        socket.data.spectateRoomId = room.id;
+        socket.join(room.id);
+
+        const sx = Number.isFinite(Number(data.x)) ? Math.max(0, Math.min(MAP, Number(data.x))) : 19000;
+        const sy = Number.isFinite(Number(data.y)) ? Math.max(0, Math.min(MAP, Number(data.y))) : 20000;
+        room.spectators[socket.id] = { x: sx, y: sy, _lastAt: 0 };
+
+        const sim = room.sim;
+        socket.emit("spectate-init", {
+            serverId: room.id,
+            seed: sim.seed,
+            worldTime: sim.worldTime,
+            isDay: sim.isDay,
+            dayCount: sim.dayCount,
+            isBloodMoon: sim.isBloodMoon,
+            currentMoonId: sim.currentMoonId,
+            nightTempProfile: sim.nightTempProfile,
+            weather: sim.weather,
+            structures: Object.values(sim.structures),
+            destroyedResources: Object.keys(sim.destroyedResources).map(Number),
+            pickedBushes: Object.keys(sim.pickedBushes).map(Number),
+            entities: filtrarSnapshot(sim.getEntitiesSnapshot(), sx, sy, idsDeChefes(sim), 300),
+            ...sim.getWorldExtras()
+        });
+    });
+
+    socket.on("spectator-move", (data = {}) => {
+        const specRoomId = socket.data.spectateRoomId;
+        const sp = specRoomId ? rooms[specRoomId]?.spectators?.[socket.id] : null;
+        if (!sp || !data) return;
+        const agora = Date.now();
+        if (agora - sp._lastAt < 180) return;
+        sp._lastAt = agora;
+        if (Number.isFinite(data.x)) sp.x = Math.max(0, Math.min(MAP, data.x));
+        if (Number.isFinite(data.y)) sp.y = Math.max(0, Math.min(MAP, data.y));
     });
 
     socket.on("join-server", (data = {}) => {
-        const room = getRoom(data.serverId || "brasil");
+        if (!data || typeof data !== "object" || !checkRate(socket, "join", 4, 15000)) return;
+        removerEspectador(socket);
+        const room = getRoom(data.serverId || "brasil", socket.data._clientIp || null);
         if (!room) {
             socket.emit("server-full", "Limite de salas privadas atingido no momento. Tente novamente em instantes!");
             return;
         }
-        if (!room.players[socket.id] && Object.keys(room.players).length >= MAX_PLAYERS_PER_ROOM) {
-            socket.emit("server-full", `Este servidor atingiu o limite de ${MAX_PLAYERS_PER_ROOM} jogadores! Escolha outra região.`);
+        const limiteSala = getLimiteSala(room.id, room);
+        if (!room.players[socket.id] && Object.keys(room.players).length >= limiteSala) {
+            socket.emit("server-full", `Este servidor atingiu o limite de ${limiteSala} jogadores! Escolha outra região.`);
             return;
         }
         const nomeSeguro = sanitizarNomeServidor(data.name);
@@ -227,11 +347,31 @@ io.on("connection", (socket) => {
         const sessionToken = (typeof data.sessionToken === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(data.sessionToken))
             ? data.sessionToken : null;
         const agora = Date.now();
+        const outrosConectados = Object.keys(room.players).some(pid => pid !== socket.id);
+        let outrasSessoes = false;
+        for (const tok in room.disconnectedSessions) {
+            if (tok !== sessionToken && agora < room.disconnectedSessions[tok].expiresAt) {
+                outrasSessoes = true;
+                break;
+            }
+        }
+        const salaSoComEsteJogador = !outrosConectados && !outrasSessoes;
+        const reinicioDoUnicoJogador = salaSoComEsteJogador && (Boolean(data.isPageReload) || !sessionToken || !room.disconnectedSessions[sessionToken]);
+
         let sessaoAntiga = null;
-        if (sessionToken && room.disconnectedSessions[sessionToken]) {
+        if (reinicioDoUnicoJogador) {
+            if (sessionToken) delete room.disconnectedSessions[sessionToken];
+            room.clans = {};
+            room.clanReqAt = {};
+            room.chestLocks = {};
+            room.nextPlayerNum = 0;
+            room.sim.resetFull();
+        } else if (sessionToken && room.disconnectedSessions[sessionToken]) {
             const cand = room.disconnectedSessions[sessionToken];
-            delete room.disconnectedSessions[sessionToken];
-            if (agora < cand.expiresAt) sessaoAntiga = cand;
+            if (!cand.ip || !socket.data._clientIp || cand.ip === socket.data._clientIp) {
+                delete room.disconnectedSessions[sessionToken];
+                if (agora < cand.expiresAt) sessaoAntiga = cand;
+            }
         }
         socket.data.sessionToken = sessionToken;
 
@@ -242,10 +382,12 @@ io.on("connection", (socket) => {
 
         if (sessaoAntiga) {
             const oldId = sessaoAntiga.oldId;
-            for (const st of Object.values(sim.structures)) {
+            for (const sid in sim.structures) {
+                const st = sim.structures[sid];
                 if (st.ownerId === oldId) st.ownerId = socket.id;
             }
-            for (const pl of Object.values(sim.plantations)) {
+            for (const plId in sim.plantations) {
+                const pl = sim.plantations[plId];
                 if (pl.ownerId === oldId) pl.ownerId = socket.id;
             }
             if (sessaoAntiga.clanId && room.clans[sessaoAntiga.clanId]) {
@@ -265,9 +407,14 @@ io.on("connection", (socket) => {
                 hp: sessaoAntiga.player.hp,
                 maxHp: sessaoAntiga.player.maxHp,
                 daysSurvived: sessaoAntiga.player.daysSurvived,
-                kills: sessaoAntiga.player.kills
+                kills: sessaoAntiga.player.kills,
+                playerNum: sessaoAntiga.player.playerNum
             };
         }
+
+        const playerNum = (restoredPlayer && restoredPlayer.playerNum)
+            ? restoredPlayer.playerNum
+            : (++room.nextPlayerNum);
 
         room.players[socket.id] = {
             x: restoredPlayer ? restoredPlayer.x : 19000,
@@ -276,14 +423,22 @@ io.on("connection", (socket) => {
             attacking: false, attackProgress: 0,
             hp: restoredPlayer ? restoredPlayer.hp : 100,
             maxHp: restoredPlayer ? restoredPlayer.maxHp : 100,
+            _serverHp: restoredPlayer ? restoredPlayer.hp : 100,
+            _healBucket: 26,
+            _serverStamina: 100,
             dead: false, hidden: false, inCabin: false,
             daysSurvived: restoredPlayer ? restoredPlayer.daysSurvived : 1,
             kills: restoredPlayer ? restoredPlayer.kills : 0,
             clanId: clanIdRestaurado, clanTag: clanTagRestaurado,
             name: nomeSeguro,
+            playerNum,
             bushSession: 0,
             stamina: 100, maxStamina: 100, exhausted: false,
-            hook: null, fishOn: null, pinnedBy: null
+            hook: null, fishOn: null, pinnedBy: null,
+            _lastMoveAt: agora,
+            _lastMovePacketAt: 0,
+            _allowFirstSpawn: true,
+            _allowTeleportUntil: 0
         };
 
         socket.emit("world-init", {
@@ -310,41 +465,21 @@ io.on("connection", (socket) => {
 
     socket.on("player-movement", (data) => {
         const room = rooms[socket.data.roomId];
-        if (!room || !room.players[socket.id] || !data) return;
-
-        const p = room.players[socket.id];
-        const estavaNoMato = Boolean(p.hidden && !p.inCabin);
-        if (Number.isFinite(data.x)) p.x = Math.max(0, Math.min(MAP, data.x));
-        if (Number.isFinite(data.y)) p.y = Math.max(0, Math.min(MAP, data.y));
-        if (Number.isFinite(data.angle)) p.angle = data.angle;
-        p.weapon = data.weapon || 0;
-        p.accessory = data.accessory || null;
-        p.coat = data.coat || null;
-        p.torchLit = Boolean(p.accessory === "torch" || p.weapon === 6 || p.weapon === "torch" || data.torchLit);
-        p.hasTorch = p.torchLit;
-        p.attacking = Boolean(data.attacking);
-        p.attackProgress = Number.isFinite(data.attackProgress) ? data.attackProgress : 0;
-        if (Number.isFinite(data.hp)) p.hp = Math.max(0, data.hp);
-        if (Number.isFinite(data.maxHp) && data.maxHp > 0) p.maxHp = data.maxHp;
-        p.dead = Boolean(data.dead);
-        p.hidden = Boolean(data.hidden);
-        p.inCabin = Boolean(data.inCabin);
-        if (p.hidden && !p.inCabin && !estavaNoMato) p.bushSession = (p.bushSession || 0) + 1;
-        if (Number.isFinite(data.stamina)) p.stamina = data.stamina;
-        if (Number.isFinite(data.maxStamina)) p.maxStamina = data.maxStamina;
-        p.exhausted = Boolean(data.exhausted);
-        p.moving = Boolean(data.moving);
-        p.hook = (data.hook && Number.isFinite(data.hook.x) && Number.isFinite(data.hook.y))
-            ? { x: data.hook.x, y: data.hook.y } : null;
-        if (Number.isFinite(data.daysSurvived)) p.daysSurvived = data.daysSurvived;
-        if (Number.isFinite(data.kills)) p.kills = data.kills;
-        if (data.name !== undefined) p.name = sanitizarNomeServidor(data.name);
+        const p = room?.players[socket.id];
+        if (!room || !p || !data || typeof data !== "object") return;
+        atualizarMovimentoSeguro(p, data, room.sim.dayCount, Date.now(), sanitizarNomeServidor, room.sim);
+        if (p._forceEliminated) {
+            p._forceEliminated = false;
+            liberarTravasBau(room, socket.id);
+            io.to(room.id).emit("player-eliminated", socket.id);
+        }
     });
 
     // 🛡️ CLÃS
     socket.on("create-clan", ({ tag, name } = {}) => {
         const room = rooms[socket.data.roomId];
         if (!room || !room.players[socket.id]) return;
+        if (!checkRate(socket, "clan", 2, 10000)) return;
 
         const resTag = validarTagCla(tag);
         if (!resTag.ok) {
@@ -360,6 +495,10 @@ io.on("connection", (socket) => {
         const nomeLimpo = resNome.name.slice(0, 14).trim();
         if (nomeLimpo.length < 2) {
             socket.emit("clan-error", "O nome do clã precisa de pelo menos 2 caracteres!");
+            return;
+        }
+        if (Object.keys(room.clans).length >= 20) {
+            socket.emit("clan-error", "Limite de clãs nesta sala atingido.");
             return;
         }
         const jaExiste = Object.values(room.clans).some(c => c.tag === tagLimpa || c.name.toLowerCase() === nomeLimpo.toLowerCase());
@@ -387,7 +526,7 @@ io.on("connection", (socket) => {
         const room = rooms[socket.data.roomId];
         const p = room?.players[socket.id];
         const clan = room?.clans[clanId];
-        if (!room || !p || !clan) return;
+        if (!room || !p || !clan || !checkRate(socket, "joinClan", 4, 10000)) return;
         if (p.clanId === clanId) return;
 
         if (!clan.requests) clan.requests = {};
@@ -427,6 +566,10 @@ io.on("connection", (socket) => {
         const tagNome = `[${clan.tag}] ${clan.name}`;
 
         if (accept && alvo) {
+            if (clan.members.length >= 12) {
+                socket.emit("clan-error", "Este clã já atingiu o limite de 12 membros.");
+                return;
+            }
             limparPedidosDoJogador(room, requesterId);
             removerDoClaAtual(room, requesterId);
             if (!clan.members.includes(requesterId)) clan.members.push(requesterId);
@@ -448,8 +591,9 @@ io.on("connection", (socket) => {
 
     socket.on("pvp-hit", (data) => {
         const room = rooms[socket.data.roomId];
-        if (!room || !data?.targetId) return;
+        if (!room || !idSeguro(data?.targetId) || !checkRate(socket, "pvp", 12, 1000)) return;
 
+        const agora = Date.now();
         const attacker = room.players[socket.id];
         const targetPlayer = room.players[data.targetId];
         const target = io.sockets.sockets.get(data.targetId);
@@ -458,13 +602,25 @@ io.on("connection", (socket) => {
         if (!attacker || !targetPlayer || attacker.dead || targetPlayer.dead) return;
         if (!Number.isFinite(dmg) || dmg <= 0) return;
         if (attacker.clanId && attacker.clanId === targetPlayer.clanId) return;
-        if (Math.hypot(attacker.x - targetPlayer.x, attacker.y - targetPlayer.y) > 850) return;
 
-        if (target) {
+        const distPvp = Math.hypot(attacker.x - targetPlayer.x, attacker.y - targetPlayer.y);
+        const tiroRecente = attacker.weapon === 8 || (agora - (attacker._lastShotAt || 0) <= 2500);
+        const maxDistPvp = alcanceMaxPorArma(attacker, tiroRecente, 90);
+        if (distPvp > maxDistPvp) { registrarStrikeCheat(socket, 2); return; }
+        if (tiroRecente && distPvp > 165 && !arcoTemVisaoLivre(room.sim, attacker.x, attacker.y, targetPlayer.x, targetPlayer.y)) {
+            registrarStrikeCheat(socket, 2);
+            return;
+        }
+        if (!validarCooldownMelee(attacker, "p:" + data.targetId, agora)) return;
+
+        const podeFogo = attacker.weapon === 6;
+        const danoSeguroPvP = limitarDanoPorArma(attacker, dmg, false, tiroRecente && distPvp > 100);
+        if (target && danoSeguroPvP > 0) {
+            registrarDanoServidor(targetPlayer, danoSeguroPvP, agora);
             target.emit("take-damage", {
-                damage: Math.min(120, dmg),
+                damage: danoSeguroPvP,
                 attackerId: socket.id,
-                isFireHit: Boolean(data.isFireHit)
+                isFireHit: Boolean(data.isFireHit) && podeFogo
             });
         }
     });
@@ -472,15 +628,20 @@ io.on("connection", (socket) => {
     socket.on("shoot-arrow", (arrow) => {
         const room = rooms[socket.data.roomId];
         const p = room?.players[socket.id];
-        if (!room || !p || p.dead || !arrow) return;
+        if (!room || !p || p.dead || p.weapon !== 8 || !arrow || !checkRate(socket, "arrow", 4, 1000)) return;
+        const agora = Date.now();
+        if (agora - (p._lastShotAt || 0) < 380) return;
         const x = Number(arrow.x), y = Number(arrow.y), vx = Number(arrow.vx), vy = Number(arrow.vy);
         if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(vx) || !Number.isFinite(vy)) return;
+        if (Math.hypot(p.x - x, p.y - y) > 100) { registrarStrikeCheat(socket, 2); return; }
+        if (Math.hypot(vx, vy) > 24) { registrarStrikeCheat(socket, 3); return; }
+        p._lastShotAt = agora;
         socket.to(room.id).emit("arrow-shot", {
             x, y,
             angle: Number.isFinite(Number(arrow.angle)) ? Number(arrow.angle) : 0,
             vx, vy,
-            maxDist: Math.min(700, Math.max(50, Number(arrow.maxDist) || 600)),
-            damage: Math.min(100, Math.max(1, Number(arrow.damage) || 25)),
+            maxDist: Math.min(800, Math.max(50, Number(arrow.maxDist) || 600)),
+            damage: Math.min(40, Math.max(1, Number(arrow.damage) || 25)),
             shooterId: socket.id
         });
     });
@@ -495,55 +656,95 @@ io.on("connection", (socket) => {
         io.to(room.id).emit("player-eliminated", socket.id);
     });
 
+    const RAIO_CHAT_PROX = 1600;
+    function temNomeDuplicadoNaSala(room, pid, nomeBase) {
+        const alvo = String(nomeBase || "").trim().toLowerCase();
+        for (const oid in room.players) {
+            if (oid === pid) continue;
+            if (String(room.players[oid]?.name || "").trim().toLowerCase() === alvo) return true;
+        }
+        return false;
+    }
+
     socket.on("chat-message", (data) => {
         const room = rooms[socket.data.roomId];
         if (!room || !room.players[socket.id]) return;
+        if (!checkRate(socket, "chat", 3, 4000)) return;
         const text = sanitizarChatServidor(data?.text);
         if (!text) return;
         const p = room.players[socket.id];
+        const clan = p.clanId ? room.clans[p.clanId] : null;
         const nomeComTag = p.clanTag ? `[${p.clanTag}] ${p.name}` : (p.name || "Zumi.io");
-        io.to(room.id).emit("chat-message", {
+        const dupName = temNomeDuplicadoNaSala(room, socket.id, p.name);
+        const payload = {
             id: socket.id,
             name: nomeComTag,
+            rawName: p.name || "Zumi.io",
+            num: p.playerNum || 1,
+            dupName,
+            clanOnly: Boolean(clan),
             text
-        });
+        };
+
+        if (clan) {
+            for (let i = 0; i < clan.members.length; i++) {
+                const sock = io.sockets.sockets.get(clan.members[i]);
+                if (sock) sock.emit("chat-message", payload);
+            }
+        } else {
+            const raioSq = RAIO_CHAT_PROX * RAIO_CHAT_PROX;
+            for (const pid in room.players) {
+                const other = room.players[pid];
+                if (!other) continue;
+                if (pid !== socket.id) {
+                    const dx = other.x - p.x, dy = other.y - p.y;
+                    if (dx * dx + dy * dy > raioSq) continue;
+                }
+                const sock = io.sockets.sockets.get(pid);
+                if (sock) sock.emit("chat-message", payload);
+            }
+        }
+    });
+
+    socket.on("tactical-ping", (data) => {
+        const room = rooms[socket.data.roomId];
+        const p = room?.players[socket.id];
+        if (!room || !p || p.dead) return;
+        if (!checkRate(socket, "radio", 4, 5000)) return;
+        const code = typeof data?.code === "string" ? data.code.trim() : "";
+        if (!/^[a-z0-9_]{2,24}$/.test(code)) return;
+
+        const clan = p.clanId ? room.clans[p.clanId] : null;
+        const nomeComTag = p.clanTag ? `[${p.clanTag}] ${p.name}` : (p.name || "Zumi.io");
+        const dupName = temNomeDuplicadoNaSala(room, socket.id, p.name);
+        const payload = {
+            id: socket.id,
+            name: nomeComTag,
+            rawName: p.name || "Zumi.io",
+            num: p.playerNum || 1,
+            dupName,
+            code,
+            clanOnly: Boolean(clan)
+        };
+
+        if (clan) {
+            for (let i = 0; i < clan.members.length; i++) {
+                const sock = io.sockets.sockets.get(clan.members[i]);
+                if (sock) sock.emit("tactical-ping", payload);
+            }
+        } else {
+            io.to(room.id).emit("tactical-ping", payload);
+        }
     });
 
     // 🧱 CONSTRUÇÕES
     socket.on("place-structure", (obj) => {
         const room = rooms[socket.data.roomId];
         const p = room?.players[socket.id];
-        if (!room || !p || p.dead || !obj || typeof obj.id !== "string") return;
-
-        const LIMITES_EST = {
-            campfire:      { r: 30, maxHp: 420 },
-            campfire_coal: { r: 32, maxHp: 650 },
-            wall_wood:   { r: 24, maxHp: 400 },
-            gate_wood:   { r: 24, maxHp: 450 },
-            base_marker: { r: 14, maxHp: 100 },
-            cabin:       { r: 55, maxHp: 600 },
-            bed:         { r: 26, maxHp: 250 },
-            chest:       { r: 24, maxHp: 400 }
-        };
-        const spec = LIMITES_EST[obj.type];
-        const x = Number(obj.x), y = Number(obj.y);
-        if (!spec || !Number.isFinite(x) || !Number.isFinite(y)) return;
-        if (Math.hypot(p.x - x, p.y - y) > 280) return;
-
-        const payload = {
-            id: obj.id.slice(0, 64),
-            type: obj.type,
-            x, y,
-            r: spec.r,
-            hp: spec.maxHp,
-            maxHp: spec.maxHp,
-            ownerId: socket.id,
-            clanId: p.clanId || null
-        };
-        if (obj.angle !== undefined && Number.isFinite(Number(obj.angle))) payload.angle = Number(obj.angle);
-        if (obj.type === "base_marker" && typeof obj.color === "string") payload.color = obj.color.slice(0, 20);
-        if (obj.type === "chest") payload.slots = new Array(10).fill(null);
-
+        if (!room || !p || p.dead || !checkRate(socket, "build", 6, 2000)) return;
+        if (Object.keys(room.sim.structures).length >= 1200) return;
+        const payload = validarEstruturaColocada(obj, p, socket.id);
+        if (!payload) return;
         const st = room.sim.placeStructure(payload);
         if (!st) return;
         socket.to(room.id).emit("structure-placed", st);
@@ -552,16 +753,19 @@ io.on("connection", (socket) => {
     socket.on("update-structure-color", ({ id, color } = {}) => {
         const room = rooms[socket.data.roomId];
         const p = room?.players[socket.id];
-        if (!room || !p || p.dead || !id || !room.sim.structures[id] || typeof color !== "string") return;
-        const corLimpa = color.slice(0, 20);
-        room.sim.structures[id].color = corLimpa;
-        socket.to(room.id).emit("structure-updated", { id, color: corLimpa });
+        const st = (idSeguro(id) && Object.hasOwn(room?.sim.structures || {}, id)) ? room.sim.structures[id] : null;
+        if (!room || !p || p.dead || typeof color !== "string") return;
+        if (!/^#[0-9a-fA-F]{6}$/.test(color)) return;
+        if (!podeAtualizarCorEstrutura(st, p, socket.id)) return;
+        st.color = color;
+        socket.to(room.id).emit("structure-updated", { id, color });
     });
 
     socket.on("open-chest", ({ id } = {}) => {
         const room = rooms[socket.data.roomId];
+        if (!room || !idSeguro(id) || !checkRate(socket, "chest", 6, 2000)) return;
         const p = room?.players[socket.id];
-        const st = id ? room?.sim.structures[id] : null;
+        const st = Object.hasOwn(room?.sim.structures || {}, id) ? room.sim.structures[id] : null;
         const ehContainer = st && (st.type === "chest" || st.type === "loot_bag" || (st.type === "gravestone" && st.hasLoot && Array.isArray(st.slots) && st.slots.length > 0));
         if (!room || !p || p.dead || !ehContainer) {
             socket.emit("chest-open-denied", "Este baú não existe mais!");
@@ -586,7 +790,7 @@ io.on("connection", (socket) => {
 
     socket.on("close-chest", ({ id } = {}) => {
         const room = rooms[socket.data.roomId];
-        if (!room || !id) return;
+        if (!room || !idSeguro(id)) return;
         if (room.chestLocks[id] === socket.id) {
             delete room.chestLocks[id];
             socket.to(room.id).emit("chest-state", { id, open: false });
@@ -595,25 +799,23 @@ io.on("connection", (socket) => {
 
     socket.on("chest-update", ({ id, slots } = {}) => {
         const room = rooms[socket.data.roomId];
-        const st = id ? room?.sim.structures[id] : null;
+        const st = (idSeguro(id) && Object.hasOwn(room?.sim.structures || {}, id)) ? room.sim.structures[id] : null;
         if (!room || !st || (st.type !== "chest" && st.type !== "loot_bag" && st.type !== "gravestone")) return;
         if (room.chestLocks[id] !== socket.id) return;
         const tamEsperado = Array.isArray(st.slots) ? st.slots.length : 10;
-        if (!Array.isArray(slots) || slots.length !== tamEsperado) return;
-        st.slots = slots.map(s => (s && s.id && Number(s.count) > 0)
-            ? { id: String(s.id), count: Math.floor(Number(s.count)) }
-            : null);
+        const limpos = sanitizarSlotsBau(slots, tamEsperado);
+        if (!limpos) return;
+        st.slots = limpos;
         socket.to(room.id).emit("chest-updated", { id, slots: st.slots });
     });
     
     socket.on("damage-structure", ({ id, hp } = {}) => {
         const room = rooms[socket.data.roomId];
         const p = room?.players[socket.id];
-        const st = id ? room?.sim.structures[id] : null;
-        const novoHp = Number(hp);
-        if (!room || !p || p.dead || !st || !Number.isFinite(novoHp)) return;
-        if (Math.hypot(p.x - st.x, p.y - st.y) > 320) return;
-        const hpSeguro = Math.max(0, Math.min(st.maxHp || 1000, novoHp));
+        const st = (idSeguro(id) && Object.hasOwn(room?.sim.structures || {}, id)) ? room.sim.structures[id] : null;
+        if (!room || !p || p.dead || !st || !checkRate(socket, "dmgSt", 16, 1000)) return;
+        const hpSeguro = validarDanoEstrutura(st, p, socket.id, Number(hp), Date.now());
+        if (hpSeguro === null) return;
         room.sim.damageStructure(id, hpSeguro);
         socket.to(room.id).emit("structure-damaged", { id, hp: st.hp });
     });
@@ -621,9 +823,11 @@ io.on("connection", (socket) => {
     socket.on("destroy-structure", ({ id } = {}) => {
         const room = rooms[socket.data.roomId];
         const p = room?.players[socket.id];
-        const st = id ? room?.sim.structures[id] : null;
-        if (!room || !p || p.dead || !st) return;
-        if (Math.hypot(p.x - st.x, p.y - st.y) > 320) return;
+        const st = (idSeguro(id) && Object.hasOwn(room?.sim.structures || {}, id)) ? room.sim.structures[id] : null;
+        if (!room || !p || p.dead || !st || !checkRate(socket, "dstSt", 10, 2000)) return;
+        const w = armaDoJogador(p);
+        if (Math.hypot(p.x - st.x, p.y - st.y) > (st.r || 24) + (w.range || 30) + 120) { registrarStrikeCheat(socket, 2); return; }
+        if (!podeDestruirEstrutura(st, p)) { registrarStrikeCheat(socket, 3); return; }
         delete room.chestLocks[id];
         room.sim.destroyStructure(id);
         socket.to(room.id).emit("structure-destroyed", { id });
@@ -644,11 +848,11 @@ io.on("connection", (socket) => {
         const room = rooms[socket.data.roomId];
         const p = room?.players[socket.id];
         const idx = Number(mapIdx);
-        const novoHp = Number(hp);
         const res = Number.isInteger(idx) ? room?.sim.resByIdx[idx] : null;
-        if (!room || !p || p.dead || !res || room.sim.destroyedResources[idx] || !Number.isFinite(novoHp) || novoHp < 0) return;
-        if (Math.hypot(p.x - res.x, p.y - res.y) > (res.origR || res.r || 40) + 280) return;
-        room.sim.damageResource(idx, novoHp, Date.now(), socket.id);
+        if (!room || !p || p.dead || !res || room.sim.destroyedResources[idx] || !checkRate(socket, "res", 16, 1000)) return;
+        const hpSeguro = validarDanoRecurso({ ...res, mapIdx: idx }, p, Number(hp), Date.now());
+        if (hpSeguro === null) return;
+        room.sim.damageResource(idx, hpSeguro, Date.now(), socket.id);
         socket.to(room.id).emit("resource-damaged", { mapIdx: idx, hp: res.hp });
     });
 
@@ -657,8 +861,11 @@ io.on("connection", (socket) => {
         const p = room?.players[socket.id];
         const idx = Number(mapIdx);
         const res = Number.isInteger(idx) ? room?.sim.resByIdx[idx] : null;
-        if (!room || !p || p.dead || !res || room.sim.destroyedResources[idx]) return;
-        if (Math.hypot(p.x - res.x, p.y - res.y) > (res.origR || res.r || 40) + 280) return;
+        if (!room || !p || p.dead || !res || room.sim.destroyedResources[idx] || !checkRate(socket, "dstRes", 12, 2000)) return;
+        if (!podeMinerarRecurso(res, p)) { registrarStrikeCheat(socket, 3); return; }
+        const w = armaDoJogador(p);
+        if (Math.hypot(p.x - res.x, p.y - res.y) > (res.origR || res.r || 40) + (w.range || 30) + 120) { registrarStrikeCheat(socket, 2); return; }
+        if (res.type !== "stick" && (res.hp || 0) > (w.damage || 3) + 5) { registrarStrikeCheat(socket, 3); return; }
         room.sim.destroyResource(idx, res.type, Date.now(), socket.id);
         socket.to(room.id).emit("resource-destroyed", { mapIdx: idx });
     });
@@ -669,6 +876,7 @@ io.on("connection", (socket) => {
         const idx = Number(bushIdx);
         const bush = Number.isInteger(idx) ? room?.sim.arbustos[idx] : null;
         if (!room || !p || p.dead || !bush || bush.dead || bush.burning || room.sim.pickedBushes[idx]) return;
+        if (!checkRate(socket, "bush", 8, 2000)) return;
         if (Math.hypot(p.x - bush.x, p.y - bush.y) > 220) return;
         room.sim.pickBush(idx, Date.now());
         socket.to(room.id).emit("bush-picked", { bushIdx: idx });
@@ -679,8 +887,31 @@ io.on("connection", (socket) => {
         const room = rooms[socket.data.roomId];
         const p = room?.players[socket.id];
         const dmg = Number(damage);
-        if (!room || !p || p.dead || !id || !Number.isFinite(dmg) || dmg <= 0) return;
-        room.sim.hitEntity(kind, id, Math.min(150, dmg), socket.id, Date.now(), Boolean(burn));
+        if (!room || !p || p.dead || !idSeguro(id) || typeof kind !== "string" || !Number.isFinite(dmg) || dmg <= 0) return;
+        if (!checkRate(socket, "hit", 16, 1000)) return;
+
+        const agora = Date.now();
+        const ent = acharEntidadeSim(room.sim, kind, id);
+        if (!ent) return;
+        const dist = Math.hypot(p.x - ent.x, p.y - ent.y) - (ent.r || 24);
+        const tiroRecente = p.weapon === 8 || (agora - (p._lastShotAt || 0) <= 2500);
+        if (kind === "bird" && !tiroRecente && !ent.resting && !ent.hovering && !ent.isBaby && ent.diveFase !== "dive") {
+            return;
+        }
+        const maxDist = alcanceMaxPorArma(p, tiroRecente, 90);
+        if (dist > maxDist) {
+            registrarStrikeCheat(socket, 2);
+            return;
+        }
+        if (tiroRecente && dist > 165 && !arcoTemVisaoLivre(room.sim, p.x, p.y, ent.x, ent.y)) {
+            registrarStrikeCheat(socket, 2);
+            return;
+        }
+
+        if (!validarCooldownMelee(p, `${kind}:${id}`, agora)) return;
+        const danoSeguro = limitarDanoPorArma(p, dmg, kind === "zombie", tiroRecente && dist > 100);
+        const podeFogo = p.weapon === 6;
+        if (danoSeguro > 0) room.sim.hitEntity(kind, id, danoSeguro, socket.id, agora, Boolean(burn) && podeFogo);
     });
 
     // 🎮 Eventos do jogador que a simulação compartilhada entende (plantar, colher, cama, debater, pesca, fogo)
@@ -688,11 +919,32 @@ io.on("connection", (socket) => {
         socket.on(ev, (data) => {
             const room = rooms[socket.data.roomId];
             if (!room || !room.players[socket.id]) return;
-            room.sim.clientEvent(socket.id, ev, data, Date.now());
+            if (!checkRate(socket, "ev", 20, 1000)) return;
+            const pEv = room.players[socket.id];
+            const agoraEv = Date.now();
+            if (ev === "drop-item" && !checkRate(socket, "drop", 20, 2000)) {
+                const safeDrop = sanitizarClientEvent("drop-item", data);
+                if (safeDrop?.item) socket.emit("drop-rejected", { targetId: socket.id, item: safeDrop.item });
+                return;
+            }
+            if (ev === "collect-drop" && !checkRate(socket, "collect", 10, 1000)) return;
+            if (ev === "plant-seed" && !checkRate(socket, "plant", 5, 2000)) return;
+            if (ev === "create-gravestone" && !pEv.dead && (pEv.hp || 100) > 45 && agoraEv - (pEv._lastDmgAt || 0) > 3500) {
+                registrarStrikeCheat(socket, 2);
+                return;
+            }
+            const safeData = sanitizarClientEvent(ev, data);
+            if (safeData === null) { registrarStrikeCheat(socket, 2); return; }
+            if (ev === "respawn-bed") {
+                pEv._allowTeleportUntil = agoraEv + 2500;
+                pEv._allowHealUntil = agoraEv + 2500;
+            }
+            room.sim.clientEvent(socket.id, ev, safeData, agoraEv);
         });
     }
 
     socket.on("disconnect", () => {
+        removerEspectador(socket);
         console.log("JOGADOR SAIU:", socket.id);
         const room = rooms[socket.data.roomId];
         if (room) {
@@ -702,8 +954,10 @@ io.on("connection", (socket) => {
             const token = socket.data.sessionToken;
             if (p && !p.dead && token) {
                 const clan = p.clanId ? room.clans[p.clanId] : null;
+                capSessoesDesconectadas(room.disconnectedSessions, 100);
                 room.disconnectedSessions[token] = {
                     oldId: socket.id,
+                    ip: socket.data._clientIp || null,
                     player: { ...p },
                     clanId: p.clanId || null,
                     wasOwner: Boolean(clan && clan.ownerId === socket.id),
@@ -722,12 +976,12 @@ io.on("connection", (socket) => {
 
 const r2d = (v) => Math.round(v * 100) / 100;
 
-function montarSnapshotJogadores(players) {
+function montarSnapshotJogadores(players, temEspectador = false) {
     let total = 0;
     for (const _ in players) {
         if (++total > 1) break;
     }
-    if (total <= 1) return null;
+    if (total === 0 || (total <= 1 && !temEspectador)) return null;
 
     const snap = {};
     for (const pid in players) {
@@ -779,7 +1033,9 @@ setInterval(() => {
         const sim = room.sim;
         if (!temJogador) {
             if (room.emptySince && agora - room.emptySince >= 15000) {
-                if (sim.zombies.length > 0 || !sim.isDay || sim.dayCount > 1) sim.resetCycle();
+                if (sim.worldTime > 0 || sim.zombies.length > 0 || !sim.isDay || sim.dayCount > 1 || sim.isBloodMoon || sim.weather !== "clear") {
+                    sim.resetCycle();
+                }
                 continue; // sala vazia já resetada: economiza CPU na Raspberry Pi 3
             }
         }
@@ -794,31 +1050,50 @@ setInterval(() => {
         room.lastTick = agora;
         let temJogador = false;
         for (const _ in room.players) { temJogador = true; break; }
-        if (!temJogador) continue;
+        let temEspectador = false;
+        for (const _ in room.spectators) { temEspectador = true; break; }
+        if (!temJogador && !temEspectador) continue;
 
+        const tStepIni = performance.now();
         const dt = Math.min((agora - (room._prevStepAt || agora)) / 16.67, 3.3);
         room._prevStepAt = agora;
-        room.sim.tickStep(dt || 1, agora);
+        room.sim.tickStep(dt || 1, agora, temEspectador);
+        const stepMs = performance.now() - tStepIni;
+        room._avgStepMs = room._avgStepMs === undefined ? stepMs : (room._avgStepMs * 0.92 + stepMs * 0.08);
 
-        const playersSnap = montarSnapshotJogadores(room.players);
+        const playersSnap = montarSnapshotJogadores(room.players, temEspectador);
         // volatile: conexão lenta descarta o pacote velho em vez de acumular fila na Pi
         if (playersSnap) io.to(room.id).volatile.emit("players-update", playersSnap);
 
-        // 📡 entidades só da região de cada grupo de jogadores
+        // 📡 entidades só da região de cada grupo de jogadores (e espectadores da tela inicial)
         const snap = room.sim.getEntitiesSnapshot();
         const chefes = idsDeChefes(room.sim);
-        for (const g of agruparPorCelula(room.players)) {
-            io.to(g.ids).volatile.emit("entities-update", filtrarSnapshot(snap, g.cx, g.cy, chefes));
+        if (temJogador) {
+            for (const g of agruparPorCelula(room.players)) {
+                io.to(g.ids).volatile.emit("entities-update", filtrarSnapshot(snap, g.cx, g.cy, chefes));
+            }
+        }
+        if (temEspectador) {
+            for (const g of agruparPorCelula(room.spectators)) {
+                io.to(g.ids).volatile.emit("entities-update", filtrarSnapshot(snap, g.cx, g.cy, chefes));
+            }
         }
 
-        // pássaros e peixes: 10 Hz por jogador, intercalado em 2 grupos para diluir pico de CPU em salas cheias
+        // pássaros e peixes: 10 Hz por jogador/espectador, intercalado em 2 grupos para diluir pico de CPU na Pi
         room.wildTick = (room.wildTick || 0) + 1;
         const grupo = room.wildTick & 1;
         let idx = 0;
         for (const pid in room.players) {
             if ((idx++ & 1) !== grupo) continue;
             const sock = io.sockets.sockets.get(pid);
-            if (sock) sock.volatile.emit("wildlife-update", room.sim.getWildlifeFor(room.players[pid]));
+            if (sock) sock.emit("wildlife-update", room.sim.getWildlifeFor(room.players[pid]));
+        }
+        if (temEspectador) {
+            for (const sid in room.spectators) {
+                if ((idx++ & 1) !== grupo) continue;
+                const sock = io.sockets.sockets.get(sid);
+                if (sock) sock.volatile.emit("wildlife-update", room.sim.getWildlifeFor(room.spectators[sid]));
+            }
         }
     }
 }, 50);

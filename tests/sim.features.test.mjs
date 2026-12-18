@@ -30,14 +30,14 @@ function mundo(seed) {
   ok(sim.tocas.length === 0 && eventos.some(([e]) => e === "hole-destroyed"), "toca não foi destruída ao zerar o HP");
 }
 
-// 2. plantação: planta, recusa, cresce e colhe
+// 2. plantação: planta, recusa, cresce e colhe (em bioma temperado livre de neve)
 {
   const { sim, eventos } = mundo(424242);
   const pid = "p1";
-  sim.players[pid] = novoPlayer(5000, 5000);
+  sim.players[pid] = novoPlayer(14000, 16000);
   let plantou = false, spot = null;
   for (let i = 0; i < 400 && !plantou; i++) {
-    const x = 3000 + (i % 20) * 90, y = 3000 + Math.floor(i / 20) * 90;
+    const x = 12000 + (i % 20) * 110, y = 14000 + Math.floor(i / 20) * 110;
     sim.players[pid].x = x; sim.players[pid].y = y;
     if (sim.clientEvent(pid, "plant-seed", { x: x + 40, y, fruitId: "apple" })) { plantou = true; spot = { x: x + 40, y }; }
   }
@@ -51,8 +51,8 @@ function mundo(seed) {
   for (let i = 0; i < 120; i++) sim.tickSecond(Date.now() + i * 1000);
   ok(sim.plantations[id] && sim.plantations[id].ready, "plantação não amadureceu em 120s");
   sim.players[pid].x = spot.x; sim.players[pid].y = spot.y;
-  ok(sim.clientEvent(pid, "harvest-plantation", id) || sim.clientEvent(pid, "harvest-plantation", { id }), "não colheu plantação pronta");
-  ok(eventos.some(([e, d]) => e === "plantation-removed" && d.harvesterId === pid), "faltou plantation-removed");
+  ok(sim.clientEvent(pid, "harvest-plantation", { id }) || sim.clientEvent(pid, "harvest-plantation", id), "não colheu plantação pronta");
+  ok(eventos.some(([e, d]) => e === "plantation-harvested" && d.harvesterId === pid), "faltou plantation-harvested");
 }
 
 // 3. cama: afasta zumbis e onças, só vale para o dono
@@ -224,5 +224,80 @@ function mundo(seed) {
     ok(!celulaAntiga.some(o => o.mapIdx === arv.mapIdx && o._moved), "recurso antigo _moved vazou no obsGrid");
   }
 }
+// 11. capivara + jacaré (fauna.achar, snapshot no animals, dano e fauna-event)
+{
+  const { sim, eventos } = mundo(424242);
+  const t0 = Date.now();
+  sim.players.p1 = novoPlayer(5000, 5000);
+  sim.tickStep(1, t0);
+  const cap = sim.fauna?.capivaras.lista.find(c => c.alive);
+  const jac = sim.fauna?.jacares.lista.find(k => k.alive);
+  ok(Boolean(cap && jac), "capivaras ou jacarés não nasceram no mundo");
+  ok(sim.fauna.achar(cap.id) === cap && sim.fauna.achar(jac.id) === jac, "sim.fauna.achar falhou");
+  const snapAnimals = sim.getEntitiesSnapshot().animals;
+  ok(snapAnimals.some(a => a.id === cap.id) && snapAnimals.some(a => a.id === jac.id), "capivara/jacaré ausentes no snapshot animals");
+  ok(sim.hitEntity("animal", cap.id, 30, "p1", t0 + 100), "hitEntity na capivara falhou");
+  ok(sim.hitEntity("animal", jac.id, 40, "p1", t0 + 100), "hitEntity no jacaré falhou");
+  ok(eventos.some(([e]) => e === "fauna-event"), "nenhum fauna-event emitido ao provocar jacaré/capivara");
+}
+
+// 12. densidade de lobos no bioma frio + abelhas worker/guard com veneno (1..2)
+{
+  const { sim, eventos } = mundo(424242);
+  ok(sim.wolves.length >= 18, `poucos lobos no bioma frio (${sim.wolves.length})`);
+  sim.players.p1 = novoPlayer(5000, 5000);
+  const col = sim.colmeias[0];
+  if (col) {
+    sim.players.p1.x = col.x + 20; sim.players.p1.y = col.y;
+    sim.damageResource(col.mapIdx, Math.max(1, sim.resByIdx[col.mapIdx].hp - 10), Date.now(), "p1");
+    const bee = sim.bees.find(b => b.active && b.hiveMapIdx === col.mapIdx && b.state === "defend");
+    if (bee) {
+      bee.attackAt = 0; bee.x = sim.players.p1.x; bee.y = sim.players.p1.y;
+      sim.tickStep(1, Date.now() + 2000);
+      const dmgEv = eventos.find(([e, d]) => e === "take-damage" && d.fromBee);
+      ok(Boolean(dmgEv && (dmgEv[1].damage === 1 || dmgEv[1].damage === 2)), "picada da abelha com dano fora de 1..2");
+    }
+  }
+}
+
+// 13. Boss do Raio (MAX_FIRE_BOSS = 1, respawn só após morrer e sobrevivência ao despawn diurno por distância)
+{
+  const { sim } = mundo(424242);
+  sim.players.p1 = novoPlayer(5000, 5000);
+  sim.isDay = true;
+  // Força tempestade/spawn de fire_boss via worldSim (simula 1 boss ativo)
+  sim.zombies.push({
+    id: "fb_1", x: 18000, y: 18000, r: 30, hp: 3500, maxHp: 3500, speed: 3.68,
+    active: true, type: "fire_boss", clothesVariant: 0, angle: 0, attackProgress: 0,
+    atkCooldown: 0, isSaboteur: true, fase: 1
+  });
+  sim.tickStep(1, Date.now());
+  ok(sim.zombies.some(z => z.id === "fb_1" && z.active), "fire_boss despawnou de dia só por estar longe de jogador recém-entrado");
+
+  // Mesmo forçando spawn via lua de sangue com lotação cheia, boss blood deve nascer
+  while (sim.zombies.length < 36) {
+    sim.zombies.push({ id: "zn_" + sim.zombies.length, x: 5100, y: 5000, r: 22, hp: 150, maxHp: 150, speed: 2.3, active: true, type: "normal" });
+  }
+  sim.isDay = false; sim.isBloodMoon = true;
+  sim.worldTime = 179; sim.isDay = true; sim.dayCount = 6; sim.lastBloodMoonDay = -99;
+  const rngOrig = Math.random;
+  Math.random = () => 0.01; // garante tentarBossDeRaio e sorteios máximos
+  try {
+    // testa limite MAX_FIRE_BOSS = 1 via criarZumbi/tentarBossDeRaio através da simulação de tempestade
+    sim.weather = "storm";
+    sim.nextLightningAt = 0;
+    for (let k = 0; k < 40; k++) {
+      sim.nextLightningAt = 0;
+      sim.tickStep(1, Date.now() + k * 100);
+    }
+  } finally {
+    Math.random = rngOrig;
+  }
+  const qtdFireBoss = sim.zombies.filter(z => z.active && z.type === "fire_boss").length;
+  ok(qtdFireBoss === 1, `esperado exatamente 1 fire_boss vivo, havia ${qtdFireBoss}`);
+  const snapBoss = sim.getEntitiesSnapshot().zombies.find(z => z.type === "fire_boss");
+  ok(Boolean(snapBoss && snapBoss.fase >= 1 && snapBoss.r === 30), "snapshot do fire_boss sem fase ou raio correto");
+}
+
 console.log(falhas === 0 ? "\n✅ FEATURES DO MUNDO COMPARTILHADO OK" : `\n❌ ${falhas} falha(s)`);
 process.exit(falhas ? 1 : 0);

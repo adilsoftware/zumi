@@ -16,6 +16,7 @@ export function empurrarDeCirculo(ent, cx, cy, minD) {
 }
 
 const _desvioRes = { rumo: 0, desviou: false, bateuEstrutura: false };
+const _meioObsBuf = [];
 
 // Desvio tangencial: se houver um círculo no caminho até o alvo, devolve o ângulo que passa rente a ele.
 // ent.ladoDesvio/ladoTimer "seguram" o lado escolhido para o zumbi não ficar tremendo entre esquerda e direita.
@@ -26,14 +27,14 @@ export function rumoComDesvio(ent, ang, distAlvo, obsGrid, destroyed, estruturas
 
     const angCos = Math.cos(ang), angSin = Math.sin(ang);
     const alvoX = ent.x + angCos * distAlvo, alvoY = ent.y + angSin * distAlvo;
-    const meio = gridNearby(obsGrid, ent.x + angCos * alcance * 0.6, ent.y + angSin * alcance * 0.6);
+    const meio = gridNearby(obsGrid, ent.x + angCos * alcance * 0.6, ent.y + angSin * alcance * 0.6, _meioObsBuf);
 
     let rumo = ang;
     let bateuEstrutura = false, desviou = false;
     // Até 3 passadas: depois de contornar um tronco, confere se o novo rumo não aponta para outro
     for (let passo = 0; passo < 3; passo++) {
         const c = Math.cos(rumo), s = Math.sin(rumo);
-        let melhor = false, melhorD = Infinity, melhorMin = 0, melhorDx = 0, melhorDy = 0, melhorEhEst = false;
+        let melhor = false, melhorD = Infinity, melhorD2 = Infinity, melhorMin = 0, melhorDx = 0, melhorDy = 0, melhorEhEst = false;
 
         for (let i = 0; i < meio.length; i++) {
             const o = meio[i];
@@ -44,10 +45,12 @@ export function rumoComDesvio(ent, ang, distAlvo, obsGrid, destroyed, estruturas
             const frente = dx * c + dy * s;
             if (frente <= 0 || frente > distAlvo) continue;
             if (Math.abs(-dx * s + dy * c) >= minD) continue;
-            const d = Math.hypot(dx, dy);
-            if (d - minD > alcance || d >= melhorD) continue;
-            if (Math.hypot(alvoX - o.x, alvoY - oy) < o.r + 4) continue;
-            melhor = true; melhorD = d; melhorMin = minD; melhorDx = dx; melhorDy = dy; melhorEhEst = false;
+            const maxD = minD + alcance;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > maxD * maxD || d2 >= melhorD2) continue;
+            const ax = alvoX - o.x, ay = alvoY - oy, rAlvo = o.r + 4;
+            if (ax * ax + ay * ay < rAlvo * rAlvo) continue;
+            melhor = true; melhorD2 = d2; melhorD = Math.sqrt(d2); melhorMin = minD; melhorDx = dx; melhorDy = dy; melhorEhEst = false;
         }
         if (estruturas) {
             for (let i = 0; i < estruturas.length; i++) {
@@ -58,10 +61,12 @@ export function rumoComDesvio(ent, ang, distAlvo, obsGrid, destroyed, estruturas
                 const frente = dx * c + dy * s;
                 if (frente <= 0 || frente > distAlvo) continue;
                 if (Math.abs(-dx * s + dy * c) >= minD) continue;
-                const d = Math.hypot(dx, dy);
-                if (d - minD > alcance || d >= melhorD) continue;
-                if (Math.hypot(alvoX - st.x, alvoY - st.y) < sr + 4) continue;
-                melhor = true; melhorD = d; melhorMin = minD; melhorDx = dx; melhorDy = dy; melhorEhEst = true;
+                const maxD = minD + alcance;
+                const d2 = dx * dx + dy * dy;
+                if (d2 > maxD * maxD || d2 >= melhorD2) continue;
+                const ax = alvoX - st.x, ay = alvoY - st.y, rAlvo = sr + 4;
+                if (ax * ax + ay * ay < rAlvo * rAlvo) continue;
+                melhor = true; melhorD2 = d2; melhorD = Math.sqrt(d2); melhorMin = minD; melhorDx = dx; melhorDy = dy; melhorEhEst = true;
             }
         }
         if (!melhor) break;

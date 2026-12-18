@@ -4,9 +4,28 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0b1220">
+  <meta name="google" content="notranslate">
+  <meta name="description" content="Sobreviva à noite! Jogo 2D de sobrevivência com zumbis, multiplayer e clãs.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Zumi.io">
+  <meta property="og:title" content="Zumi.io">
+  <meta property="og:description" content="Sobreviva à noite! Jogo 2D de sobrevivência com zumbis, multiplayer e clãs.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/og-image.png?v=4">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Zumi.io">
+  <meta name="twitter:description" content="Sobreviva à noite! Jogo 2D de sobrevivência com zumbis, multiplayer e clãs.">
+  <meta name="twitter:image" content="/og-image.png?v=4">
   <title>Zumi.io</title>
+  <link rel="manifest" href="/manifest.json?v=4">
+  <link rel="apple-touch-icon" href="/icon-192.png?v=4">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=4">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=4">
   <link rel="stylesheet" href="/src/style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧟</text></svg>">
 
   <style>
     /* ============================================================
@@ -236,8 +255,8 @@
     #manualPanel, #configPanel, #clanPanel{
       position:fixed; inset:0; padding:20px; color:#fff;
       flex-direction:column; align-items:center; justify-content:center;
-      background:rgba(11, 18, 32, 0.78);
-      backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+      background:rgba(11, 18, 32, 0.50);
+      backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
     }
     #manualPanel{ z-index:var(--z-manual); overflow-y:auto; justify-content:flex-start; }
     #configPanel, #clanPanel{ z-index:var(--z-modal); overflow-y:auto; }
@@ -257,11 +276,11 @@
     #configPanel h2 svg{ width:34px; height:34px; color:var(--z-green); filter:drop-shadow(0 0 8px rgba(46,204,113,.6)); animation:zSpin 14s linear infinite; }
     @keyframes zSpin{ to{transform:rotate(360deg)} }
     .z-config-card{
-      width:100%; max-width:450px; text-align:left; padding:22px; border-radius:22px;
-      display:flex; flex-direction:column; gap:14px; box-sizing:border-box;
-      background:linear-gradient(180deg, rgba(22,33,52,.96), rgba(11,17,28,.98));
-      border:1px solid rgba(46,204,113,.38);
-      box-shadow:0 24px 60px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.08);
+      width:100%; max-width:500px; text-align:left; padding:22px 24px; border-radius:22px;
+      display:flex; flex-direction:column; gap:13px; box-sizing:border-box;
+      background:linear-gradient(180deg, rgba(22,33,52,.78), rgba(11,17,28,.82));
+      border:1px solid rgba(46,204,113,.42);
+      box-shadow:0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08);
     }
     .z-set{ background:rgba(0,0,0,.30); border:1px solid rgba(255,255,255,.09); border-left:3px solid rgba(46,204,113,.65); border-radius:16px; padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
     .z-set-head{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -307,62 +326,89 @@
     }
     #closeConfigBtn:hover{ filter:brightness(1.1); transform:translateY(-2px); }
 
-    /* clãs */
+    /* clãs (painel reformulado, mais espaçoso e semi-transparente) */
     .z-clan-card{
-      width:100%; max-width:440px; border-radius:20px; padding:22px;
-      display:flex; flex-direction:column; gap:14px; box-sizing:border-box;
-      background:linear-gradient(180deg, rgba(22,34,54,.98), rgba(11,17,28,.99));
-      border:1.5px solid rgba(46,204,113,.55);
-      box-shadow:0 24px 64px rgba(0,0,0,.68), inset 0 1px 0 rgba(255,255,255,.08);
+      width:100%; max-width:520px; border-radius:24px; padding:24px 26px;
+      display:flex; flex-direction:column; gap:16px; box-sizing:border-box;
+      background:linear-gradient(180deg, rgba(20,32,52,.80), rgba(10,16,28,.84));
+      border:1.5px solid rgba(46,204,113,.50);
+      box-shadow:0 24px 64px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.10);
     }
-    .z-clan-head{ display:flex; justify-content:space-between; align-items:center; }
-    .z-clan-title{ display:flex; align-items:center; gap:10px; margin:0; color:var(--z-green); font-size:21px; letter-spacing:2px; font-family:var(--z-font-title); }
-    .z-clan-title svg{ width:26px; height:26px; flex:none; filter:drop-shadow(0 0 6px rgba(46,204,113,.5)); }
-    #clanErrorMsg{ color:#ff6b6b; font-size:13px; font-weight:700; text-align:center; }
-    #closeClanBtn{ border:none; color:#fff; border-radius:10px; padding:6px 14px; font-weight:700; cursor:pointer; background:linear-gradient(180deg,#ef5b4c,#c93729); box-shadow:0 2px 0 #8a2016; transition:filter .2s, transform .12s; font-family:var(--z-font-ui); }
-    #leaveClanBtn{ border:none; color:#fff; padding:10px; border-radius:12px; font-weight:700; cursor:pointer; font-size:15px; background:linear-gradient(180deg,#ef5b4c,#c93729); box-shadow:0 3px 0 #8a2016; font-family:var(--z-font-ui); }
-    #closeClanBtn:hover, #leaveClanBtn:hover, #createClanBtn:hover{ filter:brightness(1.12); transform:translateY(-1px); }
+    .z-clan-head{
+      display:flex; justify-content:space-between; align-items:center;
+      padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,.10);
+    }
+    .z-clan-title{ display:flex; align-items:center; gap:10px; margin:0; color:var(--z-green); font-size:23px; letter-spacing:2px; font-family:var(--z-font-title); }
+    .z-clan-title svg{ width:28px; height:28px; flex:none; filter:drop-shadow(0 0 8px rgba(46,204,113,.5)); }
+    #clanErrorMsg{ color:#ff6b6b; font-size:13px; font-weight:700; text-align:center; background:rgba(231,76,60,.14); border:1px solid rgba(231,76,60,.4); padding:8px 12px; border-radius:10px; }
+    #closeClanBtn{ border:none; color:#fff; border-radius:10px; padding:7px 15px; font-weight:800; cursor:pointer; background:rgba(255,255,255,.12); transition:background .2s, transform .12s; font-family:var(--z-font-ui); }
+    #closeClanBtn:hover{ background:rgba(231,76,60,.75); }
+    #leaveClanBtn{ border:none; color:#fff; padding:11px; border-radius:12px; font-weight:800; cursor:pointer; font-size:15px; background:linear-gradient(180deg,#ef5b4c,#c93729); box-shadow:0 3px 0 #8a2016; font-family:var(--z-font-ui); }
+    #leaveClanBtn:hover, #createClanBtn:hover{ filter:brightness(1.12); transform:translateY(-1px); }
 
-    #clanMemberView, #clanGuestView{ flex-direction:column; gap:12px; }
+    #clanMemberView, #clanGuestView{ flex-direction:column; gap:14px; }
     #clanGuestView{ display:flex; }
     .z-clan-create{
-      display:flex; flex-direction:column; gap:8px;
-      background:rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.09);
-      border-top:2.5px solid rgba(241,196,15,.65); border-radius:14px; padding:14px;
+      display:flex; flex-direction:column; gap:10px;
+      background:rgba(8,14,24,.50); border:1px solid rgba(255,255,255,.10);
+      border-left:3px solid rgba(241,196,15,.8); border-radius:16px; padding:16px;
     }
-    .z-clan-create-title{ font-weight:700; color:#f1c40f; font-size:14px; }
-    .z-clan-inputs{ display:flex; gap:8px; }
-    #clanTagInput, #clanNameInput{ background:#0f1928; border:1.5px solid rgba(255,255,255,.16); border-radius:10px; padding:10px; color:#fff; font-weight:700; }
-    #clanTagInput{ width:76px; text-transform:uppercase; text-align:center; }
+    .z-clan-create-title{ font-weight:800; color:#f1c40f; font-size:14px; letter-spacing:.5px; }
+    .z-clan-inputs{ display:flex; gap:10px; }
+    #clanTagInput, #clanNameInput{ background:rgba(12,20,34,.85); border:1.5px solid rgba(255,255,255,.18); border-radius:11px; padding:11px 12px; color:#fff; font-weight:700; font-size:14px; }
+    #clanTagInput{ width:86px; text-transform:uppercase; text-align:center; letter-spacing:1.5px; }
     #clanNameInput{ flex:1; }
     #clanTagInput:focus, #clanNameInput:focus{ outline:none; border-color:var(--z-green); box-shadow:0 0 0 3px rgba(46,204,113,.2); }
-    #createClanBtn{ border:none; color:#fff; border-radius:10px; font-weight:700; cursor:pointer; background:linear-gradient(180deg,#3ddc84,#1fa85a); box-shadow:0 3px 0 #14753d; font-family:var(--z-font-ui); padding:10px; }
+    #createClanBtn{ border:none; color:#fff; border-radius:11px; font-weight:800; font-size:15px; cursor:pointer; background:linear-gradient(180deg,#3ddc84,#1fa85a); box-shadow:0 3px 0 #14753d; font-family:var(--z-font-ui); padding:11px; }
 
     .z-clan-summary{
-      border-radius:12px; padding:12px; text-align:center;
-      background:linear-gradient(160deg, rgba(46,204,113,.16), rgba(14,22,36,.75));
+      border-radius:14px; padding:14px; text-align:center;
+      background:linear-gradient(160deg, rgba(46,204,113,.16), rgba(14,22,36,.58));
       border:1px solid rgba(46,204,113,.45);
     }
-    #myClanTitle{ font-size:20px; font-weight:700; color:#2ecc71; }
-    .z-clan-perks{ font-size:12px; color:#bdc3c7; margin-top:4px; }
-    .z-clan-list-label{ font-weight:700; color:#bdc3c7; font-size:14px; margin-bottom:6px; }
-    #clanRequestsBox{ max-height:130px; overflow-y:auto; flex-direction:column; gap:6px; }
-    #myClanMembers{ max-height:150px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
-    #clanListBox{ max-height:160px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
+    #myClanTitle{ font-size:21px; font-weight:800; color:#2ecc71; }
+    .z-clan-perks{ font-size:12.5px; color:#cfe0ee; margin-top:5px; }
+    .z-clan-list-label{ font-weight:800; color:#cfe0ee; font-size:13.5px; margin-bottom:8px; letter-spacing:.4px; }
+    #clanRequestsBox{ max-height:150px; overflow-y:auto; flex-direction:column; gap:7px; margin-top:8px; }
+    #myClanMembers{ max-height:190px; overflow-y:auto; display:flex; flex-direction:column; gap:7px; }
+    #clanListBox{ max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:7px; }
     #myClanMembers > div, #clanListBox > div{ border:1px solid rgba(255,255,255,.07); transition:background .15s; }
     #myClanMembers > div:hover, #clanListBox > div:hover{ background:rgba(255,255,255,.1) !important; }
 
-    /* game over (sem backdrop-filter sobre o canvas) */
+    /* game over vermelho e bem translúcido (dá para ver o mundo e quem matou ao fundo) */
     #gameOver{
       position:fixed; inset:0; z-index:var(--z-gameover);
-      background:radial-gradient(circle, rgba(95, 10, 10, 0.56) 0%, rgba(28, 0, 0, 0.88) 100%);
+      background:radial-gradient(circle, rgba(140, 20, 20, 0.14) 0%, rgba(45, 0, 0, 0.36) 100%) !important;
+      backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
       flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center;
     }
+    #deathFxCanvas{
+      position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:0; display:none;
+    }
     .z-gameover-card{
-      background:rgba(18, 12, 14, 0.90); border:2px solid rgba(255, 77, 77, 0.65); border-radius:22px;
-      padding:28px 34px; max-width:520px; width:100%; box-shadow:0 12px 40px rgba(0,0,0,0.65); box-sizing:border-box;
+      position:relative; z-index:1;
+      background:rgba(24, 8, 12, 0.42) !important; border:2px solid rgba(255, 77, 77, 0.65); border-radius:22px;
+      padding:28px 34px; max-width:520px; width:100%; box-shadow:0 12px 40px rgba(0,0,0,0.45); box-sizing:border-box;
       animation:zPop .45s cubic-bezier(.2,1.3,.4,1) both;
     }
+    #gameOver.theme-black_miniboss .z-gameover-card{
+      background:rgba(12, 10, 16, 0.72) !important; border-color:rgba(220, 20, 60, 0.85);
+      box-shadow:0 16px 50px rgba(0,0,0,0.75), 0 0 36px rgba(183, 28, 28, 0.35);
+    }
+    #gameOver.theme-black_miniboss #gameOverTitle{ color:#ff1744; text-shadow:0 0 22px rgba(255,23,68,0.75); }
+    #gameOver.theme-fire_boss .z-gameover-card{
+      background:rgba(28, 10, 4, 0.68) !important; border-color:rgba(255, 111, 0, 0.85);
+      box-shadow:0 16px 50px rgba(0,0,0,0.7), 0 0 36px rgba(255, 87, 34, 0.35);
+    }
+    #gameOver.theme-fire_boss #gameOverTitle{ color:#ff9100; text-shadow:0 0 22px rgba(255,109,0,0.8); }
+    #gameOver.theme-blood_boss .z-gameover-card{
+      background:rgba(32, 4, 10, 0.70) !important; border-color:rgba(213, 0, 0, 0.88);
+    }
+    #gameOver.theme-blood_boss #gameOverTitle{ color:#ff5252; text-shadow:0 0 24px rgba(213,0,0,0.85); }
+    #gameOver.theme-lightning .z-gameover-card{
+      background:rgba(10, 18, 34, 0.68) !important; border-color:rgba(100, 220, 255, 0.85);
+    }
+    #gameOver.theme-lightning #gameOverTitle{ color:#80d8ff; text-shadow:0 0 22px rgba(64,196,255,0.85); }
     @keyframes zPop{ from{opacity:0; transform:scale(.88) translateY(10px)} to{opacity:1; transform:none} }
     #gameOverTitle{ color:#ff4d4d; font-size:56px; margin:0 0 8px 0; text-shadow:0 0 18px rgba(255,50,50,0.6); font-family:var(--z-font-title); letter-spacing:2px; }
     #deathCause{ display:inline-block; background:rgba(255,77,77,0.18); border:1px solid rgba(255,77,77,0.5); color:#ffb3b3; padding:7px 16px; border-radius:20px; font-size:17px; font-weight:700; margin-bottom:14px; }
@@ -382,12 +428,53 @@
     }
     #chatContainer{
       position:fixed; bottom:110px; left:50%; transform:translateX(-50%); z-index:var(--z-chat);
-      background:rgba(10,18,30,0.94); border:2px solid #2ecc71; border-radius:25px; padding:6px 12px;
+      background:rgba(10,18,30,0.62); border:1.5px solid rgba(46,204,113,0.78); border-radius:25px; padding:6px 12px;
       gap:8px; align-items:center; width:min(90vw, 420px);
-      box-shadow:0 8px 26px rgba(0,0,0,.5);
+      box-shadow:0 8px 24px rgba(0,0,0,.38);
     }
-    #chatInput{ flex:1; background:transparent; border:none; outline:none; color:#fff; font-size:16px; }
-    #chatSendBtn{ background:#2ecc71; color:#fff; border:none; border-radius:18px; padding:6px 14px; font-weight:700; cursor:pointer; font-family:var(--z-font-ui); }
+    #chatInput{ flex:1; min-width:0; background:transparent; border:none; outline:none; color:#fff; font-size:15px; }
+    #chatSendBtn{ background:rgba(46,204,113,0.88); color:#fff; border:none; border-radius:18px; padding:6px 14px; font-weight:700; cursor:pointer; font-family:var(--z-font-ui); }
+    #chatContainer.is-mobile-chat{
+      width:min(66vw, 275px); padding:4px 8px; border-radius:16px; gap:6px;
+      background:rgba(10,18,30,0.52);
+    }
+    #chatContainer.is-mobile-chat #chatInput{ font-size:13.5px; }
+    #chatContainer.is-mobile-chat #chatSendBtn{ padding:4px 10px; font-size:12px; border-radius:12px; }
+
+    /* rádio tático in-game (meio transparente e sem backdrop-filter para manter 60 FPS) */
+    #radioPanel{
+      position:fixed; bottom:112px; left:50%; transform:translateX(-50%); z-index:var(--z-chat);
+      width:min(94vw, 520px); background:rgba(10,18,30,0.74); border:2px solid #00e5ff;
+      border-radius:18px; padding:12px 14px; color:#fff; flex-direction:column; gap:10px;
+      box-shadow:0 12px 34px rgba(0,0,0,.52); box-sizing:border-box;
+    }
+    .z-radio-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .z-radio-title{ font:800 13px var(--z-font-ui); letter-spacing:1.2px; color:#00e5ff; }
+    .z-radio-hint{ font-size:11px; color:#9fb3c8; }
+    #closeRadioBtn{ border:none; background:rgba(255,255,255,.12); color:#fff; border-radius:8px; padding:4px 10px; font-weight:800; cursor:pointer; }
+    .z-radio-tabs{ display:flex; flex-wrap:wrap; gap:6px; }
+    .z-radio-tab{
+      flex:1 1 auto; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06);
+      color:#dfe9f3; border-radius:10px; padding:6px 8px; font:700 12px var(--z-font-ui); cursor:pointer;
+      transition:background .15s, border-color .15s;
+    }
+    .z-radio-tab.is-active{ background:rgba(0,229,255,.18); border-color:var(--rc,#00e5ff); color:#fff; }
+    .z-radio-grid{ display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+    .z-radio-btn{
+      display:flex; align-items:center; gap:8px; text-align:left; padding:8px 10px; border-radius:10px;
+      border:1px solid rgba(255,255,255,.14); border-left:3px solid var(--rc,#00e5ff);
+      background:rgba(255,255,255,.07); color:#fff; font:700 12.5px var(--z-font-ui); cursor:pointer;
+    }
+    .z-radio-btn:hover{ background:rgba(255,255,255,.14); }
+    .z-radio-btn kbd{
+      flex:none; font:800 11px var(--z-font-ui); color:#fff; background:rgba(0,0,0,.45);
+      border:1px solid rgba(255,255,255,.25); border-radius:5px; padding:2px 6px;
+    }
+    @media (max-width: 520px){
+      #radioPanel{ bottom:auto; top:92px; }
+      .z-radio-grid{ grid-template-columns:1fr; }
+      .z-radio-hint{ display:none; }
+    }
 
     /* ---------- manual (cartões) ---------- */
     .zm-grid{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
@@ -445,46 +532,46 @@
     <div id="container-central">
 
       <div id="news-panel">
-        <div class="news-title"><span class="z-live-dot" aria-hidden="true"></span>O QUE HÁ DE NOVO:</div>
+        <div class="news-title"><span class="z-live-dot" aria-hidden="true"></span><span data-i18n="ui.menu.newsTitle">O QUE HÁ DE NOVO:</span></div>
 
         <div class="news-item">
           <div class="icon-box">🪦</div>
-          <div><strong>Lápides & Dropar Itens</strong><span class="news-new">NOVO</span><br>Ao morrer, seus itens ficam guardados na lápide por 4 min. Use [G] / SOLTAR para jogar itens no chão!</div>
+          <div><strong data-i18n="ui.menu.news.gravestonesTitle">Lápides & Dropar Itens</strong><span class="news-new" data-i18n="ui.menu.news.newBadge">NOVO</span><br><span data-i18n="ui.menu.news.gravestonesDesc">Ao morrer, seus itens ficam guardados na lápide por 4 min. Use [G] / SOLTAR para jogar itens no chão!</span></div>
         </div>
 
         <div class="news-item">
           <div class="icon-box">🐟</div>
-          <div><strong>Pesca & Peixes Predadores</strong><span class="news-new">NOVO</span><br>Peixes pequenos, médios e nobres! Cuidado com Piranhas e Traíras nos rios.</div>
+          <div><strong data-i18n="ui.menu.news.fishingTitle">Pesca & Peixes Predadores</strong><span class="news-new" data-i18n="ui.menu.news.newBadge">NOVO</span><br><span data-i18n="ui.menu.news.fishingDesc">Peixes pequenos, médios e nobres! Cuidado com Piranhas e Traíras nos rios.</span></div>
         </div>
 
         <div class="news-item">
           <div class="icon-box">🐝</div>
-          <div><strong>Floresta Viva & Famílias</strong><span class="news-new">NOVO</span><br>Abelhas, ninhos, tocas cavadas, filhotes, raças híbridas e famílias de onças!</div>
+          <div><strong data-i18n="ui.menu.news.wildlifeTitle">Floresta Viva & Famílias</strong><span class="news-new" data-i18n="ui.menu.news.newBadge">NOVO</span><br><span data-i18n="ui.menu.news.wildlifeDesc">Abelhas, ninhos, tocas cavadas, filhotes, raças híbridas e famílias de onças!</span></div>
         </div>
 
         <div class="news-item">
           <div class="icon-box">🔨</div>
-          <div><strong>4 Martelos & Cercas</strong><span class="news-new">NOVO</span><br>Martelos de Madeira, Pedra, Ferro e Ouro (mais rápido!) + cercas que giram em 4 direções.</div>
+          <div><strong data-i18n="ui.menu.news.hammersTitle">4 Martelos & Cercas</strong><span class="news-new" data-i18n="ui.menu.news.newBadge">NOVO</span><br><span data-i18n="ui.menu.news.hammersDesc">Martelos de Madeira, Pedra, Ferro e Ouro (mais rápido!) + cercas que giram em 4 direções.</span></div>
         </div>
 
         <div class="news-item">
           <div class="icon-box">⚡</div>
-          <div><strong>Tempestades & Boss de Fogo</strong><br>Raios incendeiam árvores e arbustos, e podem invocar o raro Zumbi de Fogo!</div>
+          <div><strong data-i18n="ui.menu.news.stormsTitle">Tempestades & Boss de Fogo</strong><br><span data-i18n="ui.menu.news.stormsDesc">Raios incendeiam árvores e arbustos, e podem invocar o raro Zumbi de Fogo!</span></div>
         </div>
 
         <div class="news-item">
           <div class="icon-box">🎧</div>
-          <div><strong>Áudio 3D & Trilha Dinâmica</strong><br>Som direcional nas ações, cabana aconchegante e músicas exclusivas por clima e lua.</div>
+          <div><strong data-i18n="ui.menu.news.audioTitle">Áudio 3D & Trilha Dinâmica</strong><br><span data-i18n="ui.menu.news.audioDesc">Som direcional nas ações, cabana aconchegante e músicas exclusivas por clima e lua.</span></div>
         </div>
 
         <div class="news-item">
           <div class="icon-box">🌕</div>
-          <div><strong>Fases da Lua & Mutações</strong><br>Luas únicas toda noite, Zumbi Líder, Radioativo, Tóxico, Titan Roxo e Corredor Azul.</div>
+          <div><strong data-i18n="ui.menu.news.moonsTitle">Fases da Lua & Mutações</strong><br><span data-i18n="ui.menu.news.moonsDesc">Luas únicas toda noite, Zumbi Líder, Radioativo, Tóxico, Titan Roxo e Corredor Azul.</span></div>
         </div>
 
         <div class="news-item">
           <div class="icon-box">🛡️</div>
-          <div><strong>Clãs, Salas Privadas & Reconexão</strong><br>Crie clãs [K], compartilhe portões e reconecte sem perder posição, clã ou construções!</div>
+          <div><strong data-i18n="ui.menu.news.clansTitle">Clãs, Salas Privadas & Reconexão</strong><br><span data-i18n="ui.menu.news.clansDesc">Crie clãs [K], compartilhe portões e reconecte sem perder posição, clã ou construções!</span></div>
         </div>
       </div>
 
@@ -492,7 +579,7 @@
         <div class="z-logo-wrap">
           <h1>Zumi.io</h1>
         </div>
-        <div class="z-tagline">Sobreviva à <b>noite</b></div>
+        <div class="z-tagline" data-i18n-html="ui.menu.tagline">Sobreviva à <b>noite</b></div>
 
         <div class="z-col">
           <div class="z-field">
@@ -502,6 +589,7 @@
               type="text"
               maxlength="16"
               placeholder="Seu nome (Zumi.io)"
+              data-i18n-placeholder="ui.menu.playerName"
               aria-label="Seu nome no jogo"
               autocomplete="off"
             >
@@ -511,64 +599,70 @@
           <div class="z-field">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>
             <select id="serverSelect" aria-label="Selecionar servidor">
-              <option value="brasil">🇧🇷 Brasil (América do Sul)</option>
-              <option value="argentina">🇦🇷 Argentina (América do Sul)</option>
-              <option value="eua">🇺🇸 Estados Unidos (América do Norte)</option>
-              <option value="europa">🇪🇺 Europa (Alemanha)</option>
-              <option value="japao">🇯🇵 Japão (Ásia)</option>
+              <option value="brasil" data-i18n="ui.menu.servers.brasil">🇧🇷 Brasil (América do Sul)</option>
+              <option value="argentina" data-i18n="ui.menu.servers.argentina">🇦🇷 Argentina (América do Sul)</option>
+              <option value="eua" data-i18n="ui.menu.servers.eua">🇺🇸 Estados Unidos (América do Norte)</option>
+              <option value="europa" data-i18n="ui.menu.servers.europa">🇪🇺 Europa (Alemanha)</option>
+              <option value="japao" data-i18n="ui.menu.servers.japao">🇯🇵 Japão (Ásia)</option>
             </select>
           </div>
         </div>
 
-        <div id="netStatusPill" class="z-net-pill">🟢 Online · Servidores disponíveis</div>
+        <div id="netStatusPill" class="z-net-pill" data-i18n="ui.menu.netOnline">🟢 Online · Servidores disponíveis</div>
 
         <div class="z-btns">
-          <button id="startBtn" type="button">Começar Jogo</button>
-          <button id="offlineBtn" type="button">Jogar Offline (Sozinho)</button>
-          <button id="manualBtn" type="button">Como Jogar</button>
+          <button id="startBtn" type="button" data-i18n="ui.menu.play">Começar Jogo</button>
+          <button id="offlineBtn" type="button" data-i18n="ui.menu.playOffline">Jogar Offline (Sozinho)</button>
+          <button id="manualBtn" type="button" data-i18n="ui.menu.manual">Como Jogar</button>
         </div>
 
         <!-- SALA PRIVADA COM CÓDIGO -->
         <div id="privateRoomBox">
           <div class="z-room-title">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><rect x="16" y="11" width="6" height="5" rx="1.2"/><path d="M17.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/></svg>
-            SALA PRIVADA COM AMIGOS
+            <span data-i18n="ui.menu.room.title">SALA PRIVADA COM AMIGOS</span>
           </div>
-          <div class="z-room-hint">Crie uma sala e envie o código para seus amigos</div>
+          <div class="z-room-hint" data-i18n="ui.menu.room.hint">Crie uma sala e envie o código para seus amigos</div>
           <div class="z-room-row">
             <input
               id="privateCodeInput"
               type="text"
               maxlength="10"
               placeholder="Código (ex: ZUMI5)"
+              data-i18n-placeholder="ui.menu.room.placeholder"
               aria-label="Código da sala privada"
               autocomplete="off"
               autocapitalize="characters"
               spellcheck="false"
             >
-            <button id="copyCodeBtn" type="button" title="Copiar código" aria-label="Copiar código">
+            <button id="copyCodeBtn" type="button" title="Copiar código" data-i18n-title="ui.menu.room.copy" aria-label="Copiar código">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
             </button>
             <button id="joinPrivateBtn" type="button">
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-              Entrar
+              <span data-i18n="ui.menu.room.join">Entrar</span>
             </button>
           </div>
           <button id="createPrivateBtn" type="button">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
-            Criar Sala e Gerar Código
+            <span data-i18n="ui.menu.room.create">Criar Sala e Gerar Código</span>
           </button>
         </div>
 
-        <!-- RECORDE + CONFIGURAÇÕES + TELA CHEIA NO MENU -->
+        <!-- RECORDE + IDIOMA + CONFIGURAÇÕES + TELA CHEIA NO MENU -->
         <div class="z-menu-foot">
-          <div class="z-record-pill" title="Seu maior recorde de dias sobrevividos">
+          <div class="z-record-pill" title="Seu maior recorde de dias sobrevividos" data-i18n-title="ui.menu.recordTooltip">
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f1c40f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-            <span>Recorde: <b id="menuRecordDays">1</b>d</span>
+            <span id="recordLabelSpan"><span data-i18n="ui.menu.record">Recorde:</span> <b id="menuRecordDays">1</b> <span id="menuRecordUnit">dia</span></span>
           </div>
+          <select id="menuLanguageSelect" class="z-cfg-pill" style="max-width:115px; appearance:none; padding:7px 8px; text-align:center; font-weight:800;" aria-label="Idioma">
+            <option value="pt">🇧🇷 PT</option>
+            <option value="en">🇺🇸 EN</option>
+            <option value="es">🇪🇸 ES</option>
+          </select>
           <button id="menuConfigBtn" type="button" class="z-cfg-pill">
-            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2ecc71" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-            Configurações
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2ecc71" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            <span data-i18n="ui.settings.title">Configurações</span>
           </button>
           <button id="fullscreenBtn" type="button" class="z-fs-pill" title="Tela Cheia" aria-label="Alternar Tela Cheia" aria-pressed="false">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
@@ -576,54 +670,71 @@
         </div>
 
         <div class="z-keys" id="zKeys">
-          <span id="zMoveKey"><kbd>WASD</kbd> mover</span>
-          <span><kbd>Shift</kbd> correr</span>
-          <span><kbd>C</kbd> criar</span>
-          <span><kbd>E</kbd> inventário</span>
-          <span><kbd>K</kbd> clãs</span>
+          <span id="zMoveKey"><kbd>WASD</kbd> <span data-i18n="ui.menu.keys.move">mover</span></span>
+          <span><kbd>Shift</kbd> <span data-i18n="ui.menu.keys.run">correr</span></span>
+          <span><kbd>C</kbd> <span data-i18n="ui.menu.keys.craft">criar</span></span>
+          <span><kbd>E</kbd> <span data-i18n="ui.menu.keys.inv">inventário</span></span>
+          <span><kbd>K</kbd> <span data-i18n="ui.menu.keys.clan">clãs</span></span>
         </div>
-        <div class="z-credit">Jogue com fones para o áudio 3D</div>
+        <div class="z-credit" data-i18n="ui.menu.headphones">Jogue com fones para o áudio 3D</div>
       </div>
 
     </div>
 
     <div id="manualPanel" role="dialog" aria-modal="true" aria-labelledby="manualTitle" style="display:none;">
-      <h2 id="manualTitle">COMO JOGAR</h2>
+      <h2 id="manualTitle" data-i18n="ui.menu.manual">COMO JOGAR</h2>
       <div id="guiaConteudo"></div>
-      <button id="closeManualBtn" type="button">ENTENDI!</button>
+      <button id="closeManualBtn" type="button" data-i18n="ui.menu.understood">ENTENDI!</button>
     </div>
 
   </div>
 
   <!-- TELA DE GAME OVER -->
   <div id="gameOver" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle" style="display:none;">
+    <canvas id="deathFxCanvas" aria-hidden="true"></canvas>
     <div class="z-gameover-card">
-      <h1 id="gameOverTitle">VOCÊ MORREU!</h1>
+      <h1 id="gameOverTitle" data-i18n="death.title">VOCÊ MORREU!</h1>
       <div id="deathCause">💀 Causa desconhecida</div>
       <p id="deathMsg"></p>
       <div id="deathTip" style="display:none;"></div>
       <div class="z-gameover-actions">
-        <button id="bedRespawnBtn" type="button" onclick="renascerNaCama()" style="display:none;">🛏️ Voltar para a Cama</button>
-        <button id="restartBtn" type="button" onclick="try{sessionStorage.removeItem('zumi_session_token');}catch(e){}location.reload()">Tentar Novamente</button>
+        <button id="bedRespawnBtn" type="button" onclick="renascerNaCama()" style="display:none;" data-i18n="ui.menu.respawnBed">🛏️ Voltar para a Cama</button>
+        <button id="restartBtn" type="button" onclick="window.__zumiRestart ? window.__zumiRestart() : (function(){try{sessionStorage.removeItem('zumi_session_token');}catch(e){}location.reload();})()" data-i18n="ui.menu.restart">Tentar Novamente</button>
       </div>
     </div>
   </div>
 
   <!-- PAINEL DE CONFIGURAÇÕES -->
   <div id="configPanel" role="dialog" aria-modal="true" aria-labelledby="configTitle" style="display:none;">
-      <h2 id="configTitle">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-        CONFIGURAÇÃO
-      </h2>
       <div class="z-config-card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+              <h2 id="configTitle" style="margin:0; font-size:26px;">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+                <span data-i18n="ui.settings.title">CONFIGURAÇÃO</span>
+              </h2>
+              <button id="closeConfigBtn" type="button" title="Fechar" data-i18n-title="ui.menu.close" aria-label="Fechar" style="border:none; color:#fff; background:rgba(255,255,255,0.12); border-radius:10px; padding:6px 12px; font-size:16px; font-weight:900; cursor:pointer; line-height:1;">✕</button>
+          </div>
+
+          <div class="z-set">
+              <label for="languageSelect" class="z-set-name">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                <span data-i18n="ui.settings.language">Idioma</span>
+              </label>
+              <select id="languageSelect">
+                  <option value="pt">🇧🇷 Português</option>
+                  <option value="en">🇺🇸 English</option>
+                  <option value="es">🇪🇸 Español</option>
+              </select>
+          </div>
+
           <div class="z-set">
               <label for="layoutSelect" class="z-set-name">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
-                Layout do Teclado
+                <span data-i18n="ui.settings.keyboardLayout">Layout do Teclado</span>
               </label>
               <select id="layoutSelect">
-                  <option value="QWERTY">Padrão WASD (QWERTY)</option>
-                  <option value="AZERTY">ZQSD (AZERTY - Europeu)</option>
+                  <option value="QWERTY" data-i18n="ui.settings.qwerty">Padrão WASD (QWERTY)</option>
+                  <option value="AZERTY" data-i18n="ui.settings.azerty">ZQSD (AZERTY - Europeu)</option>
               </select>
           </div>
 
@@ -631,7 +742,7 @@
               <div class="z-set-head">
                   <label for="musicToggle" class="z-set-name">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
-                    Música de Fundo
+                    <span data-i18n="ui.settings.music">Música de Fundo</span>
                   </label>
                   <input type="checkbox" id="musicToggle" checked>
               </div>
@@ -646,7 +757,7 @@
               <div class="z-set-head">
                   <label for="sfxToggle" class="z-set-name">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
-                    Efeitos Sonoros (SFX)
+                    <span data-i18n="ui.settings.sfx">Efeitos Sonoros (SFX)</span>
                   </label>
                   <input type="checkbox" id="sfxToggle" checked>
               </div>
@@ -661,7 +772,7 @@
               <div class="z-set-head">
                   <label for="lowPerfToggle" class="z-set-name">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                    Modo Leve (Mais FPS)
+                    <span data-i18n="ui.settings.lowPerf">Modo Leve (Mais FPS)</span>
                   </label>
                   <input type="checkbox" id="lowPerfToggle">
               </div>
@@ -671,16 +782,15 @@
               <div class="z-set-head">
                   <span class="z-set-name">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-                    Modo Tela Cheia
+                    <span data-i18n="ui.settings.fullscreen">Modo Tela Cheia</span>
                   </span>
                   <button id="configFullscreenBtn" type="button" aria-pressed="false">
-                    <span id="fsLabel">Ativar</span>
+                    <span id="fsLabel" data-i18n="ui.settings.fsInactive">Ativar</span>
                   </button>
               </div>
           </div>
-      </div>
 
-      <button id="closeConfigBtn" type="button">SALVAR E VOLTAR</button>
+          </div>
   </div>
 
   <!-- PAINEL DE CLÃS -->
@@ -689,9 +799,9 @@
       <div class="z-clan-head">
         <h2 id="clanTitle" class="z-clan-title">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
-          CLÃS / EQUIPES
+          <span data-i18n="ui.clan.title">CLÃS / EQUIPES</span>
         </h2>
-        <button id="closeClanBtn" type="button">Fechar</button>
+        <button id="closeClanBtn" type="button" data-i18n="ui.menu.close">Fechar</button>
       </div>
 
       <div id="clanErrorMsg" style="display:none;"></div>
@@ -701,25 +811,25 @@
         <div class="z-clan-summary">
           <div id="myClanTitle"></div>
           <div id="clanRequestsBox" style="display:none;"></div>
-          <div class="z-clan-perks">Sem fogo amigo · Aliados visíveis no minimapa · Atravessam seus portões</div>
+          <div class="z-clan-perks" data-i18n="ui.clan.perks">Sem fogo amigo · Aliados visíveis no minimapa · Atravessam seus portões</div>
         </div>
         <div id="myClanMembers"></div>
-        <button id="leaveClanBtn" type="button">Sair do Clã</button>
+        <button id="leaveClanBtn" type="button" data-i18n="ui.clan.leave">Sair do Clã</button>
       </div>
 
       <!-- Quando o jogador NÃO está em nenhum clã -->
       <div id="clanGuestView">
         <div class="z-clan-create">
-          <div class="z-clan-create-title">Criar Novo Clã:</div>
+          <div class="z-clan-create-title" data-i18n="ui.clan.createNew">Criar Novo Clã:</div>
           <div class="z-clan-inputs">
-            <input id="clanTagInput" type="text" maxlength="4" placeholder="TAG" aria-label="Tag do clã" autocomplete="off">
-            <input id="clanNameInput" type="text" maxlength="14" placeholder="Nome do Clã" aria-label="Nome do clã" autocomplete="off">
+            <input id="clanTagInput" type="text" maxlength="4" placeholder="TAG" data-i18n-placeholder="ui.clan.tagPlaceholder" aria-label="Tag do clã" autocomplete="off">
+            <input id="clanNameInput" type="text" maxlength="14" placeholder="Nome do Clã" data-i18n-placeholder="ui.clan.namePlaceholder" aria-label="Nome do clã" autocomplete="off">
           </div>
-          <button id="createClanBtn" type="button">Criar Clã</button>
+          <button id="createClanBtn" type="button" data-i18n="ui.clan.createBtn">Criar Clã</button>
         </div>
 
         <div>
-          <div class="z-clan-list-label">Clãs na Sala:</div>
+          <div class="z-clan-list-label" data-i18n="ui.clan.roomClans">Clãs na Sala:</div>
           <div id="clanListBox"></div>
         </div>
       </div>
@@ -731,8 +841,21 @@
 
   <!-- CHAT RÁPIDO IN-GAME -->
   <div id="chatContainer" style="display:none;">
-    <input id="chatInput" type="text" maxlength="80" placeholder="Digite sua mensagem..." aria-label="Mensagem no chat" autocomplete="off">
-    <button id="chatSendBtn" type="button">Enviar</button>
+    <input id="chatInput" type="text" maxlength="80" placeholder="Digite sua mensagem..." data-i18n-placeholder="ui.chat.placeholder" aria-label="Mensagem no chat" autocomplete="off">
+    <button id="chatSendBtn" type="button" data-i18n="ui.chat.send">Enviar</button>
+  </div>
+
+  <!-- RÁDIO TÁTICO DE CLÃ -->
+  <div id="radioPanel" role="dialog" aria-label="Rádio Tático" style="display:none;">
+    <div class="z-radio-head">
+      <div>
+        <div class="z-radio-title"><span data-i18n="ui.radio.title">RÁDIO TÁTICO</span></div>
+        <div class="z-radio-hint" data-i18n="ui.radio.hint">Tab: trocar classe · 1-6: enviar · T / Esc: fechar</div>
+      </div>
+      <button id="closeRadioBtn" type="button" aria-label="Fechar">✕</button>
+    </div>
+    <div id="radioTabs" class="z-radio-tabs"></div>
+    <div id="radioActions" class="z-radio-grid"></div>
   </div>
 
   <!-- Extras de UI (não mexem na lógica do jogo) -->
@@ -837,12 +960,39 @@
         updateSlider(item);
       });
 
+      var syncLangSelects = function (code) {
+        var selects = [$("languageSelect"), $("menuLanguageSelect")];
+        selects.forEach(function (s) {
+          if (s && s.querySelector('option[value="' + code + '"]')) s.value = code;
+        });
+      };
+      var savedLang = localStorage.getItem("zumi_language") || ((navigator.language || "").slice(0, 2).toLowerCase() === "es" ? "es" : (navigator.language || "").slice(0, 2).toLowerCase() === "en" ? "en" : "pt");
+      syncLangSelects(savedLang);
+
+      var aplicarMudancaIdioma = function (val) {
+        syncLangSelects(val);
+        safe(function () {
+          localStorage.setItem("zumi_language", val);
+          window.dispatchEvent(new CustomEvent("zumi_lang_select", { detail: val }));
+          var srv = $("serverSelect");
+          if (srv) {
+            var curVal = srv.value;
+            srv.value = curVal;
+          }
+        });
+      };
+
+      [$("languageSelect"), $("menuLanguageSelect")].forEach(function (sel) {
+        if (!sel) return;
+        sel.addEventListener("change", function () { aplicarMudancaIdioma(sel.value); });
+      });
+
       var layoutSel = $("layoutSelect");
       var moveKeyEl = $("zMoveKey");
       var updateKeyHint = function () {
         if (!layoutSel || !moveKeyEl) return;
-        var k = layoutSel.value === "AZERTY" ? "ZQSD" : "WASD";
-        moveKeyEl.innerHTML = "<kbd>" + k + "</kbd> mover";
+        var kbd = moveKeyEl.querySelector("kbd");
+        if (kbd) kbd.textContent = layoutSel.value === "AZERTY" ? "ZQSD" : "WASD";
       };
       if (layoutSel) {
         var savedLayout = localStorage.getItem("zumi_keyboard_layout");
@@ -887,16 +1037,17 @@
         if (menuFsBtn) {
           menuFsBtn.classList.toggle("is-active", ativo);
           menuFsBtn.setAttribute("aria-pressed", ativo ? "true" : "false");
-          menuFsBtn.title = !supported ? "Tela cheia não suportada neste navegador" : (ativo ? "Sair da Tela Cheia" : "Tela Cheia");
+          menuFsBtn.dataset.i18nTitle = !supported ? "ui.settings.fsUnsupportedTitle" : (ativo ? "ui.settings.fsExitTitle" : "ui.settings.fsEnterTitle");
           menuFsBtn.innerHTML = ativo ? iconExit : iconEnter;
           menuFsBtn.disabled = !supported;
         }
         if (cfgFsBtn && fsLabel) {
           cfgFsBtn.classList.toggle("is-active", ativo);
           cfgFsBtn.setAttribute("aria-pressed", ativo ? "true" : "false");
-          fsLabel.textContent = !supported ? "Indisponível" : (ativo ? "Ativada" : "Ativar");
+          fsLabel.dataset.i18n = !supported ? "ui.settings.fsUnavailable" : (ativo ? "ui.settings.fsActive" : "ui.settings.fsInactive");
           cfgFsBtn.disabled = !supported;
         }
+        window.dispatchEvent(new Event("zumi_refresh_dom"));
       };
 
       var toggleFullscreen = function () {
@@ -923,6 +1074,14 @@
       syncFsUI();
     });
   })();
+  </script>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("/sw.js").catch(function () {});
+      });
+    }
   </script>
 
   <!-- CARREGA O JAVASCRIPT DO VITE: -->

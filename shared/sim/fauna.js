@@ -1,0 +1,88 @@
+// 🌿 Fachada única das espécies novas (o worldSim só conhece este arquivo)
+import { criarCapivarasSim } from "./capivara.js";
+import { criarJacaresSim } from "./jacare.js";
+
+export function criarFaunaSim(ctx) {
+    const capivaras = criarCapivarasSim(ctx);
+    const jacares = criarJacaresSim(ctx, capivaras);
+    // env persistente: mutado a cada tick, nunca recriado
+    const env = { dt: 1, now: 0, vivos: [], fogos: [], chovendo: false, jacares: jacares.lista };
+    const vivosSeg = [];
+    let iniciado = false;
+
+    function iniciar(now) {
+        if (iniciado) return;
+        iniciado = true;
+        capivaras.popular(now);
+        jacares.popular(now);
+    }
+
+    function tick(dt, now, vivos, fogos, chovendo) {
+        iniciar(now);
+        env.dt = dt; env.now = now; env.vivos = vivos; env.fogos = fogos; env.chovendo = chovendo;
+        jacares.tick(env);
+        capivaras.tick(env);
+    }
+
+    const vivosSegPool = [];
+    function tickSecond(now) {
+        if (!iniciado) return;
+        env.now = now;
+        // tickSecond não recebe "vivos" pronto: monta a lista 1x por segundo
+        vivosSeg.length = 0;
+        const ps = ctx.sim.players;
+        for (const pid in ps) {
+            const p = ps[pid];
+            if (!p || p.dead) continue;
+            const idx = vivosSeg.length;
+            let pair = vivosSegPool[idx];
+            if (!pair) { pair = [pid, p]; vivosSegPool[idx] = pair; }
+            else { pair[0] = pid; pair[1] = p; }
+            vivosSeg.push(pair);
+        }
+        env.vivos = vivosSeg;
+        jacares.tickSecond(env);
+        capivaras.tickSecond(env);
+    }
+
+    function hit(id, damage, killerId, now, burn) {
+        const jac = id.charCodeAt(0) === 106; // "jac_" ou "cap_"
+        const l = jac ? jacares.lista : capivaras.lista;
+        for (let i = 0; i < l.length; i++) {
+            if (l[i].id === id && l[i].alive) return (jac ? jacares : capivaras).dano(l[i], damage, killerId, now, burn);
+        }
+        return false;
+    }
+
+    const dono = (id) => typeof id === "string" && (id.startsWith("cap_") || id.startsWith("jac_"));
+
+    function achar(id) {
+        if (typeof id !== "string") return null;
+        const l = id.charCodeAt(0) === 106 ? jacares.lista : capivaras.lista;
+        for (let i = 0; i < l.length; i++) {
+            if (l[i].id === id && l[i].alive) return l[i];
+        }
+        return null;
+    }
+
+    function juntar(l, out, agoraSnap) {
+        for (let i = 0; i < l.length; i++) {
+            const e = l[i];
+            if (!e.alive) continue;
+            out.push({
+                id: e.id, x: Math.round(e.x), y: Math.round(e.y), r: e.r,
+                hp: Math.round(e.hp), maxHp: e.maxHp, angle: Math.round(e.angle * 100) / 100,
+                h: 0, cr: e.crippled ? 1 : 0, run: e.run ? 1 : 0, dig: e.digging ? 1 : 0,
+                bn: e.burnTimer > 0 ? 1 : 0, gn: e.genes || null, bb: e.isBaby ? 1 : 0, lv: (e.loveUntil > agoraSnap) ? 1 : 0
+            });
+        }
+    }
+
+    // Entram no mesmo array dos coelhos: rede, interpolação e hitbox já existentes
+    function snapshot(out, agoraSnap = Date.now()) {
+        juntar(capivaras.lista, out, agoraSnap);
+        juntar(jacares.lista, out, agoraSnap);
+    }
+
+    return { tick, tickSecond, hit, dono, achar, snapshot, capivaras, jacares };
+}

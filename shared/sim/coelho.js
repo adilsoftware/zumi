@@ -1,13 +1,27 @@
 // 🐇 COELHOS: criação, tocas, crescimento, reprodução e IA — extraído de worldSim.js
 import { MAP } from "../constants.js";
 import { gridNearby } from "../grid.js";
-import { pontoNoBiomaFrio } from "../world.js";
-import { RACAS_COELHO, sortearGenes, herdarGenes } from "./genetica.js";
+import { pontoEmPantano, pontoEmRioCongelado, pontoNoBiomaFrio } from "../world.js";
+import { RACAS_COELHO, RACAS_COELHO_FRIO, RACAS_COELHO_PANTANO, sortearGenes, herdarGenes, hexParaRgb } from "./genetica.js";
 import { resolverColisoesGrupo } from "./colisoes.js";
 
 export const MAX_RABBITS = 64;
 const TEMPO_CRESCIMENTO_COELHO_MS = 120000; // 2 min
 const ESTRUTURAS_BLOQUEIO_COELHO = new Set(["wall_wood", "gate_wood", "campfire", "campfire_coal", "chest"]);
+
+function ehCoelhoNegro(c) {
+    const g = c?.genes;
+    if (!g || !g.b) return false;
+    const [r, gr, b] = hexParaRgb(g.b);
+    return (r + gr + b) < 185;
+}
+
+function ehCoelhoSilvestre(c) {
+    const g = c?.genes;
+    if (!g || !g.b || c.homeBiome !== "temperate" || ehCoelhoNegro(c) || c.isNeutralFierce) return false;
+    const [r, gr, b] = hexParaRgb(g.b);
+    return g.pt === 0 && r > gr && gr >= b && r >= 115 && r <= 205;
+}
 
 function ehArbustoFrutifero(b, pickedBushes) {
     return b && !b.dead && !b.burning &&
@@ -26,29 +40,53 @@ function acharPaiCoelho(animals, motherId, fatherId) {
 export function criarCoelhosSim(ctx) {
     const { sim, emit, isInRiver, inMountain, acharSpawnLivre } = ctx;
 
-   function criarCoelho(opts = {}) {
-        const isBaby = Boolean(opts.isBaby);
-        const pos = opts.x !== undefined ? { x: opts.x, y: opts.y } : acharSpawnLivre(sim.layout);
-        let genes = opts.genes;
-        if (!genes) {
-            if (pontoNoBiomaFrio(sim.layout, pos.x, pos.y)) {
-                const baseN = RACAS_COELHO[1];
-                genes = { b: baseN.b, s: baseN.s, pt: baseN.pt, f1: baseN.f1, f2: baseN.f2, ey: baseN.ey, sz: baseN.sz, iq: 0.5, ag: 0 };
-            } else {
-                genes = sortearGenes(RACAS_COELHO);
+   function acharPosBiomeCoelho(biome) {
+        if (biome === "cold") {
+            for (let t = 0; t < 120; t++) {
+                const x = 150 + Math.random() * (MAP - 300), y = 150 + Math.random() * 7800;
+                if (pontoNoBiomaFrio(sim.layout, x, y) && !isInRiver(x, y) && !inMountain(x, y, 40)) return { x, y };
+            }
+        } else if (biome === "swamp" && sim.layout?.pantanos?.length) {
+            const ps = sim.layout.pantanos;
+            for (let t = 0; t < 140; t++) {
+                const p = ps[Math.floor(Math.random() * ps.length)];
+                const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * p.r * 0.9;
+                const x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
+                if (pontoEmPantano(sim.layout, x, y) && !isInRiver(x, y) && !inMountain(x, y, 40)) return { x, y };
             }
         }
+        return acharSpawnLivre(sim.layout, biome === "temperate");
+    }
+
+   function criarCoelho(opts = {}) {
+        const isBaby = Boolean(opts.isBaby);
+        const pos = opts.x !== undefined ? { x: opts.x, y: opts.y } : acharPosBiomeCoelho(opts.biome);
+        const noFrio = pontoNoBiomaFrio(sim.layout, pos.x, pos.y);
+        const noPantano = !noFrio && pontoEmPantano(sim.layout, pos.x, pos.y);
+        const homeBiome = opts.homeBiome || (noFrio ? "cold" : (noPantano ? "swamp" : "temperate"));
+        let genes = opts.genes;
+        if (!genes) {
+            if (homeBiome === "cold") genes = sortearGenes(RACAS_COELHO_FRIO);
+            else if (homeBiome === "swamp") genes = sortearGenes(RACAS_COELHO_PANTANO);
+            else genes = sortearGenes(RACAS_COELHO);
+        }
         const now = opts.now || Date.now();
+        const isNeutralFierce = Boolean(opts.isNeutralFierce);
         const szC = genes.sz || 1;
-        const hpAdulto = Math.max(92, Math.min(150, Math.round(120 * (0.82 + (szC - 0.84) * 1.05)))); // ~95 a 145 HP
+        const spC = genes.sp || 1;
+        const hpAdulto = isNeutralFierce
+            ? 195
+            : Math.max(85, Math.min(165, Math.round(120 * (0.80 + (szC - 0.84) * 1.1))));
         const hpCoelho = isBaby ? Math.max(32, Math.round(hpAdulto * 0.35)) : hpAdulto;
-        const velMultC = 1.0 + (1.0 - szC) * 1.5 + (genes.pt === 2 ? 0.04 : 0) - (genes.f1 === 2 ? 0.05 : 0);
-        const maxStamC = Math.round(Math.max(65, Math.min(135, (72 + (hpAdulto - 92) * 0.72) * (0.90 + Math.random() * 0.22))));
+        const velMultC = (1.0 + (1.0 - szC) * 1.4 + (genes.pt === 2 ? 0.04 : 0) - (genes.f1 === 2 ? 0.05 : 0)) * spC;
+        const maxStamC = Math.round(Math.max(65, Math.min(isNeutralFierce ? 160 : 135, (72 + (hpAdulto - 92) * 0.72) * (0.90 + Math.random() * 0.22))));
         const stamDrainC = Number((0.88 + velMultC * 0.28 + (Math.random() - 0.5) * 0.16).toFixed(2));
+        const adultR = isNeutralFierce ? 12 : 15;
         sim.animals.push({
             id: "r_" + (sim.nextEntityId++),
-            x: pos.x, y: pos.y, r: isBaby ? 10 : 15,
+            x: pos.x, y: pos.y, r: isBaby ? (isNeutralFierce ? 9 : 10) : adultR, adultR,
             hp: hpCoelho, maxHp: hpCoelho, adultMaxHp: hpAdulto, alive: true,
+            isNeutralFierce,
             stamina: maxStamC, maxStamina: maxStamC, staminaDrain: stamDrainC, isExhausted: false,
             genes,
             color: genes.b,
@@ -64,6 +102,7 @@ export function criarCoelhosSim(ctx) {
             crippled: false, run: false,
             sex: opts.sex || (Math.random() < 0.5 ? "M" : "F"),
             isBaby,
+            homeBiome,
             growAt: isBaby ? now + TEMPO_CRESCIMENTO_COELHO_MS : 0,
             motherId: opts.motherId || null,
             fatherId: opts.fatherId || null,
@@ -95,8 +134,35 @@ export function criarCoelhosSim(ctx) {
         return sim.worldTime >= 15 && sim.worldTime <= 75;
     }
 
+    const _holeCountsCache = new Map();
+    const _tocasByIdCache = new Map();
+    const _bushPertoBuf = [];
+    const _obsPertoBuf = [];
+    const _aAtivo = (a) => a.alive && !a.isInHole;
+    const _aRaio = (a) => a.r;
     let holeCountsCache = null;
     let tocasByIdCache = null;
+
+    function temPerigoPerto(vivos, ax, ay) {
+        for (let i = 0; i < vivos.length; i++) {
+            const p = vivos[i][1];
+            const dx = p.x - ax, dy = p.y - ay;
+            if (Math.abs(dx) < 400 && Math.abs(dy) < 400 && dx * dx + dy * dy < 160000) return true;
+        }
+        for (let i = 0; i < sim.jaguars.length; i++) {
+            const j = sim.jaguars[i];
+            if (!j.alive || (j.mode !== "crouch" && j.mode !== "pounce" && j.mode !== "finish")) continue;
+            const dx = j.x - ax, dy = j.y - ay;
+            if (Math.abs(dx) < 300 && Math.abs(dy) < 300 && dx * dx + dy * dy < 90000) return true;
+        }
+        for (let i = 0; i < sim.zombies.length; i++) {
+            const z = sim.zombies[i];
+            if (!z.active) continue;
+            const dx = z.x - ax, dy = z.y - ay;
+            if (Math.abs(dx) < 260 && Math.abs(dy) < 260 && dx * dx + dy * dy < 67600) return true;
+        }
+        return false;
+    }
 
     function obterTocaPorId(holeId) {
         if (!holeId) return null;
@@ -163,9 +229,14 @@ export function criarCoelhosSim(ctx) {
             const tx = Math.max(80, Math.min(MAP - 80, arb.x + Math.cos(ang) * dist));
             const ty = Math.max(80, Math.min(MAP - 80, arb.y + Math.sin(ang) * dist));
             if (isInRiver(tx, ty) || inMountain(tx, ty, 60)) continue;
-            const obs = gridNearby(sim.obsGrid, tx, ty).some(o =>
-                !o._moved && !sim.destroyedResources[o.mapIdx] && Math.hypot(tx - o.x, ty - o.y) < o.r + 18
-            );
+            const pertoObs = gridNearby(sim.obsGrid, tx, ty, _obsPertoBuf);
+            let obs = false;
+            for (let oi = 0; oi < pertoObs.length; oi++) {
+                const o = pertoObs[oi];
+                if (o._moved || sim.destroyedResources[o.mapIdx]) continue;
+                const ro = o.r + 18, dxo = tx - o.x, dyo = ty - o.y;
+                if (dxo * dxo + dyo * dyo < ro * ro) { obs = true; break; }
+            }
             if (!obs) return { x: Math.round(tx), y: Math.round(ty) };
         }
         return null;
@@ -195,7 +266,7 @@ export function criarCoelhosSim(ctx) {
             const a = sim.animals[i];
             if (!a.alive) continue;
             if (a.isBaby && now >= a.growAt) {
-                a.isBaby = false; a.r = 15; a.maxHp = a.adultMaxHp || 120; a.hp = a.maxHp;
+                a.isBaby = false; a.r = a.adultR || 15; a.maxHp = a.adultMaxHp || 120; a.hp = a.maxHp;
             }
             if (a.isInHole && a.hp < a.maxHp) {
                 a.hp = Math.min(a.maxHp, a.hp + 4);
@@ -212,9 +283,19 @@ export function criarCoelhosSim(ctx) {
             (mae, pai) => {
                 const qtd = Math.random() < 0.60 ? 2 : 3;
                 const tocasPais = [...new Set([...(mae.knownHoles || []), ...(pai.knownHoles || [])])];
+                const cruzBravo = (ehCoelhoNegro(mae) && ehCoelhoSilvestre(pai)) || (ehCoelhoSilvestre(mae) && ehCoelhoNegro(pai));
+                let jaNasceuBravo = false;
                 for (let k = 0; k < qtd && sim.animals.length < MAX_RABBITS; k++) {
+                    const poolC = mae.homeBiome === "cold" ? RACAS_COELHO_FRIO : (mae.homeBiome === "swamp" ? RACAS_COELHO_PANTANO : RACAS_COELHO);
+                    const ehBravo = cruzBravo && !jaNasceuBravo && Math.random() < 0.30;
+                    if (ehBravo) jaNasceuBravo = true;
+                    const genesFilho = ehBravo
+                        ? { b: "#4a372d", s: "#24262b", pt: 5, f1: 1, f2: 0, ey: "#ff6d00", sz: 0.84, sp: 1.24 }
+                        : herdarGenes(mae.genes, pai.genes, poolC);
                     criarCoelho({
-                        genes: herdarGenes(mae.genes, pai.genes, RACAS_COELHO),
+                        genes: genesFilho,
+                        isNeutralFierce: ehBravo,
+                        homeBiome: mae.homeBiome,
                         isBaby: true, x: mae.x + (Math.random() - 0.5) * 28, y: mae.y + (Math.random() - 0.5) * 28,
                         motherId: mae.id, fatherId: pai.id, knownHoles: tocasPais, now
                     });
@@ -226,8 +307,10 @@ export function criarCoelhosSim(ctx) {
     // IA por tick (env: now, dt, vivos, chovendo, empurrarDeObstaculos, estruturasPerto)
     function tick(env) {
         const { now, dt, vivos, chovendo, empurrarDeObstaculos, estruturasPerto } = env;
-        holeCountsCache = new Map();
-        tocasByIdCache = new Map();
+        _holeCountsCache.clear();
+        _tocasByIdCache.clear();
+        holeCountsCache = _holeCountsCache;
+        tocasByIdCache = _tocasByIdCache;
         for (let i = 0; i < sim.tocas.length; i++) {
             const t = sim.tocas[i];
             tocasByIdCache.set(t.id, t);
@@ -272,11 +355,7 @@ export function criarCoelhosSim(ctx) {
                     a.isInHole = false;
                     a.holeId = null;
                 } else if (sim.isDay && now >= a.holeUntil) {
-                    const perigo = vivos.some(([, p]) => Math.hypot(p.x - a.x, p.y - a.y) < 400) ||
-                        sim.jaguars.some(j => j.alive && (j.mode === "crouch" || j.mode === "pounce" || j.mode === "finish") &&
-                            Math.hypot(j.x - a.x, j.y - a.y) < 300) ||
-                        sim.zombies.some(z => z.active && Math.hypot(z.x - a.x, z.y - a.y) < 260);
-                    if (!perigo) {
+                    if (!temPerigoPerto(vivos, a.x, a.y)) {
                         const oldId = a.holeId;
                         a.isInHole = false;
                         a.holeId = null;
@@ -301,44 +380,79 @@ export function criarCoelhosSim(ctx) {
             // quem está ameaçando este coelho? (Jogador, Onça e Zumbis)
             const gA = a.genes || {};
             const velMult = gA.sz
-                ? (1.0 + (1.0 - gA.sz) * 1.5 + (gA.pt === 2 ? 0.04 : 0) - (gA.f1 === 2 ? 0.05 : 0))
+                ? ((1.0 + (1.0 - gA.sz) * 1.4 + (gA.pt === 2 ? 0.04 : 0) - (gA.f1 === 2 ? 0.05 : 0)) * (gA.sp || 1))
                 : 1.0;
             const raioMedo = (gA.f1 === 2) ? 245 : 300; // Lop (orelha caída) é um pouco mais calmo
 
-            let amea = null, distAm = Infinity;
+            let amea = null, distAm = Infinity, distAm2 = Infinity;
             for (let i = 0; i < vivos.length; i++) {
                 const p = vivos[i][1];
-                const d2 = Math.hypot(p.x - a.x, p.y - a.y);
-                if (p.hidden && !p.inCabin && !p.moving && d2 >= 75) continue;
-                if (d2 < raioMedo && d2 < distAm) { distAm = d2; amea = p; }
+                const dx = p.x - a.x, dy = p.y - a.y;
+                if (Math.abs(dx) >= raioMedo || Math.abs(dy) >= raioMedo) continue;
+                const dSq = dx * dx + dy * dy;
+                if (dSq >= raioMedo * raioMedo || dSq >= distAm2) continue;
+                if (p.hidden && !p.inCabin && !p.moving && dSq >= 5625) continue;
+                distAm2 = dSq; distAm = Math.sqrt(dSq); amea = p;
             }
-            for (const j of sim.jaguars) {
+            for (let ji = 0; ji < sim.jaguars.length; ji++) {
+                const j = sim.jaguars[ji];
                 if (!j.alive) continue;
-                const d2 = Math.hypot(j.x - a.x, j.y - a.y);
                 const lim = (j.mode === "pounce" || j.mode === "finish") ? 260 : 200;
-                if (d2 < lim && d2 < distAm) { distAm = d2; amea = j; }
+                const dx = j.x - a.x, dy = j.y - a.y;
+                if (Math.abs(dx) >= lim || Math.abs(dy) >= lim) continue;
+                const dSq = dx * dx + dy * dy;
+                if (dSq < lim * lim && dSq < distAm2) { distAm2 = dSq; distAm = Math.sqrt(dSq); amea = j; }
             }
             const tocaPerto = tocaConhecidaMaisPerto(a, 550);
             const conheceAlguma = Boolean(tocaPerto);
-            for (const z of sim.zombies) {
+            for (let zi = 0; zi < sim.zombies.length; zi++) {
+                const z = sim.zombies[zi];
                 if (!z.active) continue;
                 const limZ = (z.isMad || z.huntsAnimals) ? 260 : (conheceAlguma ? 230 : 155);
-                if (Math.abs(z.x - a.x) >= limZ || Math.abs(z.y - a.y) >= limZ) continue;
-                const d2 = Math.hypot(z.x - a.x, z.y - a.y);
-                if (d2 < limZ && d2 < distAm) { distAm = d2; amea = z; }
+                const dx = z.x - a.x, dy = z.y - a.y;
+                if (Math.abs(dx) >= limZ || Math.abs(dy) >= limZ) continue;
+                const dSq = dx * dx + dy * dy;
+                if (dSq < limZ * limZ && dSq < distAm2) { distAm2 = dSq; distAm = Math.sqrt(dSq); amea = z; }
             }
 
-            if ((a.alertUntil || 0) > now && !amea) {
+            // Coelho Bravo Neutro: só vira agressivo se alguém bater nele (aggroPid ou alertUntil)
+            let contraAtacando = false;
+            let alvoBravo = null, alvoBravoPid = null;
+            if (a.isNeutralFierce && !a.isBaby && !a.crippled) {
+                if (a.aggroPid && now < (a.aggroUntil || 0)) {
+                    const ap = sim.players[a.aggroPid];
+                    if (ap && !ap.dead && !ap.inCabin) {
+                        const dxB = ap.x - a.x, dyB = ap.y - a.y;
+                        if (dxB * dxB + dyB * dyB < 230400) { alvoBravo = ap; alvoBravoPid = a.aggroPid; }
+                        else a.aggroPid = null;
+                    } else {
+                        a.aggroPid = null;
+                    }
+                } else if ((a.alertUntil || 0) > now && !a.aggroPid) {
+                    let mdB2 = 115600;
+                    for (let i = 0; i < vivos.length; i++) {
+                        const p = vivos[i][1];
+                        if (p.inCabin) continue;
+                        const dxB = p.x - a.x, dyB = p.y - a.y;
+                        const d2B = dxB * dxB + dyB * dyB;
+                        if (d2B < mdB2) { mdB2 = d2B; alvoBravo = p; alvoBravoPid = vivos[i][0]; }
+                    }
+                    if (alvoBravo) { a.aggroPid = alvoBravoPid; a.aggroUntil = now + 16000; }
+                }
+                if (alvoBravo) contraAtacando = true;
+            }
+
+            if ((a.alertUntil || 0) > now && !amea && !contraAtacando) {
                 amea = { x: a.x - Math.cos(a.alertAngle || 0) * 120, y: a.y - Math.sin(a.alertAngle || 0) * 120 };
                 distAm = 120;
             }
             const estavaCorrendo = Boolean(a.run);
-            const fugindo = Boolean(amea) && !a.crippled;
+            const fugindo = !contraAtacando && Boolean(amea) && !a.crippled;
             let spd = 2.4;
             let alvoToca = null;
             a.run = false;
             if (a.evadeTimer > 0) a.evadeTimer -= dt;
-            if (fugindo) {
+            if (fugindo || contraAtacando) {
                 a.digging = false;
                 a.digTimer = 0;
                 a.digTarget = null;
@@ -347,7 +461,7 @@ export function criarCoelhosSim(ctx) {
             }
 
             // 🕳️ IA de escavação: só inicia no amanhecer/anoitecer e na maioria das vezes perto de arbustos
-            if (!a.isBaby && !fugindo && !a.crippled && !isInRiver(a.x, a.y) && !inMountain(a.x, a.y, 60)) {
+            if (!a.isBaby && !fugindo && !a.crippled && !isInRiver(a.x, a.y) && !pontoEmRioCongelado(sim.layout, a.x, a.y) && !inMountain(a.x, a.y, 60)) {
                 if (a.digging) {
                     a.digTimer -= dt;
                     if (a.digTimer <= 0) {
@@ -397,6 +511,16 @@ export function criarCoelhosSim(ctx) {
                 spd = 0.35;
                 a.timer -= dt / 60;
                 if (a.timer <= 0) { a.angle = Math.random() * Math.PI * 2; a.timer = 2 + Math.random() * 3; }
+            } else if (contraAtacando && alvoBravo) {
+                const dxB = alvoBravo.x - a.x, dyB = alvoBravo.y - a.y;
+                const dB = Math.sqrt(dxB * dxB + dyB * dyB);
+                a.angle = (a.evadeTimer > 0) ? a.evadeAngle : Math.atan2(dyB, dxB);
+                spd = 4.5 * velMult;
+                a.run = true;
+                if (dB < a.r + 22 && now >= (a.biteAt || 0)) {
+                    a.biteAt = now + 750;
+                    emit("take-damage", { targetId: alvoBravoPid, damage: 6, knockAngle: a.angle, knockForce: 3, fromRabbit: true });
+                }
             } else if (fugindo) {
                 const toca = podeUsarToca ? tocaPerto : null;
                 if (toca) {
@@ -467,7 +591,7 @@ export function criarCoelhosSim(ctx) {
                         spd = 0;
                     } else if (!a.bushTarget && Math.random() < (a.hp < a.maxHp ? 0.03 : 0.008) * dt && sim.arbustos.length > 0) {
                         let melhorArb = null;
-                        const pertoArb = gridNearby(sim.bushGrid, a.x, a.y);
+                        const pertoArb = gridNearby(sim.bushGrid, a.x, a.y, _bushPertoBuf);
                         for (let bi = 0; bi < pertoArb.length; bi++) {
                             const b = pertoArb[bi];
                             if (b.dead || b.burning) continue;
@@ -499,7 +623,24 @@ export function criarCoelhosSim(ctx) {
                         } else {
                             a.timer -= dt / 60;
                             if (a.timer <= 0) {
-                                a.angle = Math.random() * Math.PI * 2;
+                                const emFrio = pontoNoBiomaFrio(sim.layout, a.x, a.y);
+                                const emPant = !emFrio && pontoEmPantano(sim.layout, a.x, a.y);
+                                if (a.homeBiome === "cold" && !emFrio) {
+                                    a.angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.6;
+                                } else if (a.homeBiome === "swamp" && !emPant && sim.layout?.pantanos?.length) {
+                                    const ps = sim.layout.pantanos;
+                                    let p0 = ps[0], mdP2 = Infinity;
+                                    for (let pi = 0; pi < ps.length; pi++) {
+                                        const pt = ps[pi], dxp = a.x - pt.x, dyp = a.y - pt.y;
+                                        const d2p = dxp * dxp + dyp * dyp;
+                                        if (d2p < mdP2) { mdP2 = d2p; p0 = pt; }
+                                    }
+                                    a.angle = Math.atan2(p0.y - a.y, p0.x - a.x) + (Math.random() - 0.5) * 0.6;
+                                } else if (a.homeBiome === "temperate" && (emFrio || emPant)) {
+                                    a.angle = emFrio ? Math.PI / 2 : Math.atan2(MAP / 2 - a.y, MAP / 2 - a.x);
+                                } else {
+                                    a.angle = Math.random() * Math.PI * 2;
+                                }
                                 a.timer = 3 + Math.random() * 4;
                             }
                         }
@@ -522,6 +663,7 @@ export function criarCoelhosSim(ctx) {
                 continue;
             }
 
+            if (a.isBaby) spd *= 0.78;
             if (isInRiver(a.x, a.y)) spd /= 2;
             a.x += Math.cos(a.angle) * spd * dt;
             a.y += Math.sin(a.angle) * spd * dt;
@@ -602,7 +744,7 @@ export function criarCoelhosSim(ctx) {
         }
         holeCountsCache = null;
         tocasByIdCache = null;
-        resolverColisoesGrupo(sim.animals, (a) => a.alive && !a.isInHole, (a) => a.r, 0.5);
+        resolverColisoesGrupo(sim.animals, _aAtivo, _aRaio, 0.5);
     }
 
     return { criarCoelho, crescer, reproduzir, tick };

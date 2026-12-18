@@ -1,8 +1,10 @@
 // 🐦 PÁSSAROS: criação, ninhos, crescimento, reprodução e IA — extraído de worldSim.js
 import { MAP } from "../constants.js";
 import { gridNearby } from "../grid.js";
-import { RACAS_PASSARO, sortearGenes, herdarGenes } from "./genetica.js";
+import { pontoEmPantano, pontoNoBiomaFrio } from "../world.js";
+import { RACAS_PASSARO, RACAS_PASSARO_FRIO, RACAS_PASSARO_PANTANO, sortearGenes, herdarGenes } from "./genetica.js";
 import { resolverColisoesGrupo } from "./colisoes.js";
+import { itemDoPeixe } from "./peixe.js";
 
 export const MAX_BIRDS = 320;
 const TEMPO_CRESCIMENTO_PASSARO_MS = 90000; // 1 min 30s
@@ -15,21 +17,71 @@ function acharPaiPassaro(birds, motherId, fatherId) {
     return null;
 }
 
+function papelPassaro(b) {
+    if (b._papel !== undefined) return b._papel;
+    const g = b.genes;
+    if (!g) return (b._papel = "normal");
+    if (g.f1 === 4) {
+        b._papel = (b.homeBiome === "cold" || g.f2 === 1) ? "owl" : "falcon";
+    } else if (b.homeBiome === "swamp" && (g.f1 === 2 || g.f1 === 3)) {
+        b._papel = "fisher";
+    } else {
+        b._papel = "normal";
+    }
+    return b._papel;
+}
+
 export function criarPassarosSim(ctx) {
-    const { sim, emit, isInRiver, inMountain } = ctx;
+    const { sim, emit, isInRiver, inMountain, danoCoelho } = ctx;
+    const _nestByBird = new Map();
+    const _nestById = new Map();
+    const _obsPertoBuf = [];
+    const _bushPertoBuf = [];
+    const _floresPertoBuf = [];
+    const _bAtivo = (b) => b.active;
+    const _bRaio = (b) => b.r + 3;
+    const _bFiltro = (b1, b2) => Boolean(b1.resting) === Boolean(b2.resting);
+    const _bColidir = (b1, b2) => {
+        if (!b1.resting && !b2.resting && !b1.isBaby && !b2.isBaby) {
+            let diff = b1.angle - b2.angle;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            b2.angle += diff * 0.08;
+            b1.angle -= diff * 0.08;
+        }
+    };
 
     function criarPassaro(opts = {}) {
-        const genes = opts.genes || sortearGenes(RACAS_PASSARO);
         const isBaby = Boolean(opts.isBaby);
         let x = opts.x, y = opts.y;
         if (x === undefined || y === undefined) {
-            x = Math.random() * MAP; y = Math.random() * MAP;
-            for (let t = 0; t < 30 && inMountain(x, y, 10); t++) { x = Math.random() * MAP; y = Math.random() * MAP; }
+            if (opts.biome === "cold") {
+                for (let t = 0; t < 60; t++) {
+                    const tx = Math.random() * MAP, ty = 120 + Math.random() * 7800;
+                    if (pontoNoBiomaFrio(sim.layout, tx, ty) && !inMountain(tx, ty, 10)) { x = tx; y = ty; break; }
+                }
+            } else if (opts.biome === "swamp" && sim.layout?.pantanos?.length) {
+                const ps = sim.layout.pantanos;
+                const p = ps[Math.floor(Math.random() * ps.length)];
+                const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * p.r * 0.9;
+                x = p.x + Math.cos(a) * d; y = p.y + Math.sin(a) * d;
+            }
+            if (x === undefined || y === undefined) {
+                x = Math.random() * MAP; y = Math.random() * MAP;
+                for (let t = 0; t < 30 && (inMountain(x, y, 10) || (opts.biome === "temperate" && (pontoNoBiomaFrio(sim.layout, x, y) || pontoEmPantano(sim.layout, x, y)))); t++) {
+                    x = Math.random() * MAP; y = Math.random() * MAP;
+                }
+            }
         }
+        const noFrio = pontoNoBiomaFrio(sim.layout, x, y);
+        const noPant = !noFrio && pontoEmPantano(sim.layout, x, y);
+        const homeBiome = opts.homeBiome || (noFrio ? "cold" : (noPant ? "swamp" : "temperate"));
+        const poolP = homeBiome === "cold" ? RACAS_PASSARO_FRIO : (homeBiome === "swamp" ? RACAS_PASSARO_PANTANO : RACAS_PASSARO);
+        const genes = opts.genes || sortearGenes(poolP);
         const now = opts.now || Date.now();
-        const velRaca = genes.f1 === 3 ? 2.45 : (genes.f1 === 0 ? 1.95 : (genes.f1 === 1 ? 1.75 : 1.45));
+        const velRaca = (genes.f1 === 3 ? 2.45 : (genes.f1 === 4 ? 2.25 : (genes.f1 === 0 ? 1.95 : (genes.f1 === 1 ? 1.75 : 1.45)))) * (genes.sp || 1);
         const rBase = genes.f1 === 3 ? 7 : 10;
-        const hpAdulto = genes.f1 === 3 ? 10 : Math.round(13 + (genes.sz || 1) * 5); // varia por raça e porte
+        const hpAdulto = genes.f1 === 3 ? 10 : Math.round(12 + (genes.sz || 1) * 7); // varia por raça e porte
         const hpBase = isBaby ? Math.max(6, Math.round(hpAdulto * 0.55)) : hpAdulto;
         const maxSpeedB = velRaca + Math.random() * 0.35;
         const maxStamB = Number(Math.max(3.8, Math.min(10.5, (3.8 + (hpAdulto / 20) * 3.8 + (2.4 - velRaca) * 1.1) * (0.85 + Math.random() * 0.30))).toFixed(2));
@@ -52,6 +104,7 @@ export function criarPassarosSim(ctx) {
             resting: false, restTimer: 0, treeTarget: null, active: true,
             sex: opts.sex || (Math.random() < 0.5 ? "M" : "F"),
             isBaby,
+            homeBiome,
             genes,
             growAt: isBaby ? now + TEMPO_CRESCIMENTO_PASSARO_MS : 0,
             nestId: opts.nestId || null,
@@ -61,10 +114,11 @@ export function criarPassarosSim(ctx) {
         });
     }
 
-    function acharFloresPerto(x, y, maxR = 480) {
+    function acharFloresPerto(x, y, maxR = 480, out = null) {
         const cx0 = Math.floor((x - maxR) / 500), cx1 = Math.floor((x + maxR) / 500);
         const cy0 = Math.floor((y - maxR) / 500), cy1 = Math.floor((y + maxR) / 500);
-        const cands = [];
+        const cands = out || [];
+        if (out) cands.length = 0;
         for (let cx = cx0; cx <= cx1; cx++) {
             for (let cy = cy0; cy <= cy1; cy++) {
                 const cell = sim.flowerGrid.get(`${cx},${cy}`);
@@ -79,23 +133,28 @@ export function criarPassarosSim(ctx) {
     }
 
     function acharLocalNinho(x, y) {
-        // ~96% das vezes em cima de uma árvore/palmeira (busca em área ampla da obsGrid)
+        // ~96% das vezes em cima de uma árvore/palmeira (busca via gridNearby)
         if (Math.random() < 0.96) {
             let melhorArv = null, md = 750;
-            const cx0 = Math.floor(x / 250), cy0 = Math.floor(y / 250);
-            for (let ix = -2; ix <= 2; ix++) {
-                for (let iy = -2; iy <= 2; iy++) {
-                    const cel = sim.obsGrid.get(`${cx0 + ix},${cy0 + iy}`);
-                    if (!cel) continue;
-                    for (let k = 0; k < cel.length; k++) {
-                        const obs = cel[k];
-                        if (obs._moved || (obs.type !== "tree" && obs.type !== "palm") || sim.destroyedResources[obs.mapIdx]) continue;
-                        const d = Math.hypot(obs.x - x, obs.y - y);
-                        if (d < md && !sim.nests.some(n => Math.hypot(n.x - obs.x, n.y - obs.y) < 140)) {
-                            md = d; melhorArv = obs;
-                        }
+            const buscarEm = (qx, qy) => {
+                const cel = gridNearby(sim.obsGrid, qx, qy, _obsPertoBuf);
+                for (let k = 0; k < cel.length; k++) {
+                    const obs = cel[k];
+                    if (obs._moved || (obs.type !== "tree" && obs.type !== "palm") || sim.destroyedResources[obs.mapIdx]) continue;
+                    const d = Math.hypot(obs.x - x, obs.y - y);
+                    if (d >= md) continue;
+                    let ocupado = false;
+                    for (let ni = 0; ni < sim.nests.length; ni++) {
+                        const n = sim.nests[ni];
+                        if (Math.hypot(n.x - obs.x, n.y - obs.y) < 140) { ocupado = true; break; }
                     }
+                    if (!ocupado) { md = d; melhorArv = obs; }
                 }
+            };
+            buscarEm(x, y);
+            if (!melhorArv) {
+                buscarEm(x - 500, y); buscarEm(x + 500, y);
+                buscarEm(x, y - 500); buscarEm(x, y + 500);
             }
             if (melhorArv) {
                 const ang = Math.random() * Math.PI * 2;
@@ -160,14 +219,18 @@ export function criarPassarosSim(ctx) {
         // 🪺 Incubação dos ovos e vida útil do ninho
         for (let i = sim.nests.length - 1; i >= 0; i--) {
             const n = sim.nests[i];
+            if (n.kind === "caiman") continue;
             if (!n.hatched && now >= n.hatchAt) {
                 n.hatched = true;
                 const qtdOvos = n.eggs || 1;
                 n.eggs = 0;
                 n.expireAt = now + 105000; // fica de base enquanto os filhotes crescem
+                const nBiome = pontoNoBiomaFrio(sim.layout, n.x, n.y) ? "cold" : (pontoEmPantano(sim.layout, n.x, n.y) ? "swamp" : "temperate");
+                const poolN = nBiome === "cold" ? RACAS_PASSARO_FRIO : (nBiome === "swamp" ? RACAS_PASSARO_PANTANO : RACAS_PASSARO);
                 for (let k = 0; k < qtdOvos && sim.birds.length < MAX_BIRDS; k++) {
                     criarPassaro({
-                        genes: (n.motherGenes || n.fatherGenes) ? herdarGenes(n.motherGenes, n.fatherGenes, RACAS_PASSARO) : sortearGenes(RACAS_PASSARO),
+                        genes: (n.motherGenes || n.fatherGenes) ? herdarGenes(n.motherGenes, n.fatherGenes, poolN) : sortearGenes(poolN),
+                        homeBiome: nBiome,
                         isBaby: true,
                         x: n.x + (Math.random() - 0.5) * 14,
                         y: n.y + (Math.random() - 0.5) * 14,
@@ -188,9 +251,12 @@ export function criarPassarosSim(ctx) {
       // 🐦 PÁSSAROS (bando, decolagem em cadeia, pouso fora da água, defesa de ninho, flores e colisões)
 const dtS = 0.016 * dt;
 
-const nestByBird = sim.nests.length ? new Map() : null;
-const nestById = sim.nests.length ? new Map() : null;
-if (nestByBird) {
+let nestByBird = null, nestById = null;
+if (sim.nests.length > 0) {
+  _nestByBird.clear();
+  _nestById.clear();
+  nestByBird = _nestByBird;
+  nestById = _nestById;
   for (let ni = 0; ni < sim.nests.length; ni++) {
     const n = sim.nests[ni];
     nestById.set(n.id, n);
@@ -214,22 +280,23 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
   }
 
   // Busca entidade viva mais próxima (se estiver escondido no arbusto, ~85% dos pássaros não percebem salvo muito perto)
-  let dPSq = Infinity, pP = null;
+  let dPSq = Infinity, pP = null, pPid = null;
   for (let i = 0; i < vivos.length; i++) {
-    const [pid, p] = vivos[i];
+    const pid = vivos[i][0], p = vivos[i][1];
     const dx = p.x - b.x, dy = p.y - b.y;
     const d2Sq = dx * dx + dy * dy;
-    if (p.hidden && !p.inCabin && d2Sq >= 65 * 65) {
-      const chaveMato = pid + ":" + (p.bushSession || 0);
-      if (b.bushKey !== chaveMato) {
-        b.bushKey = chaveMato;
+    if (p.hidden && !p.inCabin && d2Sq >= 4225) {
+      const ses = p.bushSession || 0;
+      if (b._bushPid !== pid || b._bushSes !== ses) {
+        b._bushPid = pid;
+        b._bushSes = ses;
         b.bushIgnora = Math.random() < 0.85;
       }
       if (b.bushIgnora) continue;
     } else if (!p.hidden) {
-      b.bushKey = null; b.bushIgnora = false;
+      b._bushPid = null; b.bushIgnora = false;
     }
-    if (d2Sq < dPSq) { dPSq = d2Sq; pP = p; }
+    if (d2Sq < dPSq) { dPSq = d2Sq; pP = p; pPid = pid; }
   }
   const dP = dPSq < Infinity ? Math.sqrt(dPSq) : Infinity;
 
@@ -274,26 +341,53 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
     }
   }
 
-  // 3. Comportamento de Adulto (só cansa quando perseguido; descansa em cima de árvores; anda um pouco devagar e voa se ameaçado)
+  // 3. Comportamento de Adulto (especializado: Coruja noturna, Garça/Martim-Pescador pescadora, Falcão de rasante)
   const meuNinho = (!b.isBaby && nestByBird) ? (nestByBird.get(b.id) || null) : null;
   const maxStam = b.maxStamina || 10;
+  const papel = papelPassaro(b);
+  const corujaDia = (papel === "owl" && sim.isDay);
+  const raioSustoP = (papel === "owl" && !sim.isDay) ? 115 : (corujaDia ? 150 : 230);
 
   if (dP < 1000) {
     let zPerto = false;
-    if (dP >= 230) {
+    if (dP >= raioSustoP) {
       for (let zi = 0; zi < sim.zombies.length; zi++) {
         const z = sim.zombies[zi];
-        if (z.active && Math.abs(z.x - b.x) < 95 && Math.abs(z.y - b.y) < 95 && Math.hypot(z.x - b.x, z.y - b.y) < 95) { zPerto = true; break; }
+        if (!z.active) continue;
+        const dx = z.x - b.x, dy = z.y - b.y;
+        if (Math.abs(dx) < 95 && Math.abs(dy) < 95 && dx * dx + dy * dy < 9025) { zPerto = true; break; }
       }
     }
     let jPerto = false;
-    if (dP >= 230 && !zPerto) {
+    if (dP >= raioSustoP && !zPerto) {
       for (let ji = 0; ji < sim.jaguars.length; ji++) {
         const j = sim.jaguars[ji];
-        if (j.alive && Math.abs(j.x - b.x) < 120 && Math.abs(j.y - b.y) < 120 && Math.hypot(j.x - b.x, j.y - b.y) < 120) { jPerto = true; break; }
+        if (!j.alive) continue;
+        const dx = j.x - b.x, dy = j.y - b.y;
+        if (Math.abs(dx) < 120 && Math.abs(dy) < 120 && dx * dx + dy * dy < 14400) { jPerto = true; break; }
       }
     }
-    const ameaca = dP < 230 || zPerto || jPerto;
+    const ameaca = dP < raioSustoP || zPerto || jPerto;
+
+    // Falcão em rasante defensivo (provocado ou protegendo ninho)
+    let diveP = null, divePid = null;
+    if (papel === "falcon" && b.hp > (b.maxHp || 16) * 0.30) {
+      if (b.aggroUntil > now && b.aggroPid) {
+        const ap = sim.players[b.aggroPid];
+        if (ap && !ap.dead && !ap.inCabin) {
+          const dxa = ap.x - b.x, dya = ap.y - b.y;
+          if (dxa * dxa + dya * dya < 270400) { diveP = ap; divePid = b.aggroPid; }
+          else { b.aggroPid = null; b.aggroUntil = 0; }
+        } else {
+          b.aggroPid = null; b.aggroUntil = 0;
+        }
+      }
+      if (!diveP && meuNinho && pP && !pP.inCabin) {
+        const dxn = pP.x - meuNinho.x, dyn = pP.y - meuNinho.y;
+        if (dxn * dxn + dyn * dyn < 36100) { diveP = pP; divePid = pPid; }
+      }
+    }
+    if (!diveP) b.diveFase = null;
 
     if (b.resting) {
       b.hovering = false;
@@ -318,15 +412,18 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
         b.speed = 0;
       }
 
+      const dormeNoTurno = corujaDia || (papel !== "owl" && !sim.isDay);
       const recuperouFolego = !derrubado && (!b.exhausted || (b.restTimer >= 2.2 && b.stamina >= maxStam * 0.48));
-      const deveDecolar = isInRiver(b.x, b.y) || (recuperouFolego && (ameaca || (b.restTimer >= 5.0 && b.stamina >= maxStam * 0.7)));
+      const turnoAcorda = !dormeNoTurno || ameaca || (!b.onTree && b.restTimer >= 6.0);
+      const deveDecolar = isInRiver(b.x, b.y) || Boolean(diveP) ||
+        (recuperouFolego && turnoAcorda && (ameaca || (papel === "owl" && !sim.isDay && b.restTimer >= 1.4) || (b.restTimer >= 5.0 && b.stamina >= maxStam * 0.7)));
       if (deveDecolar) {
         b.resting = false;
         b.onTree = false;
         b.exhausted = false;
         b.restTimer = 0;
         b.treeTarget = null;
-        if (ameaca && pP && dP < 230) {
+        if (ameaca && pP && dP < raioSustoP && !diveP) {
           b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
           for (let k = 0; k < sim.birds.length; k++) {
             const o = sim.birds[k];
@@ -338,17 +435,43 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
         }
       }
     } else {
-      const intrusoNinho = meuNinho && pP && Math.hypot(pP.x - meuNinho.x, pP.y - meuNinho.y) < 110;
+      const intrusoNinho = !diveP && meuNinho && pP && Math.hypot(pP.x - meuNinho.x, pP.y - meuNinho.y) < 110;
       let fugindoAgora = false;
 
-      if (intrusoNinho && dP > 36) {
+      if (diveP) {
+        // 🦅 Rasante defensivo do Falcão
+        b.hovering = false; b.flowerTarget = null; b.treeTarget = null; b.rabbitTarget = null;
+        const dxD = diveP.x - b.x, dyD = diveP.y - b.y;
+        const dDive = Math.sqrt(dxD * dxD + dyD * dyD);
+        if (!b.diveFase) b.diveFase = now >= (b.diveCdAt || 0) ? "dive" : "climb";
+        if (b.diveFase === "climb") {
+          const angFuga = Math.atan2(-dyD, -dxD) + 0.55;
+          b.angle = angFuga;
+          b.speed = b.maxSpeed * 1.65;
+          if (dDive >= 155 && now >= (b.diveCdAt || 0)) {
+            b.diveFase = "dive";
+            b.diveEndAt = now + 1300;
+          }
+        } else {
+          b.angle = Math.atan2(dyD, dxD);
+          b.speed = b.maxSpeed * 2.55;
+          if (dDive < b.r + 22) {
+            emit("take-damage", { targetId: divePid, damage: 8, knockAngle: b.angle, knockForce: 4, fromBird: true });
+            b.diveCdAt = now + 2600;
+            b.diveFase = "climb";
+          } else if (now >= (b.diveEndAt || 0)) {
+            b.diveCdAt = now + 1600;
+            b.diveFase = "climb";
+          }
+        }
+      } else if (intrusoNinho && dP > 36) {
         b.hovering = false; b.flowerTarget = null; b.treeTarget = null;
         b.angle = Math.atan2(pP.y - b.y, pP.x - b.x) + 0.55;
         b.speed = b.maxSpeed * 2.3;
       } else if (ameaca) {
         fugindoAgora = true;
-        b.hovering = false; b.flowerTarget = null; b.treeTarget = null;
-        if (pP && dP < 230) b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
+        b.hovering = false; b.flowerTarget = null; b.treeTarget = null; b.fishTarget = null; b.rabbitTarget = null;
+        if (pP && dP < raioSustoP) b.angle = Math.atan2(b.y - pP.y, b.x - pP.x);
         const exausto = b.stamina <= 0.1;
         b.speed = b.maxSpeed * (exausto ? 1.15 : 2.75);
         b.stamina = Math.max(0, b.stamina - (b.staminaDrain || 1.25) * dtS);
@@ -377,6 +500,68 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
         b.hovering = false; b.flowerTarget = null;
         b.angle = Math.atan2(meuNinho.y - b.y, meuNinho.x - b.x);
         b.speed = b.maxSpeed * 0.9;
+      } else if (b.fishTarget) {
+        // 🦢 Garça / Martim-Pescador pescando
+        const f = b.fishTarget;
+        if (!f.alive || f.hookedBy) {
+          b.fishTarget = null; b.fisherDiveAt = 0; b.hovering = false;
+        } else {
+          const dxf = f.x - b.x, dyf = f.y - b.y;
+          const df2 = dxf * dxf + dyf * dyf;
+          if (df2 > 176400) {
+            b.fishTarget = null; b.fisherDiveAt = 0; b.hovering = false;
+          } else {
+            const df = Math.sqrt(df2);
+            b.angle = Math.atan2(dyf, dxf);
+            const alcPesca = b.r + (f.r || 13) + 10;
+            if (b.genes?.f1 === 2 && df < 30 && !b.fisherDiveAt) {
+              b.fisherDiveAt = now + 420;
+              b.hovering = true;
+              b.speed = 0.25;
+            } else if (b.fisherDiveAt && now < b.fisherDiveAt) {
+              b.hovering = true;
+              b.speed = 0.25;
+            } else if (df < alcPesca) {
+              f.alive = false; f.hookedBy = null;
+              emit("entity-killed", { kind: "fish", id: f.id, killerId: null, x: f.x, y: f.y, isBaby: Boolean(f.isBaby), itemId: itemDoPeixe(f) });
+              b.hp = Math.min(b.maxHp, b.hp + 5);
+              b.fishTarget = null; b.fisherDiveAt = 0; b.hovering = false;
+              b.nextFishAt = now + 24000;
+              b.speed = b.maxSpeed * 0.7;
+            } else {
+              b.hovering = false;
+              b.speed = b.maxSpeed * (b.genes?.f1 === 3 ? 1.95 : 1.55);
+            }
+          }
+        }
+      } else if (b.rabbitTarget) {
+        // 🦉 Coruja noturna / 🦅 Falcão caçando presa pequena
+        b.hovering = false;
+        const a = b.rabbitTarget;
+        if (!a.alive || a.isInHole || isInRiver(a.x, a.y)) {
+          b.rabbitTarget = null;
+        } else {
+          const dxr = a.x - b.x, dyr = a.y - b.y;
+          const dr2 = dxr * dxr + dyr * dyr;
+          if (dr2 > 211600) {
+            b.rabbitTarget = null;
+          } else {
+            const dr = Math.sqrt(dr2);
+            b.angle = Math.atan2(dyr, dxr);
+            b.speed = b.maxSpeed * 1.95;
+            if (dr < b.r + (a.r || 15) + 8) {
+              const dmgR = papel === "owl" ? 28 : 22;
+              if (danoCoelho) danoCoelho(a, dmgR);
+              else {
+                a.hp -= dmgR;
+                if (a.hp <= 0) { a.hp = 0; a.alive = false; emit("entity-killed", { kind: "animal", id: a.id, killerId: null, x: a.x, y: a.y, isBaby: Boolean(a.isBaby) }); }
+              }
+              if (!a.alive) b.hp = Math.min(b.maxHp, b.hp + 6);
+              b.nextHuntAt = now + (a.alive ? 2400 : 26000);
+              b.rabbitTarget = null;
+            }
+          }
+        }
       } else if (b.beeTarget) {
         b.hovering = false;
         const bee = b.beeTarget;
@@ -416,10 +601,45 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
         }
       } else {
         b.hovering = false;
-        // Sem ameaça: recupera fôlego voando; caça abelha se machucado ou com chance baixa, visita flores ou descansa em árvore
         b.stamina = Math.min(maxStam, b.stamina + 0.35 * dtS);
-        const chanceAbelha = b.genes?.f1 === 3 ? 0 : (b.hp < b.maxHp ? 0.04 * dt : 0.005 * dt);
-        if (chanceAbelha > 0 && Math.random() < chanceAbelha) {
+
+        const noiteDiurna = (papel !== "owl" && !sim.isDay);
+
+        // 🎯 Comportamentos especializados por espécie
+        if (!noiteDiurna && papel === "fisher" && now >= (b.nextFishAt || 0) && Math.random() < 0.025 * dt) {
+          let melhorF = null, mdF2 = 115600; // 340px
+          for (let fi = 0; fi < sim.fish.length; fi++) {
+            const f = sim.fish[fi];
+            if (!f.alive || f.hookedBy) continue;
+            if (f.aggro && !f.isBaby && (f.genes?.sz || 1) >= 1.10) continue;
+            const dxf = f.x - b.x, dyf = f.y - b.y;
+            if (Math.abs(dxf) >= 340 || Math.abs(dyf) >= 340) continue;
+            const df2 = dxf * dxf + dyf * dyf;
+            if (df2 < mdF2) { mdF2 = df2; melhorF = f; }
+          }
+          if (melhorF) b.fishTarget = melhorF;
+          else b.nextFishAt = now + 4000;
+        } else if (((papel === "owl" && !sim.isDay) || (papel === "falcon" && sim.isDay)) &&
+            now >= (b.nextHuntAt || 0) && Math.random() < (papel === "owl" ? 0.024 : 0.008) * dt) {
+          let melhorA = null, mdA2 = 144400; // 380px
+          for (let ai = 0; ai < sim.animals.length; ai++) {
+            const a = sim.animals[ai];
+            if (!a.alive || a.isInHole) continue;
+            if (papel === "falcon" && !a.isBaby && !a.crippled) continue;
+            const dxa = a.x - b.x, dya = a.y - b.y;
+            if (Math.abs(dxa) >= 380 || Math.abs(dya) >= 380) continue;
+            const da2 = dxa * dxa + dya * dya;
+            if (da2 < mdA2 && !isInRiver(a.x, a.y)) {
+              mdA2 = da2; melhorA = a;
+              if (a.isBaby || a.crippled) break;
+            }
+          }
+          if (melhorA) b.rabbitTarget = melhorA;
+          else b.nextHuntAt = now + 4500;
+        }
+
+        const chanceAbelha = (noiteDiurna || b.genes?.f1 === 3 || papel === "owl" || papel === "fisher") ? 0 : (b.hp < b.maxHp ? 0.04 * dt : 0.005 * dt);
+        if (!b.fishTarget && !b.rabbitTarget && chanceAbelha > 0 && Math.random() < chanceAbelha) {
           for (let bi = 0; bi < sim.bees.length; bi++) {
             const bee = sim.bees[bi];
             if (bee.active && bee.state !== "inside" && Math.hypot(bee.x - b.x, bee.y - b.y) < 220) {
@@ -427,26 +647,56 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
             }
           }
         }
-        const chanceFlor = (b.genes?.f1 === 3) ? 0.045 * dt : ((b.hp < b.maxHp || b.genes?.f1 === 0 || b.genes?.f1 === 1) ? 0.012 * dt : 0);
-        if (!b.beeTarget && chanceFlor > 0 && Math.random() < chanceFlor) {
-          const flPerto = acharFloresPerto(b.x, b.y, 480);
-          const arbPerto = gridNearby(sim.bushGrid, b.x, b.y).filter(ab => !ab.dead && !ab.burning && ab.variante === "flowered" && Math.abs(ab.x - b.x) < 480 && Math.abs(ab.y - b.y) < 480);
-          const usarArb = arbPerto.length > 0 && (flPerto.length === 0 || Math.random() < 0.35);
-          const pool = usarArb ? arbPerto : flPerto;
-          if (pool.length > 0) b.flowerTarget = pool[Math.floor(Math.random() * pool.length)];
-        } else if (Math.random() < 0.0025 * dt) {
-          for (const obs of gridNearby(sim.obsGrid, b.x, b.y)) {
-            if (!obs._moved && obs.type === "tree" && !sim.destroyedResources[obs.mapIdx] && Math.hypot(obs.x - b.x, obs.y - b.y) < 350) {
-              b.treeTarget = obs; break;
+        const chanceFlor = (noiteDiurna || papel === "owl" || papel === "falcon" || (papel === "fisher" && b.genes?.f1 === 2))
+          ? 0
+          : ((b.genes?.f1 === 3) ? 0.045 * dt : ((b.hp < b.maxHp || b.genes?.f1 === 0 || b.genes?.f1 === 1) ? 0.012 * dt : 0));
+        if (!b.fishTarget && !b.rabbitTarget && !b.beeTarget && chanceFlor > 0 && Math.random() < chanceFlor) {
+          const flPerto = acharFloresPerto(b.x, b.y, 480, _floresPertoBuf);
+          const arbPerto = gridNearby(sim.bushGrid, b.x, b.y, _bushPertoBuf);
+          let aw = 0;
+          for (let ai = 0; ai < arbPerto.length; ai++) {
+            const ab = arbPerto[ai];
+            if (!ab.dead && !ab.burning && ab.variante === "flowered" && Math.abs(ab.x - b.x) < 480 && Math.abs(ab.y - b.y) < 480) {
+              arbPerto[aw++] = ab;
             }
           }
+          arbPerto.length = aw;
+          const usarArb = aw > 0 && (flPerto.length === 0 || Math.random() < 0.35);
+          const pool = usarArb ? arbPerto : flPerto;
+          if (pool.length > 0) b.flowerTarget = pool[Math.floor(Math.random() * pool.length)];
+        } else if (!b.fishTarget && !b.rabbitTarget && Math.random() < ((corujaDia || noiteDiurna) ? 0.030 : 0.0025) * dt) {
+          const pertoObs = gridNearby(sim.obsGrid, b.x, b.y, _obsPertoBuf);
+          for (let oi = 0; oi < pertoObs.length; oi++) {
+            const obs = pertoObs[oi];
+            if (obs._moved || obs.type !== "tree" || sim.destroyedResources[obs.mapIdx]) continue;
+            const dxo = obs.x - b.x, dyo = obs.y - b.y;
+            if (dxo * dxo + dyo * dyo < 122500) { b.treeTarget = obs; break; }
+          }
         }
-        b.speed = b.maxSpeed * 0.58;
+        b.speed = b.maxSpeed * (papel === "owl" ? 0.72 : (papel === "falcon" ? 0.78 : 0.58));
         b.timer -= dtS;
         if (b.timer <= 0) {
-          b.angle = Math.random() * Math.PI * 2;
+          const emFrio = pontoNoBiomaFrio(sim.layout, b.x, b.y);
+          const emPant = !emFrio && pontoEmPantano(sim.layout, b.x, b.y);
+          if (b.homeBiome === "cold" && !emFrio) {
+            b.angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.6;
+          } else if (b.homeBiome === "swamp" && !emPant && sim.layout?.pantanos?.length) {
+            const ps = sim.layout.pantanos;
+            let p0 = ps[0], mdP2 = Infinity;
+            for (let pi = 0; pi < ps.length; pi++) {
+              const pt = ps[pi], dxp = b.x - pt.x, dyp = b.y - pt.y;
+              const d2p = dxp * dxp + dyp * dyp;
+              if (d2p < mdP2) { mdP2 = d2p; p0 = pt; }
+            }
+            b.angle = Math.atan2(p0.y - b.y, p0.x - b.x) + (Math.random() - 0.5) * 0.6;
+          } else if (b.homeBiome === "temperate" && (emFrio || emPant)) {
+            b.angle = emFrio ? Math.PI / 2 : Math.atan2(MAP / 2 - b.y, MAP / 2 - b.x);
+          } else {
+            b.angle = Math.random() * Math.PI * 2;
+          }
           b.timer = 3 + Math.random() * 5;
         }
+
       }
 
       if (!b.resting) {
@@ -455,13 +705,15 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
       }
       if (!fugindoAgora && b.stamina < maxStam) b.stamina = Math.min(maxStam, b.stamina + 0.25 * dtS);
     }
-  } else if (meuNinho && Math.hypot(meuNinho.x - b.x, meuNinho.y - b.y) > 120) {
-    b.angle = Math.atan2(meuNinho.y - b.y, meuNinho.x - b.x);
-    b.x += Math.cos(b.angle) * (b.maxSpeed * 0.8 * dt);
-    b.y += Math.sin(b.angle) * (b.maxSpeed * 0.8 * dt);
-  } else {
-    b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5 * dt);
-    b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5 * dt);
+  } else if (!b.resting) {
+    if (meuNinho && Math.hypot(meuNinho.x - b.x, meuNinho.y - b.y) > 120) {
+      b.angle = Math.atan2(meuNinho.y - b.y, meuNinho.x - b.x);
+      b.x += Math.cos(b.angle) * (b.maxSpeed * 0.8 * dt);
+      b.y += Math.sin(b.angle) * (b.maxSpeed * 0.8 * dt);
+    } else {
+      b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5 * dt);
+      b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5 * dt);
+    }
   }
 
   // Limites do mapa
@@ -476,23 +728,8 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
   }
 }
 
-// Separação entre pássaros + alinhamento de bando no voo
-resolverColisoesGrupo(
-  sim.birds,
-  (b) => b.active,
-  (b) => b.r + 3,
-  0.35,
-  (b1, b2) => Boolean(b1.resting) === Boolean(b2.resting),
-  (b1, b2) => {
-    if (!b1.resting && !b2.resting && !b1.isBaby && !b2.isBaby) {
-      let diff = b1.angle - b2.angle;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      b2.angle += diff * 0.08;
-      b1.angle -= diff * 0.08;
-    }
-  }
-);
+// Separação entre pássaros + alinhamento de bando no voo (zero alocação)
+resolverColisoesGrupo(sim.birds, _bAtivo, _bRaio, 0.35, _bFiltro, _bColidir);
     }
 
     return { criarPassaro, acharFloresPerto, crescer, reproduzir, tickNinhos, tick };

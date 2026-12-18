@@ -2,16 +2,22 @@
 // Usado pelo worldSim.js (Servidor Multiplayer + Cliente Singleplayer)
 import { MAP, SAFE_SPAWN_DIST, ZOMBIE_SPREAD_DIST } from "../constants.js";
 import { luaMod } from "../moons.js";
+import { distanciaAguaLayout, pontoEmAreia, pontoEmMontanha, pontoNoBiomaFrio } from "../world.js";
 import { gridNearby } from "../grid.js";
 import { resolverColisoesGrupo } from "./colisoes.js";
 import { ESTRUTURAS_PASSAVEIS, empurrarDeCirculo, rumoComDesvio } from "./colisaoObstaculos.js";
 import { criarChefesSim } from "./chefes.js";
 import { configurarCurador, atualizarCurador, atualizarPocoes } from "./curador.js";
 
-const MAX_FIRE_BOSS = 3; // limite de Boss Zumbi de Fogo vivos ao mesmo tempo
+const MAX_FIRE_BOSS = 1; // limite de Boss Zumbi de Fogo vivos ao mesmo tempo
 const MAX_ZUMBIS_ESPECIAIS = 56; // teto absoluto contando boss e invocações
 const ESTRUTURAS_ALVO_SABOTADOR = new Set(["wall_wood", "gate_wood", "campfire", "campfire_coal", "cabin", "bed", "chest"]);
 const _paredesBuf = [];
+const _obsPertoBuf = [];
+const _ordemPosBuf = { x: 0, y: 0 };
+const _flancoNovosBuf = [];
+const _zAtivo = (z) => z.active;
+const _zRaio = (z) => z.r;
 
 function acharOncaViva(jaguars, id) {
     for (let i = 0; i < jaguars.length; i++) {
@@ -139,6 +145,10 @@ export function criarZumbisSim(ctx) {
         mover: moverCurador,
         danoJogador: danoJogadorCurador
     };
+    const _envChefe = {
+        dt: 0, now: 0, vivos: null, alvoPid: null, alvoP: null,
+        dist: 0, veJogador: false, queimando: false
+    };
 
     function acharPosSpawnZumbi(vivos) {
         const ancora = vivos[Math.floor(Math.random() * vivos.length)];
@@ -164,12 +174,17 @@ export function criarZumbisSim(ctx) {
         return null;
     }
 
+    const _diasBuf = [];
     function getDiaMaioria() {
-        const vivosP = Object.values(sim.players).filter(p => p && !p.dead);
-        if (vivosP.length === 0) return Math.max(1, sim.dayCount || 1);
-        const dias = vivosP.map(p => Math.max(1, Number(p.daysSurvived) || 1)).sort((a, b) => a - b);
-        const mid = Math.floor((dias.length - 1) / 2);
-        return Math.max(1, Math.min(sim.dayCount || 1, dias[mid]));
+        _diasBuf.length = 0;
+        for (const pid in sim.players) {
+            const p = sim.players[pid];
+            if (p && !p.dead) _diasBuf.push(Math.max(1, Number(p.daysSurvived) || 1));
+        }
+        if (_diasBuf.length === 0) return Math.max(1, sim.dayCount || 1);
+        _diasBuf.sort((a, b) => a - b);
+        const mid = (_diasBuf.length - 1) >> 1;
+        return Math.max(1, Math.min(sim.dayCount || 1, _diasBuf[mid]));
     }
 
     function calcMaxZumbis() {
@@ -182,15 +197,15 @@ export function criarZumbisSim(ctx) {
     function criarZumbi(type = "normal", forcedPos = null) {
         const diaEfetivo = getDiaMaioria();
         const maxZumbis = calcMaxZumbis();
-        // Invocações do boss e o próprio boss têm teto próprio; bandos e spawns normais respeitam maxZumbis
-        const ehEspecial = Boolean(forcedPos && (forcedPos.summonerId || type === "fire_boss"));
-        if (!ehEspecial && sim.zombies.length >= maxZumbis) return;
-        if (ehEspecial && sim.zombies.length >= MAX_ZUMBIS_ESPECIAIS) return;
+        // Invocações do boss e os próprios chefes têm teto próprio; bandos e spawns normais respeitam maxZumbis
+        const ehEspecial = Boolean(type === "fire_boss" || type === "blood" || (forcedPos && forcedPos.summonerId));
+        if (!ehEspecial && sim.zombies.length >= maxZumbis) return null;
+        if (ehEspecial && sim.zombies.length >= MAX_ZUMBIS_ESPECIAIS) return null;
         const vivos = Object.values(sim.players).filter(p => !p.dead);
-        if (vivos.length === 0) return;
+        if (vivos.length === 0) return null;
 
         const pos = forcedPos || acharPosSpawnZumbi(vivos);
-        if (!pos) return;
+        if (!pos) return null;
         const x = pos.x, y = pos.y;
 
         const variant = Math.random() < 0.50 ? 0 : Math.floor(Math.random() * 7) + 1;
@@ -257,7 +272,9 @@ export function criarZumbisSim(ctx) {
             alertUntil: 0,
             bushKey: null,
             bushIgnora: false,
-            burning: false
+            burning: false,
+            biomeVariant: null,
+            emergeUntil: 0
         };
 
         if (type === "blood") {
@@ -283,6 +300,7 @@ export function criarZumbisSim(ctx) {
             z.speed = 2.3 * 1.60;   // 60% mais rápido que o zumbi comum
             z.clothesVariant = 0;
             z.isSaboteur = true;
+            z.fase = 1;
             z.nextSummonAt = Date.now() + 4000;
         }
         if (mutation === "fire") {
@@ -292,6 +310,21 @@ export function criarZumbisSim(ctx) {
             z.hp = Math.round(z.hp * 1.2);
             z.maxHp = z.hp;
         }
+        // 🌍 Variantes raras por bioma à noite (emergem do chão!)
+        if (!sim.isDay && type === "normal" && !mutation && !isLeader && diaEfetivo >= 2 && Math.random() < 0.13) {
+            let bv = "forest";
+            if (pontoNoBiomaFrio(sim.layout, x, y)) bv = "snow";
+            else if (pontoEmMontanha(sim.layout, x, y, 260)) bv = "mountain";
+            else if (pontoEmAreia(sim.layout, x, y)) bv = "desert";
+            else if (distanciaAguaLayout(sim.layout, x, y) < 380) bv = "water";
+            z.biomeVariant = bv;
+            z.emergeUntil = Date.now() + 1300;
+            if (bv === "snow") { z.hp = 240; z.maxHp = 240; z.speed = 2.4; }
+            else if (bv === "mountain") { z.hp = 360; z.maxHp = 360; z.speed = 1.85; z.r = 25; }
+            else if (bv === "water") { z.hp = 220; z.maxHp = 220; z.speed = 2.45; }
+            else if (bv === "desert") { z.hp = 210; z.maxHp = 210; z.speed = 2.85; }
+            else { z.hp = 240; z.maxHp = 240; z.speed = 2.45; }
+        }
         if (forcedPos && forcedPos.summonerId) {
             z.summonerId = forcedPos.summonerId;
         }
@@ -299,6 +332,7 @@ export function criarZumbisSim(ctx) {
         z.maxHp = Math.round(z.maxHp * hpMult);
         z.speed = z.speed * velMult;
         sim.zombies.push(z);
+        return z;
     }
     // 🔥 Lacaios do Boss de Fogo (no máximo 10 vivos por boss)
     function invocar(boss, quantos) {
@@ -391,19 +425,24 @@ export function criarZumbisSim(ctx) {
 
     function spitterTemVisaoLivre(ox, oy, ax, ay) {
         for (let i = 1; i <= 6; i++) {
-            const px = ox + (ax - ox) * (i / 6);
-            const py = oy + (ay - oy) * (i / 6);
-            const perto = gridNearby(sim.obsGrid, px, py);
-            for (const obs of perto) {
+            const t = i / 6;
+            const px = ox + (ax - ox) * t;
+            const py = oy + (ay - oy) * t;
+            const perto = gridNearby(sim.obsGrid, px, py, _obsPertoBuf);
+            for (let oi = 0; oi < perto.length; oi++) {
+                const obs = perto[oi];
                 if (obs._moved || sim.destroyedResources[obs.mapIdx]) continue;
-                if (Math.abs(px - obs.x) < obs.r && Math.abs(py - obs.y) < obs.r && Math.hypot(px - obs.x, py - obs.y) < obs.r) return false;
+                const dxo = px - obs.x, dyo = py - obs.y, rObs = obs.r;
+                if (Math.abs(dxo) < rObs && Math.abs(dyo) < rObs && (dxo * dxo + dyo * dyo) < rObs * rObs) return false;
             }
             const estruturas = estruturasPerto(px, py, 80);
             for (let si = 0; si < estruturas.length; si++) {
                 const st = estruturas[si];
+                if (!sim.structures[st.id]) continue;
                 const sr = st.r || 24;
+                const dxs = px - st.x, dys = py - st.y;
                 if (ESTRUTURAS_BLOQUEIO.has(st.type) &&
-                    Math.abs(px - st.x) < sr && Math.abs(py - st.y) < sr && Math.hypot(px - st.x, py - st.y) < sr) return false;
+                    Math.abs(dxs) < sr && Math.abs(dys) < sr && (dxs * dxs + dys * dys) < sr * sr) return false;
             }
         }
         return true;
@@ -442,33 +481,40 @@ export function criarZumbisSim(ctx) {
     const DESVIOS_FLANCO = [1.1, 1.9, 2.7];
     function organizarFlanco(lider, pid, alvo, now) {
         const base = Math.atan2(lider.y - alvo.y, lider.x - alvo.x); // "frente" = lado de onde o líder vem
-        const lados = { "-1": 0, "1": 0 };
-        const novos = [];
+        let ladoNeg = 0, ladoPos = 0;
+        _flancoNovosBuf.length = 0;
         for (let i = 0; i < sim.zombies.length; i++) {
             const o = sim.zombies[i];
             if (o === lider || !o.active || o.isLeader || o.isMad || o.alertJaguarId) continue;
             if (o.type === "fire_boss" || o.type === "blood" || o.type === "healer") continue;
-            if (Math.hypot(o.x - lider.x, o.y - lider.y) > 380) continue;
+            const dx = o.x - lider.x, dy = o.y - lider.y;
+            if (dx * dx + dy * dy > 144400) continue;
             if (o.ordem && now < o.ordem.ate) {
                 o.ordem.base = base;
-                if (o.ordem.off) lados[Math.sign(o.ordem.off)]++;
+                if (o.ordem.off > 0) ladoPos++;
+                else if (o.ordem.off < 0) ladoNeg++;
             } else if (now >= (o.ordemLivreEm || 0)) {
-                novos.push(o);
+                _flancoNovosBuf.push(o);
             }
         }
-        for (const o of novos) {
+        for (let i = 0; i < _flancoNovosBuf.length; i++) {
+            const o = _flancoNovosBuf[i];
             let off = 0; // cuspidor e bombardeiro só recebem o alvo, sem rodear
             if (o.type !== "spitter" && o.type !== "bomber") {
                 const rel = Math.atan2(o.y - alvo.y, o.x - alvo.x) - base;
                 let lado = Math.sin(rel) >= 0 ? 1 : -1;
-                if (lados[lado] > lados[-lado]) lado = -lado;
-                off = lado * DESVIOS_FLANCO[lados[lado] % DESVIOS_FLANCO.length];
-                lados[lado]++;
+                if (lado === 1 && ladoPos > ladoNeg) lado = -1;
+                else if (lado === -1 && ladoNeg > ladoPos) lado = 1;
+                const qtdLado = lado === 1 ? ladoPos++ : ladoNeg++;
+                off = lado * DESVIOS_FLANCO[qtdLado % DESVIOS_FLANCO.length];
             }
             o.ordem = { pid, base, off, ate: now + 5000 };
             o.ordemLivreEm = now + 8000;
         }
-        if (novos.length > 0) emit("leader-order", { id: lider.id, x: Math.round(lider.x), y: Math.round(lider.y) });
+        if (_flancoNovosBuf.length > 0) {
+            _flancoNovosBuf.length = 0;
+            emit("leader-order", { id: lider.id, x: Math.round(lider.x), y: Math.round(lider.y) });
+        }
     }
 
     // Ponto que o seguidor deve buscar para cumprir a ordem (ou null se não há ordem valendo)
@@ -477,13 +523,16 @@ export function criarZumbisSim(ctx) {
         if (!o) return null;
         const p = sim.players[o.pid];
         if (!p || p.dead || p.inCabin || now >= o.ate) { z.ordem = null; return null; }
-        const d = Math.hypot(p.x - z.x, p.y - z.y);
-        if (!o.off) return { x: p.x, y: p.y };
+        const dx = p.x - z.x, dy = p.y - z.y;
+        const d2 = dx * dx + dy * dy;
+        if (!o.off) { _ordemPosBuf.x = p.x; _ordemPosBuf.y = p.y; return _ordemPosBuf; }
         const atual = Math.atan2(z.y - p.y, z.x - p.x);
         const falta = Math.atan2(Math.sin(o.base + o.off - atual), Math.cos(o.base + o.off - atual));
-        if (d < 120 || Math.abs(falta) < 0.35) { z.ordem = null; return null; } // chegou no flanco: ataca
+        if (d2 < 14400 || Math.abs(falta) < 0.35) { z.ordem = null; return null; } // chegou no flanco: ataca
         const prox = atual + Math.sign(falta) * Math.min(Math.abs(falta), 0.6);
-        return { x: p.x + Math.cos(prox) * 190, y: p.y + Math.sin(prox) * 190 };
+        _ordemPosBuf.x = p.x + Math.cos(prox) * 190;
+        _ordemPosBuf.y = p.y + Math.sin(prox) * 190;
+        return _ordemPosBuf;
     }
 
     function danoZumbi(z, dano) {
@@ -549,8 +598,8 @@ export function criarZumbisSim(ctx) {
                 if (zb.active && zb.type === "fire_boss") bossesAtivos++;
             }
             if (bossesAtivos < MAX_FIRE_BOSS) {
-                criarZumbi("fire_boss", { x: rx, y: ry });
-                emit("fire-boss-spawned", { x: rx, y: ry });
+                const bossCriado = criarZumbi("fire_boss", { x: rx, y: ry });
+                if (bossCriado) emit("fire-boss-spawned", { x: rx, y: ry });
             }
         }
     }
@@ -558,18 +607,27 @@ export function criarZumbisSim(ctx) {
     // ☢️ Nuvens tóxicas dos bombers mutantes + 🔥 fogo deixado pelos chefes
     function tickPerigos(now, vivos) {
         chefes.tickFogo(now, vivos);
-        if (sim.toxicClouds.length > 0) {
-            sim.toxicClouds = sim.toxicClouds.filter(tc => now < tc.expiresAt);
-            sim.toxicClouds.forEach(tc => {
+        const clouds = sim.toxicClouds;
+        if (clouds.length > 0) {
+            let w = 0;
+            for (let i = 0; i < clouds.length; i++) {
+                const tc = clouds[i];
+                if (now >= tc.expiresAt) continue;
+                clouds[w++] = tc;
                 if (now >= tc.nextTickAt) {
                     tc.nextTickAt = now + 1000;
-                    vivos.forEach(([pid, p]) => {
-                        if (Math.hypot(p.x - tc.x, p.y - tc.y) < tc.r + 20) {
-                            emit("take-damage", { targetId: pid, damage: 3.5, fromZombie: true, fromToxic: true });
+                    const rLim = tc.r + 20;
+                    const rLim2 = rLim * rLim;
+                    for (let vi = 0; vi < vivos.length; vi++) {
+                        const p = vivos[vi][1];
+                        const dx = p.x - tc.x, dy = p.y - tc.y;
+                        if (dx * dx + dy * dy < rLim2) {
+                            emit("take-damage", { targetId: vivos[vi][0], damage: 3.5, fromZombie: true, fromToxic: true });
                         }
-                    });
+                    }
                 }
-            });
+            }
+            clouds.length = w;
         }
     }
 
@@ -587,20 +645,24 @@ export function criarZumbisSim(ctx) {
             const z = sim.zombies[zi];
             if (!z.active) continue;
 
-            let alvoPid = null, alvoP = null, dist = Infinity;
+            let alvoPid = null, alvoP = null, bestD2 = Infinity;
             for (let i = 0; i < vivos.length; i++) {
-                const d2 = Math.hypot(vivos[i][1].x - z.x, vivos[i][1].y - z.y);
-                if (d2 < dist) { dist = d2; alvoPid = vivos[i][0]; alvoP = vivos[i][1]; }
+                const p = vivos[i][1];
+                const dx = p.x - z.x, dy = p.y - z.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < bestD2) { bestD2 = d2; alvoPid = vivos[i][0]; alvoP = p; }
             }
+            const dist = alvoP ? Math.sqrt(bestD2) : Infinity;
 
-            const limDespawnDia = z.type === "fire_boss" ? 5000 : 2200;
-            if (sim.isDay && vivos.length > 0 && dist > limDespawnDia) { z.active = false; z.noExplode = true; continue; }
+            if (z.type !== "fire_boss" && sim.isDay && vivos.length > 0 && dist > 2200) { z.active = false; z.noExplode = true; continue; }
             if (z.atkCooldown > 0) z.atkCooldown -= dt;
 
+            if (z.emergeUntil && now < z.emergeUntil) continue; // emergindo do chão
             const inWater = isInRiver(z.x, z.y);
-            const speedZ = inWater ? z.speed / 2 : z.speed;
+            const speedZ = inWater ? (z.biomeVariant === "water" ? z.speed * 1.35 : z.speed / 2) : z.speed;
             const imuneSol = (z.type === "fire_boss" || z.mutation === "fire");
             const isBurning = !imuneSol && sim.isDay && !inWater;
+            const sunMultBv = z.biomeVariant === "desert" ? 0.35 : 1.0;
             if (!imuneSol && sim.isDay && inWater) {
                 z.hp -= 0.45 * dt;
                 if (z.hp <= 0) { z.active = false; z.noExplode = true; continue; }
@@ -624,14 +686,15 @@ export function criarZumbisSim(ctx) {
 
             let ignoraPeloMato = false;
             if (alvoP && alvoP.hidden && !alvoP.inCabin) {
-                const chaveMato = alvoPid + ":" + (alvoP.bushSession || 0);
-                if (z.bushKey !== chaveMato) {
-                    z.bushKey = chaveMato;
+                const ses = alvoP.bushSession || 0;
+                if (z._bushPid !== alvoPid || z._bushSes !== ses) {
+                    z._bushPid = alvoPid;
+                    z._bushSes = ses;
                     z.bushIgnora = Math.random() < 0.25;
                 }
                 ignoraPeloMato = z.bushIgnora && dist > 60;
             } else {
-                z.bushKey = null;
+                z._bushPid = null;
                 z.bushIgnora = false;
             }
 
@@ -640,22 +703,55 @@ export function criarZumbisSim(ctx) {
             let presaFera = null, presaKind = null;
             if (z.alertJaguarId && now < z.alertUntil) {
                 const jj = acharOncaViva(sim.jaguars, z.alertJaguarId);
-                if (jj && Math.hypot(jj.x - z.x, jj.y - z.y) < 1200) { presaFera = jj; presaKind = "jaguar"; }
+                if (jj) {
+                    const dxj = jj.x - z.x, dyj = jj.y - z.y;
+                    if (dxj * dxj + dyj * dyj < 1440000) { presaFera = jj; presaKind = "jaguar"; }
+                }
             } else if (z.alertJaguarId) {
                 z.alertJaguarId = null;
             }
 
             if (!presaFera && z.isMad) {
-                let melhorD = 600;
-                for (const j of sim.jaguars) {
+                let melhorD = 600, melhorD2 = 360000;
+                for (let ji = 0; ji < sim.jaguars.length; ji++) {
+                    const j = sim.jaguars[ji];
                     if (!j.alive) continue;
-                    const dj = Math.hypot(j.x - z.x, j.y - z.y);
-                    if (dj < melhorD) { melhorD = dj; presaFera = j; presaKind = "jaguar"; }
+                    const dx = j.x - z.x, dy = j.y - z.y;
+                    if (Math.abs(dx) >= melhorD || Math.abs(dy) >= melhorD) continue;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < melhorD2) { melhorD2 = d2; melhorD = Math.sqrt(d2); presaFera = j; presaKind = "jaguar"; }
                 }
-                for (const a of sim.animals) {
-                    if (!a.alive || a.isInHole || isInRiver(a.x, a.y)) continue;
-                    const da = Math.hypot(a.x - z.x, a.y - z.y);
-                    if (da < melhorD) { melhorD = da; presaFera = a; presaKind = "animal"; }
+                for (let ai = 0; ai < sim.animals.length; ai++) {
+                    const a = sim.animals[ai];
+                    if (!a.alive || a.isInHole) continue;
+                    const dx = a.x - z.x, dy = a.y - z.y;
+                    if (Math.abs(dx) >= melhorD || Math.abs(dy) >= melhorD) continue;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < melhorD2 && !isInRiver(a.x, a.y)) { melhorD2 = d2; melhorD = Math.sqrt(d2); presaFera = a; presaKind = "animal"; }
+                }
+                const capsMad = sim.fauna?.capivaras?.lista;
+                if (capsMad) {
+                    for (let ci = 0; ci < capsMad.length; ci++) {
+                        const c = capsMad[ci];
+                        if (!c.alive) continue;
+                        const dx = c.x - z.x, dy = c.y - z.y;
+                        if (Math.abs(dx) >= melhorD || Math.abs(dy) >= melhorD) continue;
+                        const d2 = dx * dx + dy * dy;
+                        if (d2 < melhorD2 && !isInRiver(c.x, c.y)) { melhorD2 = d2; melhorD = Math.sqrt(d2); presaFera = c; presaKind = "capivara"; }
+                    }
+                }
+            }
+            // 🐆 Zumbis comuns fogem da Onça Negra Mini-Boss adulta
+            let fugindoMiniBoss = null;
+            if (z.type !== "fire_boss" && z.type !== "blood" && !z.isMad) {
+                for (let ji = 0; ji < sim.jaguars.length; ji++) {
+                    const mb = sim.jaguars[ji];
+                    if (!mb.alive || !mb.isBlackMiniBoss || mb.isBaby) continue;
+                    const dxm = mb.x - z.x, dym = mb.y - z.y;
+                    if (Math.abs(dxm) < 280 && Math.abs(dym) < 280 && dxm * dxm + dym * dym < 78400) {
+                        fugindoMiniBoss = mb;
+                        break;
+                    }
                 }
             }
             // 🎖️ Líder: a cada meio segundo redistribui os flancos
@@ -669,12 +765,16 @@ export function criarZumbisSim(ctx) {
             let vagando = false;
 
             if (isBurning && alvoP) {
-                z.hp -= 0.8 * sunFactor * dt;
+                z.hp -= 0.8 * sunFactor * sunMultBv * dt;
                 if (z.hp <= 0) { z.active = false; z.noExplode = true; continue; }
                 alvoX = alvoP.x; alvoY = alvoP.y;
                 z.angle = (z.rainBehavior === "flee" || !chovendo)
                     ? Math.atan2(z.y - alvoP.y, z.x - alvoP.x)
                     : Math.atan2(alvoY - z.y, alvoX - z.x);
+            } else if (fugindoMiniBoss) {
+                z.angle = Math.atan2(z.y - fugindoMiniBoss.y, z.x - fugindoMiniBoss.x);
+                alvoX = z.x + Math.cos(z.angle) * 400;
+                alvoY = z.y + Math.sin(z.angle) * 400;
             } else if (presaFera) {
                 alvoX = presaFera.x; alvoY = presaFera.y;
                 z.angle = Math.atan2(alvoY - z.y, alvoX - z.x);
@@ -685,12 +785,13 @@ export function criarZumbisSim(ctx) {
                 alvoX = alvoP.x; alvoY = alvoP.y;
                 if (z.isSaboteur && dist > 110) {
                     const listaEst = estruturasPerto(z.x, z.y, 350);
-                    let estPerto = null, estD = 350;
+                    let estPerto = null, estD2 = 122500;
                     for (let ei = 0; ei < listaEst.length; ei++) {
                         const r = listaEst[ei];
                         if (!sim.structures[r.id] || !ESTRUTURAS_ALVO_SABOTADOR.has(r.type)) continue;
-                        const d = Math.hypot(z.x - r.x, z.y - r.y);
-                        if (d < estD) { estD = d; estPerto = r; }
+                        const dx = z.x - r.x, dy = z.y - r.y;
+                        const d2 = dx * dx + dy * dy;
+                        if (d2 < estD2) { estD2 = d2; estPerto = r; }
                     }
                     if (estPerto) { alvoX = estPerto.x; alvoY = estPerto.y; }
                 }
@@ -698,12 +799,14 @@ export function criarZumbisSim(ctx) {
             } else {
                 vagando = true;
                 if (z.huntsAnimals) {
-                    let melhorD = 350;
+                    let melhorD = 350, melhorD2 = 122500;
                     for (let ai = 0; ai < sim.animals.length; ai++) {
                         const a = sim.animals[ai];
-                        if (!a.alive || a.isInHole || isInRiver(a.x, a.y)) continue;
-                        const da = Math.hypot(a.x - z.x, a.y - z.y);
-                        if (da < melhorD) { melhorD = da; perseguindoCoelho = a; }
+                        if (!a.alive || a.isInHole) continue;
+                        const dx = a.x - z.x, dy = a.y - z.y;
+                        if (Math.abs(dx) >= melhorD || Math.abs(dy) >= melhorD) continue;
+                        const d2 = dx * dx + dy * dy;
+                        if (d2 < melhorD2 && !isInRiver(a.x, a.y)) { melhorD2 = d2; melhorD = Math.sqrt(d2); perseguindoCoelho = a; }
                     }
                 }
                 if (perseguindoCoelho) {
@@ -757,8 +860,13 @@ export function criarZumbisSim(ctx) {
                 }
             }
             // 👹 Habilidades dos chefes: enquanto executa uma, não anda nem morde
-            const ocupado = (z.type === "fire_boss" || z.type === "blood") &&
-                chefes.tick(z, { dt, now, vivos, alvoPid, alvoP, dist, veJogador, queimando: isBurning });
+            let ocupado = false;
+            if (z.type === "fire_boss" || z.type === "blood") {
+                _envChefe.dt = dt; _envChefe.now = now; _envChefe.vivos = vivos;
+                _envChefe.alvoPid = alvoPid; _envChefe.alvoP = alvoP; _envChefe.dist = dist;
+                _envChefe.veJogador = veJogador; _envChefe.queimando = isBurning;
+                ocupado = chefes.tick(z, _envChefe);
+            }
             if (ocupado) podeMover = false;
 
             if (vagando && inWater) {
@@ -803,15 +911,21 @@ export function criarZumbisSim(ctx) {
             }
 
             if (podeMover) {
-                z.x += Math.cos(moveAng) * speedZ * moveMult * moveMultDash * dt;
-                z.y += Math.sin(moveAng) * speedZ * moveMult * moveMultDash * dt;
+                const fFugaMb = fugindoMiniBoss ? 1.20 : 1.0;
+                z.x += Math.cos(moveAng) * speedZ * moveMult * moveMultDash * fFugaMb * dt;
+                z.y += Math.sin(moveAng) * speedZ * moveMult * moveMultDash * fFugaMb * dt;
             }
             if (z.attackProgress > 0) z.attackProgress = Math.max(0, z.attackProgress - 0.05 * dt);
 
             if (spitterParado && !ocupado) {
                 if (z.spitTimer > 0) z.spitTimer -= dt;
                 else {
-                    const pertoFogoRaio = sim.fireZones.some(fz => Math.hypot(z.x - fz.x, z.y - fz.y) < fz.r + 45);
+                    let pertoFogoRaio = false;
+                    for (let fi = 0; fi < sim.fireZones.length; fi++) {
+                        const fz = sim.fireZones[fi];
+                        const dx = z.x - fz.x, dy = z.y - fz.y, rl = fz.r + 45;
+                        if (dx * dx + dy * dy < rl * rl) { pertoFogoRaio = true; break; }
+                    }
                     emit("zombie-spit", {
                         x: z.x, y: z.y,
                         vx: Math.cos(z.angle) * 8.5,
@@ -841,6 +955,8 @@ export function criarZumbisSim(ctx) {
                 if (presaKind === "jaguar") {
                     alertarZumbisContraOnca(z, presaFera, now);
                     danoNaOnca(presaFera, z.type === "blood" ? 18 : 10, { kind: "zombie", ref: z }, now);
+                } else if (presaKind === "capivara") {
+                    sim.fauna?.hit(presaFera.id, z.type === "blood" ? 18 : 12, null, now);
                 } else {
                     danoCoelho(presaFera, 25);
                 }
@@ -848,9 +964,11 @@ export function criarZumbisSim(ctx) {
 
             empurrarDeObstaculos(z, z.r);
 
-            for (const t of sim.tocas) {
-                if (!t.occupied) continue;
-                empurrarDeCirculo(z, t.x, t.y, z.r + t.r);
+            for (let ti = 0; ti < sim.tocas.length; ti++) {
+                const t = sim.tocas[ti];
+                if (t.occupied && Math.abs(z.x - t.x) < z.r + t.r && Math.abs(z.y - t.y) < z.r + t.r) {
+                    empurrarDeCirculo(z, t.x, t.y, z.r + t.r);
+                }
             }
             const estZ = estruturasPerto(z.x, z.y, 170);
             for (let ei = 0; ei < estZ.length; ei++) {
@@ -915,10 +1033,15 @@ export function criarZumbisSim(ctx) {
                 }
             }
 
-            if (!ocupado && alvoP && z.type !== "bomber" && !(alvoP.inCabin && z.type !== "blood" && z.type !== "fire_boss") && dist < 24 + z.r && z.atkCooldown <= 0) {
+            const distGolpe = (!ocupado && alvoP && z.type !== "bomber" && !(alvoP.inCabin && z.type !== "blood" && z.type !== "fire_boss") && z.atkCooldown <= 0 && dist < 44 + z.r)
+                ? Math.hypot(alvoP.x - z.x, alvoP.y - z.y)
+                : Infinity;
+            if (distGolpe < 24 + z.r) {
            z.attackProgress = 1.0;
            z.atkCooldown = (z.type === "brute") ? 80 : (z.type === "fire_boss" ? 50 : 60);
            let dmg = (z.type === "fire_boss") ? 24 : (z.type === "blood") ? 24 : (z.type === "brute") ? 16 : (z.type === "runner") ? 3.5 : 5;
+           if (z.biomeVariant === "mountain") dmg = 11;
+           else if (z.biomeVariant === "forest" || z.biomeVariant === "snow" || z.biomeVariant === "water" || z.biomeVariant === "desert") dmg = 8;
            if (z.mutation === "fire") dmg = 9;
            if (z.mutation === "purple_titan") dmg = Math.round(dmg * 1.15);
 
@@ -926,13 +1049,16 @@ export function criarZumbisSim(ctx) {
            if (z.type === "fire_boss" || z.mutation === "fire") {
                payloadDano.isFireHit = true;
            }
+           if (z.biomeVariant === "snow") {
+               payloadDano.isFrostHit = true;
+           }
            if (z.type === "normal" && z.mutation === "radioactive") {
                payloadDano.isRadioactive = true;
            }
-           if (z.type === "brute" && z.mutation === "purple_titan") {
+           if ((z.type === "brute" && z.mutation === "purple_titan") || z.biomeVariant === "mountain") {
                payloadDano.knockAngle = z.angle;
-               payloadDano.knockForce = 11;
-               payloadDano.fromPurpleBrute = true;
+               payloadDano.knockForce = z.biomeVariant === "mountain" ? 9 : 11;
+               if (z.type === "brute") payloadDano.fromPurpleBrute = true;
            }
            emit("take-damage", payloadDano);
                 if (alvoP.hidden && !alvoP.inCabin) alertarZumbisDoMato(z);
@@ -945,7 +1071,7 @@ export function criarZumbisSim(ctx) {
             }
         }
 
-        resolverColisoesGrupo(sim.zombies, (z) => z.active, (z) => z.r, 0.5);
+        resolverColisoesGrupo(sim.zombies, _zAtivo, _zRaio, 0.5);
 
         let houveExplosao = true;
         while (houveExplosao) {
@@ -958,7 +1084,11 @@ export function criarZumbisSim(ctx) {
                 }
             }
         }
-        sim.zombies = sim.zombies.filter(z => z.active);
+        let zw = 0;
+        for (let zi = 0; zi < sim.zombies.length; zi++) {
+            if (sim.zombies[zi].active) sim.zombies[zw++] = sim.zombies[zi];
+        }
+        sim.zombies.length = zw;
         atualizarPocoes(sim.pocoes, sim.zombies, now);
     }
 
@@ -1013,10 +1143,14 @@ export function criarZumbisSim(ctx) {
     }
 
     function snapshot() {
+        const agoraSnap = Date.now();
         const zombies = [];
         for (let i = 0; i < sim.zombies.length; i++) {
             const z = sim.zombies[i];
             if (!z.active) continue;
+            const em = (z.emergeUntil && z.emergeUntil > agoraSnap)
+                ? r2d(Math.max(0.05, 1 - (z.emergeUntil - agoraSnap) / 1300))
+                : 0;
             zombies.push({
                 id: z.id, x: Math.round(z.x), y: Math.round(z.y), r: z.r,
                 hp: Math.round(z.hp), maxHp: z.maxHp, angle: r2d(z.angle),
@@ -1030,7 +1164,9 @@ export function criarZumbisSim(ctx) {
                 hd: z.hasDart ? 1 : 0,
                 bt: z.bloodTint ? 1 : 0,
                 fase: z.fase || 0,
-                cast: z.cast ? (typeof z.cast === "string" ? z.cast : z.cast.kind) : null
+                cast: z.cast ? (typeof z.cast === "string" ? z.cast : z.cast.kind) : null,
+                bv: z.biomeVariant || null,
+                em
             });
         }
         return zombies;
