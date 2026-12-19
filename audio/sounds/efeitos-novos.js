@@ -1,4 +1,5 @@
 // Fauna, mineração, itens e sobrevivência
+import { isLowPerf } from '../../core/state.js';
 import { LIMITE_SOM_MS, SFX } from './registro.js';
 import { glide, pancada, rosnar, ruido, sino, tom } from './sintese.js';
 import { rnd } from './nucleo.js';
@@ -8,7 +9,7 @@ SFX["NOVO_COELHO_MASTIGANDO"] = (ctx, t) => {
     ruido(ctx, { t, branco: true, dur: 0.07, vol: 0.2, atk: 0.002, filtro: { tipo: 'bandpass', f: 2600, f1: 1100, q: 1.4 } });
     tom(ctx, { t, f0: 620, f1: 300, dur: 0.06, vol: 0.09 });
     let a = t + 0.13;
-    const n = 7 + ((Math.random() * 3) | 0);
+    const n = isLowPerf ? 4 : (7 + ((Math.random() * 3) | 0));
     for (let i = 0; i < n; i++) {
         const forte = i % 2 === 0 ? 1 : 0.65;
         ruido(ctx, { t: a, branco: true, dur: 0.032, vol: 0.15 * forte, atk: 0.003, filtro: { tipo: 'bandpass', f: rnd(1700, 3400), q: 2.4 } });
@@ -22,8 +23,9 @@ SFX["NOVO_COELHO_MASTIGANDO"] = (ctx, t) => {
 // 🕳️ Coelho cavando a toca: patinhas raspando em rajadas, terra caindo e o "plof" final entrando
 SFX["NOVO_COELHO_CAVANDO"] = (ctx, t) => {
     let a = t;
-    for (let r = 0; r < 3; r++) {
-        const n = 5 + ((Math.random() * 3) | 0);
+    const rajadas = isLowPerf ? 2 : 3;
+    for (let r = 0; r < rajadas; r++) {
+        const n = isLowPerf ? 3 : (5 + ((Math.random() * 3) | 0));
         for (let i = 0; i < n; i++) {
             ruido(ctx, { t: a, dur: 0.05, vol: 0.24 * rnd(0.7, 1.1), atk: 0.008, filtro: { tipo: 'bandpass', f: rnd(600, 1300), f1: 350, q: 1.3 } });
             ruido(ctx, { t: a, branco: true, dur: 0.025, vol: 0.045, atk: 0.003, filtro: { tipo: 'bandpass', f: rnd(2500, 4500), q: 1.5 } });
@@ -78,7 +80,7 @@ SFX["NOVO_PICARETA_CARVAO"] = (ctx, t) => {
     tom(ctx, { t, tipo: 'square', f0: 420, f1: 110, dur: 0.025, vol: 0.18, atk: 0.001, filtro: { tipo: 'lowpass', f: 1500 } });
     golpe(ctx, t, 0.2, 140);
     ruido(ctx, { t: t + 0.045, branco: true, dur: 0.014, vol: 0.24, atk: 0.001, filtro: { tipo: 'bandpass', f: 1300, q: 2 } });
-    lascas(ctx, t, 6, 600, 2000, 0.12, 3);
+    lascas(ctx, t, isLowPerf ? 3 : 6, 600, 2000, 0.12, 3);
 };
 // ⚙️ Ferro: "clang" grave e denso, com ressonância metálica
 SFX["NOVO_PICARETA_FERRO"] = (ctx, t) => {
@@ -113,7 +115,8 @@ SFX["NOVO_ITEM_RARO"] = (ctx, t) => {
     ruido(ctx, { t, branco: true, dur: 0.5, vol: 0.05, atk: 0.35, rev: 0.4, filtro: { tipo: 'bandpass', f: 1500, f1: 8000, q: 2 } });
     [622.25, 783.99, 932.33, 1244.5, 1567.98].forEach((f, i) => sino(ctx, t + 0.12 + i * 0.075, f, 0.13, 0.55, 0.45));
     [1244.5, 1567.98, 1864.66].forEach(f => tom(ctx, { t: t + 0.52, tipo: 'triangle', f0: f, dur: 1.2, vol: 0.055, atk: 0.03, rel: 0.7, vib: { f: 7, p: f * 0.006 }, rev: 0.6 }));
-    for (let i = 0; i < 8; i++) tom(ctx, { t: t + 0.6 + Math.random() * 0.8, f0: rnd(3500, 7000), dur: 0.07, vol: 0.025, rev: 0.7 });
+    const nBrilhos = isLowPerf ? 3 : 8;
+    for (let i = 0; i < nBrilhos; i++) tom(ctx, { t: t + 0.6 + Math.random() * 0.8, f0: rnd(3500, 7000), dur: 0.07, vol: 0.025, rev: 0.7 });
 };
 
 // 🎒🚫 Inventário cheio: bolsa estufada + dois "nã-não" graves e arredondados

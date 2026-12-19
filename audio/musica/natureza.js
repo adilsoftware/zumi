@@ -15,7 +15,7 @@ import {
 } from '../sounds.js';
 import { state } from '../../core/state.js';
 import { player } from '../../entities/player.js';
-import { estaNoBiomaFrio } from './bioma.js';
+import { estaNoBiomaFrio, estaNoBiomaPantano } from './bioma.js';
 
 export function iniciarDroneDiurno() {
     iniciarDroneAmbiente("day");
@@ -32,10 +32,18 @@ export function pararDroneNoturno() {
 export function gerenciarSonsNoturnos() {
     if (!state.isGameStarted || player.dead || state.isDay || state.isRaining) return;
     if (player.inCabin && Math.random() < 0.7) return; // dentro da cabana os sons de fora chegam bem menos
-    if (estaNoBiomaFrio()) { // no gelo não há grilos, sapos nem morcegos: só lobos, coruja e galhos
+    if (estaNoBiomaFrio()) {
         if (!state.isBloodMoon && Math.random() < 0.0004) tocarCoruja();
         if (!state.isBloodMoon && Math.random() < 0.00035) tocarUivoLobo();
         if (Math.random() < 0.0004) tocarGalhoQuebrando();
+        return;
+    }
+    if (estaNoBiomaPantano()) {
+        if (!state.isBloodMoon && Math.random() < 0.0045) tocarSapo();
+        if (!state.isBloodMoon && Math.random() < 0.0005) tocarCoruja();
+        if (Math.random() < 0.0025) tocarCantoDeGrilo();
+        if (Math.random() < 0.001) tocarRajadaVento(0.9);
+        if (Math.random() < 0.0005) tocarGalhoQuebrando();
         return;
     }
     if (Math.random() < 0.008) {
@@ -58,8 +66,16 @@ export function gerenciarSonsNoturnos() {
 export function gerenciarSonsDiurnos(passouUmSegundo) {
     if (!state.isGameStarted || player.dead || !state.isDay || state.isRaining) return;
     if (player.inCabin && Math.random() < 0.7) return; // idem: abrigo isola o som externo
-    if (estaNoBiomaFrio()) { // dia gelado: silêncio de neve, só galhos estalando com o peso do gelo
+    if (estaNoBiomaFrio()) {
         if (passouUmSegundo && Math.random() < 0.02) tocarGalhoQuebrando();
+        return;
+    }
+    if (estaNoBiomaPantano()) {
+        if (passouUmSegundo) {
+            if (Math.random() < 0.05) tocarSapo();
+            if (Math.random() < 0.04) tocarRajadaVento(0.7);
+            if (Math.random() < 0.02) tocarGalhoQuebrando();
+        }
         return;
     }
     if (passouUmSegundo) {

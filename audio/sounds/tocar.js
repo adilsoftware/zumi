@@ -10,6 +10,7 @@ import './efeitos-fauna.js';
 
 const ultimoTocado = {};
 const SONS_DE_MUSICA = new Set(["MUSICA_NOITE_LIGA", "MUSICA_NOITE_DESLIGA"]);
+const _posScratch = { vol: 1, pan: 0, lp: 0 };
 
 // 🐆 Atalhos posicionais para as Etapas E2/E3 (x, y = posição da onça / do arbusto)
 export function tocarOncaComendo(x, y) {
@@ -36,14 +37,21 @@ export function tocarSom(som, opcoes) {
     if (agora - (ultimoTocado[som] ?? -1e9) < (LIMITE_SOM_MS[som] ?? 28)) return;
     ultimoTocado[som] = agora;
 
-    // posicional: { x, y } do som no mundo (esquerda/direita + distância em relação ao jogador)
-    let pos = { vol: 1, pan: opcoes?.pan ?? 0, lp: 0 };
+    let pVol = 1;
+    let pPan = opcoes?.pan ?? 0;
+    let pLp = 0;
     if (opcoes && Number.isFinite(opcoes.x) && Number.isFinite(opcoes.y)) {
-        pos = calcularPosicional(opcoes.x, opcoes.y, opcoes.alcance);
+        const pos = calcularPosicional(opcoes.x, opcoes.y, opcoes.alcance);
         if (!pos || pos.vol < 0.015) return;
+        pVol = pos.vol;
+        pPan = pos.pan;
+        pLp = pos.lp;
     }
+    _posScratch.vol = (opcoes?.vol ?? 1) * pVol;
+    _posScratch.pan = pPan;
+    _posScratch.lp = pLp;
     const ctx = getAudioContext();
-    comPosicao({ vol: (opcoes?.vol ?? 1) * pos.vol, pan: pos.pan, lp: pos.lp }, () => {
+    comPosicao(_posScratch, () => {
         try {
             fn(ctx, ctx.currentTime + 0.005);
         } catch (e) {}

@@ -1,4 +1,5 @@
 // Efeitos de mundo (flechas, lápide, itens, onça, gelo)
+import { isLowPerf } from '../../core/state.js';
 import { LIMITE_SOM_MS, SFX } from './registro.js';
 import { rosnar, ruido, sino, tom } from './sintese.js';
 import { rnd } from './nucleo.js';
@@ -16,8 +17,8 @@ SFX["SINTETIZADOR_PEIXE_MORDIDA"] = (ctx, t) => {
         tom(ctx, { t: t + a, tipo: 'square', f0: 1900 - i * 350, f1: 700, dur: 0.03, vol: 0.13, atk: 0.001, filtro: { tipo: 'highpass', f: 900 } });
         ruido(ctx, { t: t + a, branco: true, dur: 0.018, vol: 0.2, atk: 0.001, filtro: { tipo: 'bandpass', f: 3800, q: 1.4 } });
     });
-    // gotas caindo de volta
-    for (let i = 0; i < 5; i++) {
+    const nGotas = isLowPerf ? 2 : 5;
+    for (let i = 0; i < nGotas; i++) {
         tom(ctx, { t: t + 0.15 + Math.random() * 0.4, f0: rnd(900, 1600), f1: rnd(300, 520), glide: 0.05, dur: 0.07, vol: 0.05, rev: 0.3 });
     }
 };
@@ -70,16 +71,17 @@ SFX["SINTETIZADOR_LAPIDE_ABRIR"] = (ctx, t) => {
     // raspagem: corpo contínuo grave + muitos grãos curtos (pedra "agarrando" em pedra)
     ruido(ctx, { t: t + 0.1, dur: 1.15, vol: 0.3, atk: 0.18, rel: 0.35, rate: 0.55, rev: 0.22, filtro: { tipo: 'lowpass', f: 420, f1: 300, q: 1.4 } });
     ruido(ctx, { t: t + 0.12, dur: 1.1, vol: 0.09, atk: 0.2, rel: 0.35, rev: 0.2, filtro: { tipo: 'bandpass', f: 950, f1: 700, q: 2.2 } });
-    for (let a = 0.12; a < 1.15; a += rnd(0.045, 0.09)) {
+    const passoMin = isLowPerf ? 0.11 : 0.045;
+    const passoMax = isLowPerf ? 0.18 : 0.09;
+    for (let a = 0.12; a < 1.15; a += rnd(passoMin, passoMax)) {
         const forca = Math.sin(Math.PI * Math.min(1, a / 1.25));
         ruido(ctx, { t: t + a, dur: rnd(0.03, 0.07), vol: 0.2 * forca * rnd(0.4, 1.1), atk: 0.003, rate: rnd(0.5, 0.9), rev: 0.15, filtro: { tipo: 'bandpass', f: rnd(260, 1400), q: rnd(1.5, 4) } });
         if (Math.random() < 0.3) tom(ctx, { t: t + a, tipo: 'square', f0: rnd(55, 85), f1: 40, dur: 0.05, vol: 0.09 * forca, atk: 0.002, filtro: { tipo: 'lowpass', f: 240 } });
     }
-    // laje parando
     tom(ctx, { t: t + 1.25, f0: 80, f1: 30, glide: 0.25, dur: 0.45, vol: 0.55, atk: 0.004, rev: 0.35 });
     ruido(ctx, { t: t + 1.25, dur: 0.25, vol: 0.22, atk: 0.003, rev: 0.35, filtro: { tipo: 'lowpass', f: 600, f1: 130 } });
-    // pedrinhas e poeira
-    for (let i = 0; i < 5; i++) tom(ctx, { t: t + 1.3 + Math.random() * 0.35, tipo: 'triangle', f0: rnd(900, 2200), f1: 420, dur: 0.03, vol: 0.035, atk: 0.001, rev: 0.3 });
+    const nPedras = isLowPerf ? 2 : 5;
+    for (let i = 0; i < nPedras; i++) tom(ctx, { t: t + 1.3 + Math.random() * 0.35, tipo: 'triangle', f0: rnd(900, 2200), f1: 420, dur: 0.03, vol: 0.035, atk: 0.001, rev: 0.3 });
     // ar frio e sombrio escapando
     ruido(ctx, { t: t + 0.55, dur: 2.1, vol: 0.075, atk: 0.8, rel: 0.9, rev: 0.7, filtro: { tipo: 'bandpass', f: 520, f1: 230, q: 3 } });
     [110, 116.54].forEach(f => tom(ctx, { t: t + 0.5, f0: f, f1: f * 0.96, dur: 2.3, vol: 0.045, atk: 0.9, rel: 1.0, rev: 0.65 }));
@@ -129,7 +131,8 @@ SFX["SINTETIZADOR_ONCA_COMER"] = (ctx, t) => {
 // 🌿🐆 Rosnado abafado vindo de dentro do arbusto: aviso de emboscada
 SFX["SINTETIZADOR_ONCA_ROSNADO_ARBUSTO"] = (ctx, t) => {
     // folhas mexendo antes e durante
-    for (let i = 0; i < 9; i++) {
+    const nFolhas = isLowPerf ? 3 : 9;
+    for (let i = 0; i < nFolhas; i++) {
         ruido(ctx, { t: t + Math.random() * 1.2, branco: true, dur: rnd(0.07, 0.15), vol: 0.028 * rnd(0.5, 1.2), atk: 0.02, pan: rnd(-0.15, 0.15), filtro: { tipo: 'bandpass', f: rnd(2000, 3600), f1: rnd(1100, 1800), q: 0.8 } });
     }
     rosnar(ctx, t + 0.18, { dur: 1.35, f: 78, vol: 0.34, corte: 460, pulso: 26, rev: 0.1 });

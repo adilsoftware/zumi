@@ -1,8 +1,11 @@
-// 🔁 Variáveis compartilhadas entre os módulos (S.passo, S.barra, S.tProx...)
+// Variaveis compartilhadas entre os modulos (S.passo, S.barra, S.tProx...)
 export const S = {
     ultPx: 0,
     ultPy: 0,
     chaseVar: 0,
+    perseguicaoTipo: null,
+    lobosCacando: 0,
+    loboAlfa: false,
     baseAtual: null,
     pedirVitoria: false,
     barrasMorte: 0,
@@ -29,5 +32,8 @@ export const S = {
     chefeMusica: null,
     chefeDerrotado: false,
     ultimaChegadaSangue: 0,
-    estavaNaCabana: null
+    estavaNaCabana: null,
+    biomaConfirmado: null,
+    transicaoBiomaAtiva: false,
+    biomaStingerPendente: null
 };

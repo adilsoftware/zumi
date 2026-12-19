@@ -1,4 +1,5 @@
 // Explosões, zumbis, onça e flechas
+import { isLowPerf } from '../../core/state.js';
 import { calcularPosicional, comPosicao, getAudioContext, rnd, sfxAtivo } from './nucleo.js';
 import { livre, rosnar, ruido, tom } from './sintese.js';
 import { tocarSom } from './tocar.js';
@@ -47,14 +48,14 @@ function explosaoInterna(ctx, isToxic) {
         ruido(ctx, { t, dur: 0.85, vol: 0.7, atk: 0.015, rev: 0.35, filtro: { tipo: 'lowpass', f: 1800, f1: 120, q: 0.8 } });
         // 4. Estilhaços
         ruido(ctx, { t: t + 0.05, branco: true, dur: 0.5, vol: 0.3, atk: 0.01, rev: 0.3, filtro: { tipo: 'bandpass', f: 3200, f1: 900, q: 0.7 } });
-        // 5. Detritos caindo
-        for (let i = 0; i < 6; i++) {
+        const qtdDetritos = isLowPerf ? 2 : 6;
+        for (let i = 0; i < qtdDetritos; i++) {
             tom(ctx, { t: t + 0.12 + Math.random() * 0.5, tipo: 'triangle', f0: rnd(900, 2600), f1: rnd(300, 600), dur: 0.05, vol: 0.05, rev: 0.2 });
         }
-        // 6. Chiado ácido (mutante tóxico)
         if (isToxic) {
             ruido(ctx, { t: t + 0.05, branco: true, dur: 0.9, vol: 0.26, atk: 0.1, rev: 0.25, filtro: { tipo: 'bandpass', f: 2100, f1: 800, q: 2 } });
-            for (let i = 0; i < 7; i++) {
+            const qtdBolhas = isLowPerf ? 3 : 7;
+            for (let i = 0; i < qtdBolhas; i++) {
                 tom(ctx, { t: t + 0.2 + Math.random() * 0.6, f0: rnd(300, 500), f1: rnd(600, 900), dur: 0.07, vol: 0.06, rev: 0.2 });
             }
         }
@@ -81,6 +82,14 @@ export function tocarSomOnca(evento = "cacando", x, y) {
     // eventos aceitos: cacando, mordida, dash, rugido, mordida_comer, rosnado_arbusto
 }
 
+const ONCA_RUGIDOS = [
+    { f0: 135, f1: 70, fR: 105, pulso: 31, corte: 1900 },
+    { f0: 148, f1: 78, fR: 114, pulso: 34, corte: 2100 },
+    { f0: 122, f1: 62, fR: 94,  pulso: 27, corte: 1650 },
+    { f0: 142, f1: 66, fR: 100, pulso: 29, corte: 1800 },
+    { f0: 128, f1: 74, fR: 108, pulso: 33, corte: 1950 }
+];
+
 function oncaInterna(ctx, evento) {
     try {
         const t = ctx.currentTime + 0.005;
@@ -88,6 +97,12 @@ function oncaInterna(ctx, evento) {
             if (livre('oncaComer', 1300)) SFX["SINTETIZADOR_ONCA_COMER"](ctx, t);
         } else if (evento === "rosnado_arbusto") {
             if (livre('oncaArbusto', 1600)) SFX["SINTETIZADOR_ONCA_ROSNADO_ARBUSTO"](ctx, t);
+        } else if (evento === "rugido_pantera") {
+            if (livre('panteraRugido', 950)) SFX["FAUNA_PANTERA_RUGIDO"](ctx, t);
+        } else if (evento === "garra_pantera") {
+            if (livre('panteraGarra', 180)) SFX["FAUNA_PANTERA_GARRA"](ctx, t);
+        } else if (evento === "rugido_sabre") {
+            if (livre('sabreRugido', 950)) SFX["FAUNA_SABRE_RUGIDO"](ctx, t);
         } else if (evento === "mordida") {
             tom(ctx, { t, tipo: 'sawtooth', f0: 190, f1: 65, dur: 0.17, vol: 0.3, atk: 0.008, filtro: { tipo: 'lowpass', f: 900 } });
             tom(ctx, { t, f0: 120, f1: 48, dur: 0.14, vol: 0.4, atk: 0.003 });
@@ -96,15 +111,16 @@ function oncaInterna(ctx, evento) {
             ruido(ctx, { t, dur: 0.4, vol: 0.22, atk: 0.12, filtro: { tipo: 'bandpass', f: 300, f1: 1400, q: 1 } });
             tom(ctx, { t, tipo: 'sawtooth', f0: 160, f1: 75, dur: 0.44, vol: 0.22, atk: 0.06, vib: { f: 24, p: 12 }, filtro: { tipo: 'lowpass', f: 650 } });
         } else if (evento === "rugido") {
-            tom(ctx, { t, tipo: 'sawtooth', f0: 135, f1: 70, dur: 0.9, vol: 0.28, atk: 0.1, rel: 0.4, vib: { f: 26, p: 20 }, rev: 0.3, filtro: { tipo: 'lowpass', f: 800, f1: 400 } });
-            tom(ctx, { t, tipo: 'square', f0: 68, f1: 45, dur: 0.9, vol: 0.12, atk: 0.1, filtro: { tipo: 'lowpass', f: 300 } });
+            const v = ONCA_RUGIDOS[(Math.random() * ONCA_RUGIDOS.length) | 0];
+            tom(ctx, { t, tipo: 'sawtooth', f0: v.f0, f1: v.f1, dur: 0.9, vol: 0.28, atk: 0.1, rel: 0.4, vib: { f: 26, p: 20 }, rev: 0.3, filtro: { tipo: 'lowpass', f: 800, f1: 400 } });
+            tom(ctx, { t, tipo: 'square', f0: v.f0 * 0.5, f1: v.f1 * 0.65, dur: 0.9, vol: 0.12, atk: 0.1, filtro: { tipo: 'lowpass', f: 300 } });
             ruido(ctx, { t, dur: 0.9, vol: 0.12, atk: 0.15, rev: 0.3, filtro: { tipo: 'bandpass', f: 500, q: 1 } });
-            rosnar(ctx, t, { dur: 1.0, f: 105, vol: 0.28, corte: 1900, pulso: 31, rev: 0.35 });
+            rosnar(ctx, t, { dur: 1.0, f: v.fR, vol: 0.28, corte: v.corte, pulso: v.pulso, rev: 0.35 });
         } else {
-            // rosnado
-            tom(ctx, { t, tipo: 'sawtooth', f0: 118, f1: 80, dur: 0.55, vol: 0.22, atk: 0.08, rel: 0.2, vib: { f: 26, p: 18 }, filtro: { tipo: 'lowpass', f: 700 } });
+            const fBase = rnd(82, 102);
+            tom(ctx, { t, tipo: 'sawtooth', f0: fBase * 1.25, f1: fBase * 0.85, dur: 0.55, vol: 0.22, atk: 0.08, rel: 0.2, vib: { f: 26, p: 18 }, filtro: { tipo: 'lowpass', f: 700 } });
             ruido(ctx, { t, dur: 0.5, vol: 0.08, atk: 0.1, filtro: { tipo: 'bandpass', f: 400, q: 1 } });
-            rosnar(ctx, t, { dur: 0.7, f: 88, vol: 0.2, corte: 1100, pulso: 28 });
+            rosnar(ctx, t, { dur: 0.7, f: fBase, vol: 0.2, corte: 1100, pulso: 28 });
         }
     } catch (e) {}
 }

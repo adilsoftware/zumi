@@ -571,16 +571,47 @@ export function desenharArvore(rx, ry, obj, now = Date.now()) {
     }
   }
   if (obj.hasHive) {
+    const hStage = obj.hiveStage ?? 2;
+    const hEsc = hStage === 0 ? 0.54 : (hStage === 1 ? 0.78 : 1.0);
+    const ehVespa = Boolean(obj.hiveWasp);
     const hx = obj.r * 0.48, hy = obj.r * 0.18 - piv;
     ctx.save();
     ctx.translate(hx, hy);
-    ctx.fillStyle = "#5d4037"; ctx.fillRect(-1.5, -14, 3, 7);
-    ctx.fillStyle = "#f39c12"; ctx.strokeStyle = "#8e5100"; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.ellipse(0, 0, 10, 12.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = "#b9770e"; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.moveTo(-8, -4); ctx.lineTo(8, -4); ctx.moveTo(-9, 1); ctx.lineTo(9, 1); ctx.moveTo(-7, 6); ctx.lineTo(7, 6); ctx.stroke();
-    ctx.fillStyle = "#3e2723";
-    ctx.beginPath(); ctx.arc(0, 4, 3.2, 0, Math.PI * 2); ctx.fill();
+    if (hEsc !== 1.0) {
+      ctx.translate(0, -10 * (1 - hEsc));
+      ctx.scale(hEsc, hEsc);
+    }
+    ctx.fillStyle = "#5d4037";
+    ctx.fillRect(-1.5, -14, 3, 7);
+
+    ctx.fillStyle = ehVespa ? "#8d7b68" : "#f39c12";
+    ctx.strokeStyle = ehVespa ? "#4a3e31" : "#8e5100";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (ehVespa) {
+      ctx.ellipse(0, 0, 9.2, 12.8, 0, 0, Math.PI * 2);
+    } else {
+      ctx.ellipse(0, 0, 10, 12.5, 0, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = ehVespa ? "#5c4e3e" : "#b9770e";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    if (hStage >= 1) {
+      ctx.moveTo(-8, -4); ctx.lineTo(8, -4);
+    }
+    ctx.moveTo(-9, 1); ctx.lineTo(9, 1);
+    if (hStage >= 2) {
+      ctx.moveTo(-7, 6); ctx.lineTo(7, 6);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = ehVespa ? "#261c14" : "#3e2723";
+    ctx.beginPath();
+    ctx.arc(0, hStage === 0 ? 3 : (ehVespa ? 6.5 : 4), hStage === 0 ? 2.4 : 3.2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
   ctx.restore();
@@ -1103,6 +1134,36 @@ function plantaUva(p, v, cores, now) {
   }
 }
 
+function plantaMacieira(p, v, cores, ready) {
+  const h = 10 + p * 22;
+  const gx = Math.sin(v) * (4 + p * 6);
+  ctx.strokeStyle = "#5d4037";
+  ctx.lineWidth = 3 + p * 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, 6);
+  ctx.quadraticCurveTo(gx * 0.4, 6 - h * 0.5, gx, 6 - h);
+  ctx.stroke();
+
+  const rc = 7 + p * 14;
+  ctx.fillStyle = cores.folha;
+  ctx.strokeStyle = cores.borda;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(gx, 4 - h, rc, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (p > 0.5) {
+    ctx.fillStyle = "#57c46f";
+    ctx.beginPath();
+    ctx.arc(gx - rc * 0.28, 2 - h, rc * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (ready || p > 0.78) {
+    desenharFrutaCacheada(gx + rc * 0.32, 5 - h, "apple", 0.52);
+  }
+}
+
 function plantaGenerica(p, v, cores) {
   const r = 7 + p * 11;
   for (let i = 0; i < 9; i++) {
@@ -1151,7 +1212,7 @@ export function desenharPlantacao(res, now, cLeft, cTop) {
     : { folha: "#2faa55", borda: "#155c2b", haste: "#3f7d2c" };
   if (res._plantaTipo === undefined) {
     const id = String(res.fruitId || "");
-    res._plantaTipo = /carrot|cenoura/i.test(id) ? 1 : (/pepper|pimenta/i.test(id) ? 2 : (/grape|uva/i.test(id) ? 3 : 0));
+    res._plantaTipo = /carrot|cenoura/i.test(id) ? 1 : (/pepper|pimenta/i.test(id) ? 2 : (/grape|uva/i.test(id) ? 3 : (/apple|maca/i.test(id) ? 4 : 0)));
   }
   const p = e.p;
 
@@ -1172,6 +1233,7 @@ export function desenharPlantacao(res, now, cLeft, cTop) {
   } else if (res._plantaTipo === 1) plantaCenoura(p, vento, cores);
   else if (res._plantaTipo === 2) plantaPimenta(p, vento, cores, now);
   else if (res._plantaTipo === 3) plantaUva(p, vento, cores, now);
+  else if (res._plantaTipo === 4) plantaMacieira(p, vento, cores, res.ready);
   else {
     plantaGenerica(p, vento, cores);
     if (res.ready) desenharFrutaCacheada(Math.sin(vento * 4) * 2, -3, res.fruitId || "blueberry", 0.58);

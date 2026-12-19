@@ -53,6 +53,10 @@ export function tocarSomLua(moonId, isBloodMoon = false) {
             hg.gain.setValueAtTime(0.35, t);
             osc.connect(f); harm.connect(hg); hg.connect(f); f.connect(g);
             saida(ctx, g, 'sfx', 0.6, rnd(-0.4, 0.4));
+            osc.onended = () => {
+                osc.onended = null;
+                try { osc.disconnect(); harm.disconnect(); lfo.disconnect(); lfoG.disconnect(); hg.disconnect(); f.disconnect(); g.disconnect(); } catch (e) {}
+            };
             osc.start(t); harm.start(t); lfo.start(t);
             osc.stop(t + dur + 0.05); harm.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
             ruido(ctx, { t, dur, vol: 0.03, atk: 0.5, rev: 0.5, filtro: { tipo: 'bandpass', f: 1200, q: 1 } });
@@ -214,6 +218,10 @@ export function tocarCantoDeGrilo() {
             filtro.connect(ganhoPulso);
             ganhoPulso.connect(ganhoBurst);
             saida(ctx, ganhoBurst, 'sfx', 0.12, pan);
+            osc.onended = () => {
+                osc.onended = null;
+                try { osc.disconnect(); modulador.disconnect(); ganhoMod.disconnect(); ganhoPulso.disconnect(); filtro.disconnect(); ganhoBurst.disconnect(); } catch (e) {}
+            };
 
             osc.start(t0); modulador.start(t0);
             osc.stop(t0 + duracaoBurst); modulador.stop(t0 + duracaoBurst);
@@ -358,6 +366,10 @@ export function tocarCigarra() {
         env.gain.exponentialRampToValueAtTime(0.0001, t + d);
         src.connect(bp); bp.connect(am); am.connect(env);
         saida(ctx, env, 'sfx', 0.2, pan);
+        src.onended = () => {
+            src.onended = null;
+            try { src.disconnect(); lfo.disconnect(); lg.disconnect(); bp.disconnect(); am.disconnect(); env.disconnect(); } catch (e) {}
+        };
         src.start(t); lfo.start(t); src.stop(t + d + 0.05); lfo.stop(t + d + 0.05);
     } catch (e) {}
 }

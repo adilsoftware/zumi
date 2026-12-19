@@ -20,8 +20,8 @@ export const DIA_CLASSICAS = [
         '0:7:4 4:12:4 8:16:8 | 0:14:6 6:11:2 8:7:8 | 0:12:4 4:16:4 8:21:8 | 0:17:4 4:21:4 8:12:8'),
     faixa('minueto-dos-cervos', 112, 55, MAIOR, '0M 5M 7M 0M', 'valsa', 'flautaPan', 'celesta 12 0.35', 'pizzicato valsa', ['violoncelo 0 0 0 11 0.05', 'harpa 6,10 1 24 2 0.035'],
         '0:12:4 4:16:2 6:14:2 8:12:4 | 0:17:4 4:21:4 8:17:4 | 0:19:4 4:14:2 6:11:2 8:7:4 | 0:12:8 8:16:4'),
-    faixa('desbravadores', 116, 53, MIXO, '0M -2M 5M 0M', 'marcha', 'metais', 'flauta 12 0.45', 'pluck contra', ['violoncelo 0,8 0 0 7 0.045', 'marimba 2,10 2 24 2 0.04'],
-        '0:7:3 3:7:1 4:12:4 8:16:6 14:14:2 | 0:14:4 4:10:4 8:5:8 | 0:9:3 3:12:1 4:17:4 8:21:8 | 0:19:4 4:16:4 8:12:8', { v: { lead: 0.11 } }),
+    faixa('desbravadores', 110, 53, MIXO, '0M -2M 5M 0M', 'passeio', 'flautaPan', 'ocarina 0 0.35', 'violao contra', ['violoncelo 0,8 0 0 7 0.045', 'marimba 2,10 2 24 2 0.035'],
+        '0:7:3 3:7:1 4:12:4 8:16:6 14:14:2 | 0:14:4 4:10:4 8:5:8 | 0:9:3 3:12:1 4:17:4 8:21:8 | 0:19:4 4:16:4 8:12:8', { v: { lead: 0.16 } }),
     faixa('orvalho-da-manha', 80, 62, LIDIO, '0M7 2M 0M7 -3m7', 'sereno', 'celesta', 'flauta -12 0.5', 'harpa col', ['sinoVidro 6 2 24 6 0.025', 'violoncelo 0 0 0 15 0.04'],
         '0:11:6 6:16:2 8:19:8 | 0:18:8 8:14:4 12:9:4 | 0:16:4 4:11:4 8:7:8 | 0:12:6 6:16:2 8:9:8'),
     faixa('mapa-novo', 124, 57, MAIOR, '0M 5M -3m 7M', 'passeio', 'ocarina', 'marimba 0 0.5', 'violao col', ['pizzicato 4,12 1 12 2 0.045', 'sino 0 2 24 8 0.025'],
@@ -34,33 +34,41 @@ export const DIA_CLASSICAS = [
         '0:19:6 6:16:2 8:12:8 | 0:21:4 4:16:4 8:12:4 12:9:4 | 0:17:6 6:14:2 8:9:8 | 0:11:4 4:14:4 8:19:8'),
     faixa('gaita-do-viajante', 104, 55, DORICO, '0m 5M 0m 7m', 'rio', 'ocarina', 'violoncelo -12 0.35', 'violao col', ['marimba 6,14 2 12 2 0.04', 'flautaPan 8 1 24 8 0.025'],
         '0:7:4 4:10:2 6:12:2 8:15:8 | 0:17:4 4:14:4 8:9:8 | 0:15:2 2:14:2 4:12:4 8:7:8 | 0:14:4 4:10:4 8:7:8'),
-    faixa('hino-do-meio-dia', 108, 48, MAIOR, '0M 5M 7M -3m 5M 0M 7sus 7M', 'marcha', 'metais', 'coro 0 0.45', 'harpa col', ['violoncelo 0,8 0 12 7 0.045', 'sino 0 0 36 10 0.025'],
-        '0:12:6 6:14:2 8:16:8 | 0:17:6 6:16:2 8:12:8 | 0:14:4 4:19:4 8:23:8 | 0:21:8 8:16:8 | 0:17:4 4:21:4 8:24:8 | 0:19:8 8:16:8 | 0:19:8 8:12:8 | 0:14:8 8:11:8', { v: { lead: 0.1, pad: 0.025 } })
+    faixa('hino-do-meio-dia', 102, 48, MAIOR, '0M 5M 7M -3m 5M 0M 7sus 7M', 'sereno', 'flauta', 'violoncelo -12 0.4', 'harpa col', ['ocarina 8 2 12 6 0.03', 'sino 0 0 36 10 0.02'],
+        '0:12:6 6:14:2 8:16:8 | 0:17:6 6:16:2 8:12:8 | 0:14:4 4:19:4 8:23:8 | 0:21:8 8:16:8 | 0:17:4 4:21:4 8:24:8 | 0:19:8 8:16:8 | 0:19:8 8:12:8 | 0:14:8 8:11:8', { v: { lead: 0.16, pad: 0.03 } })
 ];
 // 🍂🌲 SUB-BIOMAS: BOSQUE OUTONAL (4) & MATA PROFUNDA (4)
 export const OUTONO_DIA = [
     faixa('folhas-de-cobre', 86, 57, DORICO, '0m -2M 3M 5M', 'sereno', 'violoncelo', 'ocarina 12 0.45', 'violao col', ['marimba 6,14 2 12 2 0.04', 'harpa 12 1 24 4 0.03'],
         '0:7:6 6:9:2 8:12:8 | 0:10:8 8:5:8 | 0:7:4 4:10:4 8:15:8 | 0:14:6 6:12:2 8:9:8'),
     faixa('colheita-de-outono', 102, 53, MIXO, '0M 5M -2M 0M', 'valsa', 'ocarina', 'violoncelo -12 0.4', 'violao valsa', ['pizzicato 2,10 2 12 2 0.04', 'kalimba 6 1 24 4 0.03'],
-        '0:7:4 4:12:4 8:16:4 | 0:17:8 8:12:4 | 0:14:4 4:10:4 8:5:4 | 0:12:12')
+        '0:7:4 4:12:4 8:16:4 | 0:17:8 8:12:4 | 0:14:4 4:10:4 8:5:4 | 0:12:12'),
+    faixa('brisa-dourada', 92, 55, DORICO, '0m -2M 5M 0m', 'passeio', 'ocarina', 'violao -12 0.4', 'harpa col', ['violoncelo 0,8 0 0 8 0.04', 'celesta 12 2 24 4 0.024'],
+        '0:7:6 6:10:2 8:12:8 | 0:14:4 4:10:4 8:5:8 | 0:9:4 4:12:4 8:17:8 | 0:15:6 6:14:2 8:12:8')
 ];
 export const OUTONO_NOITE = [
     faixa('vento-nas-folhas-secas', 62, 52, MENOR, '0m 5m -4M -2M', 'nada', 'flautaPan', 'violoncelo -12 0.45', 'harpa sinc', ['kalimba 8 2 24 4 0.025', 'sino 0 0 24 12 0.02'],
         '0:12:8 8:7:8 | 0:8:8 8:5:4 12:12:4 | 0:15:8 8:8:8 | 0:10:12 12:14:4'),
     faixa('lanterna-de-abobora', 78, 50, HARM, '0m 5m 7M 0m', 'valsa', 'celesta', 'violoncelo -12 0.4', 'pizzicato valsa', ['ocarina 0 2 12 10 0.025', 'sinoVidro 10 1 24 2 0.02'],
-        '0:12:4 4:15:4 8:19:4 | 0:20:6 6:17:2 8:12:4 | 0:11:4 4:14:4 8:19:4 | 0:12:12')
+        '0:12:4 4:15:4 8:19:4 | 0:20:6 6:17:2 8:12:4 | 0:11:4 4:14:4 8:19:4 | 0:12:12'),
+    faixa('crepusculo-de-ambar', 66, 53, MENOR, '0m -4M 3M -2M', 'sereno', 'violoncelo', 'flautaGrave 12 0.35', 'violao col', ['harpa 6,14 2 24 4 0.024', 'sinoVidro 0 2 24 8 0.015'],
+        '0:7:8 8:12:8 | 0:8:6 6:12:2 8:15:8 | 0:14:6 6:10:2 8:7:8 | 0:10:8 8:12:8')
 ];
 export const MATA_DIA = [
     faixa('coracao-da-mata', 94, 50, PENTAm, '0m 0m 3M -2M', 'tribal', 'flautaPan', 'marimba -12 0.5', 'kalimba col', ['ocarina 8 2 12 6 0.03', 'violoncelo 0 0 0 14 0.04'],
         '0:12:3 3:15:3 6:17:2 8:19:8 | 4:22:4 8:19:4 12:15:4 | 0:15:3 3:19:3 6:22:2 8:19:8 | 0:17:6 6:15:2 8:10:8'),
     faixa('cipos-e-sombras', 110, 47, DORICO, '0m 5M 0m -2M', 'tribal', 'marimba', 'ocarina 0 0.5', 'pizzicato sinc', ['flautaPan 12 2 24 4 0.03', 'violoncelo 0,8 0 0 6 0.04'],
-        '0:12:2 3:15:2 6:12:2 8:19:4 12:17:4 | 0:21:3 3:17:3 6:14:2 8:9:8 | 0:15:2 3:14:2 6:12:2 8:7:8 | 0:10:3 3:14:3 6:17:2 8:14:8')
+        '0:12:2 3:15:2 6:12:2 8:19:4 12:17:4 | 0:21:3 3:17:3 6:14:2 8:9:8 | 0:15:2 3:14:2 6:12:2 8:7:8 | 0:10:3 3:14:3 6:17:2 8:14:8'),
+    faixa('dossel-fechado', 84, 52, PENTAm, '0m -2M 3M 0m', 'tribal', 'flautaPan', 'cordaGrave -12 0.4', 'marimba sinc', ['flautaGrave 0 0 12 12 0.028', 'kalimba 6,14 2 24 2 0.025'],
+        '0:12:4 4:15:4 8:17:8 | 0:19:6 6:17:2 8:14:8 | 0:15:4 4:12:4 8:10:8 | 0:12:16')
 ];
 export const MATA_NOITE = [
     faixa('raizes-antigas', 56, 45, FRIGIO, '0m 1M 0m -2m', 'tribal', 'violoncelo', 'coro 12 0.3', 'kalimba esp', ['flautaPan 8 2 24 8 0.025', 'sinoGelo 14 0 36 2 0.012'],
         '0:12:8 8:15:8 | 0:13:12 12:8:4 | 0:7:8 8:12:8 | 0:10:8 8:5:8', { v: { pad: 0.04 } }),
     faixa('olhar-da-onca', 84, 48, MENOR, '0m -4M 5m 7m', 'tribal', 'ocarina', 'violoncelo -12 0.5', 'pizzicato contra', ['marimba 3,11 1 12 2 0.035', 'stab 0 0 12 3 0.02'],
-        '4:7:4 8:12:6 14:10:2 | 0:8:8 8:15:8 | 4:12:4 8:8:6 14:5:2 | 0:14:6 6:10:2 8:7:8')
+        '4:7:4 8:12:6 14:10:2 | 0:8:8 8:15:8 | 4:12:4 8:8:6 14:5:2 | 0:14:6 6:10:2 8:7:8'),
+    faixa('noite-na-selva', 68, 46, DORICO, '0m 5M 0m -2M', 'tribal', 'flautaGrave', 'violoncelo -12 0.45', 'cordaGrave esp', ['ocarina 8 2 12 6 0.025', 'sino 0 2 24 8 0.014'],
+        '0:12:6 6:15:2 8:19:8 | 0:17:8 8:14:8 | 0:15:6 6:12:2 8:10:8 | 0:12:16')
 ];
 // 🏞️🎣⛰️ RIOS GRANDES, PESCA & MONTANHAS (7)
 export const RIOS = [
@@ -70,16 +78,22 @@ export const RIOS = [
         '0:7:8 8:11:8 | 0:14:6 6:18:2 8:14:8 | 0:16:8 8:12:4 12:9:4 | 0:6:8 8:9:8'),
     faixa('isca-paciente', 66, 57, PENTA, '0M -3m 0M -5sus', 'rio', 'kalimba', 'flautaPan -12 0.35', 'violao quatro', ['marimba 6,14 2 12 2 0.03', 'celesta 10 1 24 4 0.022'],
         '0:16:4 6:14:2 8:12:8 | 0:9:6 6:12:2 8:16:8 | 4:19:4 8:16:4 12:14:4 | 0:14:6 6:9:2 8:7:8'),
-    faixa('tarde-de-pescaria', 92, 53, MAIOR, '0M -3m 5M 7M', 'passeio', 'violao', 'ocarina 0 0.45', 'pluck contra', ['marimba 0,10 2 24 2 0.03', 'violoncelo 0 0 12 12 0.03'],
-        '0:7:3 3:9:3 6:12:2 8:16:8 | 0:12:4 4:9:4 8:4:8 | 0:5:3 3:9:3 6:12:2 8:17:8 | 0:14:4 4:11:4 8:7:8', { v: { lead: 0.17 } })
+    faixa('tarde-de-pescaria', 92, 53, MAIOR, '0M -3m 5M 7M', 'passeio', 'violao', 'ocarina 0 0.45', 'harpa contra', ['marimba 0,10 2 24 2 0.03', 'violoncelo 0 0 12 12 0.03'],
+        '0:7:3 3:9:3 6:12:2 8:16:8 | 0:12:4 4:9:4 8:4:8 | 0:5:3 3:9:3 6:12:2 8:17:8 | 0:14:4 4:11:4 8:7:8', { v: { lead: 0.17 } }),
+    faixa('brisa-na-margem', 88, 62, MIXO, '0M -2M 5M 0M', 'rio', 'flautaPan', 'ocarina -12 0.35', 'harpa esp', ['violao 0,8 0 12 6 0.03', 'celesta 12 2 24 4 0.02'],
+        '0:7:6 6:10:2 8:12:8 | 0:14:4 4:10:4 8:5:8 | 0:12:6 6:14:2 8:17:8 | 0:16:8 8:12:8', { v: { lead: 0.17, pad: 0.04 } })
 ];
 export const MONTANHAS = [
-    faixa('pico-nevoento', 64, 50, MIXO, '0M -2M 5M 0M', 'nada', 'metais', 'coro 12 0.35', 'harpa esp', ['violoncelo 0 0 0 15 0.045', 'sino 8 2 24 8 0.025'],
-        '0:7:12 12:12:4 | 0:14:8 8:10:8 | 0:12:8 8:17:8 | 0:16:8 8:12:8', { v: { lead: 0.09, pad: 0.035 } }),
+    faixa('pico-nevoento', 64, 50, MIXO, '0M -2M 5M 0M', 'nada', 'flautaPan', 'coro 0 0.32', 'harpa esp', ['violoncelo 0 0 0 15 0.045', 'sino 8 2 24 8 0.022'],
+        '0:7:12 12:12:4 | 0:14:8 8:10:8 | 0:12:8 8:17:8 | 0:16:8 8:12:8', { v: { lead: 0.14, pad: 0.04 } }),
     faixa('trilha-das-aguias', 112, 52, LIDIO, '0M 2M 7M 0M', 'marcha', 'flauta', 'metais -12 0.35', 'pizzicato col', ['violoncelo 0,8 0 0 6 0.04', 'sino 0 2 24 6 0.025'],
         '0:12:6 6:19:2 8:16:4 12:19:4 | 0:18:8 8:21:4 12:18:4 | 0:19:4 4:23:4 8:26:8 | 0:24:6 6:19:2 8:12:8'),
     faixa('eco-no-desfiladeiro', 70, 47, DORICO, '0m 3M 5M 0m', 'sereno', 'flautaPan', 'ocarina 0 0.3', 'sino esp', ['coro 0 0 12 14 0.025', 'violoncelo 8 2 0 8 0.035'],
-        '0:12:6 8:12:2 12:19:4 | 0:15:6 8:15:2 12:10:4 | 0:17:6 8:17:2 12:21:4 | 0:19:8 8:12:8')
+        '0:12:6 8:12:2 12:19:4 | 0:15:6 8:15:2 12:10:4 | 0:17:6 8:17:2 12:21:4 | 0:19:8 8:12:8'),
+    faixa('ventos-da-cordilheira', 78, 50, LIDIO, '0M 2M 0M -2M', 'nada', 'flauta', 'coro -12 0.35', 'harpa col', ['violoncelo 0 0 0 15 0.045', 'sinoVidro 8 2 24 6 0.018'],
+        '0:12:8 8:16:8 | 0:18:8 8:14:8 | 0:19:6 6:16:2 8:12:8 | 0:14:16', { v: { lead: 0.15, pad: 0.045 } }),
+    faixa('cume-silencioso', 60, 48, MIXO, '0M -2M 5M 0M', 'sereno', 'flautaPan', 'violoncelo -12 0.4', 'sino esp', ['harpa 4,12 1 12 6 0.03', 'coro 0 0 12 14 0.02'],
+        '0:7:8 8:12:8 | 0:14:6 6:10:2 8:5:8 | 0:12:8 8:17:8 | 0:16:8 8:12:8', { v: { lead: 0.15, pad: 0.045 } })
 ];
 // 🌙🌧️ NOITE, CLIMAS & SOBREVIVÊNCIA (12)
 export const NOITES = [

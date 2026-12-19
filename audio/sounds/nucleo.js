@@ -1,11 +1,17 @@
-// Contexto de áudio, buses, volumes e som posicional
+// Contexto de audio, buses, crossfade, filtro de cabana, volumes e som posicional
 import { isLowPerf, state } from '../../core/state.js';
 import { player } from '../../entities/player.js';
 
-export let posLP = 0; // low-pass de distância aplicado ao som posicional atual
+export let posLP = 0; // low-pass de distancia aplicado ao som posicional atual
 export let ctxAudio = null;
 let masterGain = null, compressor = null;
 export let musicBus = null, sfxBus = null, musicRevIn = null, sfxRevIn = null;
+export let musicDeckA = null, musicDeckB = null, cabinMusicBus = null;
+let musicCabinFilter = null, musicCabinDuck = null;
+let musicDestinoAtual = null;
+let deckAtivo = 0; // 0 = Deck A, 1 = Deck B
+let estadoCabanaMusica = null;
+
 let sharedNoiseBuf = null, sharedWhiteBuf = null, sharedIR = null;
 export let volMul = 1, panGlobal = 0;
 let ultimoVolM = -1, ultimoVolS = -1;
@@ -15,7 +21,7 @@ const clamp01 = (v, pad) => { v = Number(v); return Number.isFinite(v) ? Math.ma
 const volMusica = () => (state.musicEnabled ? clamp01(state.musicVolume, 0.8) : 0);
 const volSfx = () => (state.sfxEnabled ? clamp01(state.sfxVolume, 0.85) : 0);
 
-// 💤 aba oculta: o AudioContext fica suspenso e nenhum som curto é agendado (senão tocariam todos juntos na volta)
+// Aba oculta: o AudioContext fica suspenso e nenhum som curto e agendado
 export const abaOculta = () => typeof document !== 'undefined' && document.hidden === true;
 
 function retomarContexto() {
@@ -73,7 +79,7 @@ function getImpulso(ctx) {
             const k = i / len;
             const t1 = 1 - k;
             const w = Math.random() * 2 - 1;
-            lp += (w - lp) * (0.6 - 0.45 * k); // escurece a cauda
+            lp += (w - lp) * (0.6 - 0.45 * k);
             d[i] = lp * 1.7 * (t1 * t1 * Math.sqrt(t1)) * (i < pre ? i / pre : 1);
         }
     }
@@ -88,7 +94,6 @@ function criarReverb(ctx, destino, corteGraves = 0) {
     const retorno = ctx.createGain();
     retorno.gain.value = 0.85;
     if (corteGraves > 0) {
-        // graves não entram na cauda: o reverb não embola o baixo e o taiko
         const hp = ctx.createBiquadFilter();
         hp.type = 'highpass';
         hp.frequency.value = corteGraves;
@@ -102,7 +107,7 @@ function criarReverb(ctx, destino, corteGraves = 0) {
     return entrada;
 }
 
-// ───────────────────────── BUSES / VOLUMES ─────────────────────────
+// ───────────────────────── BUSES / VOLUMES / CROSSFADE ─────────────────────────
 function ensureBuses(ctx) {
     if (!masterGain) {
         masterGain = ctx.createGain();
@@ -117,7 +122,6 @@ function ensureBuses(ctx) {
         compressor.connect(ctx.destination);
 
         musicBus = ctx.createGain();
-        // 🎚️ EQ fixo da música: corta infrassom, limpa a região que embola e amacia os agudos
         const eq = (tipo, f, ganho, q) => {
             const n = ctx.createBiquadFilter();
             n.type = tipo;
@@ -133,10 +137,38 @@ function ensureBuses(ctx) {
         semSub.connect(semLama);
         semLama.connect(brilhoSuave);
         brilhoSuave.connect(masterGain);
+
+        // Cadeia de decks e filtro suave da cabana (sem alterar volume do violao interno)
+        musicCabinFilter = ctx.createBiquadFilter();
+        musicCabinFilter.type = 'lowpass';
+        musicCabinFilter.frequency.value = 20000;
+        musicCabinFilter.Q.value = 0.65;
+
+        musicCabinDuck = ctx.createGain();
+        musicCabinDuck.gain.value = 1.0;
+
+        musicCabinFilter.connect(musicCabinDuck);
+        musicCabinDuck.connect(musicBus);
+
+        musicDeckA = ctx.createGain();
+        musicDeckA.gain.value = 1.0;
+        musicDeckA.connect(musicCabinFilter);
+
+        musicDeckB = ctx.createGain();
+        musicDeckB.gain.value = 0.0001;
+        musicDeckB.connect(musicCabinFilter);
+
+        cabinMusicBus = ctx.createGain();
+        cabinMusicBus.gain.value = 0.0001;
+        cabinMusicBus.connect(musicBus);
+
+        deckAtivo = 0;
+        musicDestinoAtual = musicDeckA;
+        estadoCabanaMusica = null;
+
         sfxBus = ctx.createGain();
         sfxBus.connect(masterGain);
 
-        // os reverbs são criados só no primeiro uso (ver entradaReverb): aparelhos fracos nunca os criam
         musicRevIn = null;
         sfxRevIn = null;
         ultimoVolM = -1;
@@ -162,6 +194,87 @@ export function getAudioContext() {
     return ctxAudio;
 }
 
+export function getMusicDestino() {
+    if (!ctxAudio) getAudioContext();
+    return musicDestinoAtual || (deckAtivo === 0 ? musicDeckA : musicDeckB) || musicBus;
+}
+
+export function getMusicStingerDestino() {
+    if (!ctxAudio) getAudioContext();
+    return musicCabinFilter || musicBus;
+}
+
+export function setMusicDestino(destino) {
+    const anterior = musicDestinoAtual;
+    musicDestinoAtual = destino;
+    return anterior;
+}
+
+// Diminui suavemente o deck atual antes de trocar de bioma
+export function baixarDeckAtual(duracaoFade = 1.8) {
+    if (!ctxAudio || !musicDeckA || !musicDeckB) return;
+    const t = ctxAudio.currentTime;
+    const dur = Math.max(0.15, duracaoFade);
+    const atual = deckAtivo === 0 ? musicDeckA : musicDeckB;
+    try {
+        const vAtual = Math.max(0, atual.gain.value);
+        atual.gain.cancelScheduledValues(t);
+        atual.gain.setValueAtTime(vAtual, t);
+        atual.gain.linearRampToValueAtTime(0, t + dur);
+    } catch (e) {}
+}
+
+// Alterna entre Deck A e Deck B com rampa linear suave (fade uniforme sem buraco nem salto)
+export function alternarDeckMusica(duracaoFade = 1.4) {
+    const ctx = getAudioContext();
+    if (!musicDeckA || !musicDeckB) return;
+    const t = ctx.currentTime;
+    const dur = Math.max(0.08, duracaoFade);
+    const entrando = deckAtivo === 0 ? musicDeckB : musicDeckA;
+    const saindo = deckAtivo === 0 ? musicDeckA : musicDeckB;
+
+    deckAtivo = deckAtivo === 0 ? 1 : 0;
+    musicDestinoAtual = entrando;
+
+    try {
+        const vOut = Math.max(0, saindo.gain.value);
+        saindo.gain.cancelScheduledValues(t);
+        saindo.gain.setValueAtTime(vOut, t);
+        saindo.gain.linearRampToValueAtTime(0, t + dur);
+
+        entrando.gain.cancelScheduledValues(t);
+        entrando.gain.setValueAtTime(0, t);
+        entrando.gain.linearRampToValueAtTime(1.0, t + dur);
+    } catch (e) {}
+}
+
+// Abafo e reducao suave da trilha externa ao entrar na cabana (sem estalos)
+export function atualizarFiltroCabanaMusica(naCabana) {
+    const ativo = Boolean(naCabana);
+    if (estadoCabanaMusica === ativo) return;
+    estadoCabanaMusica = ativo;
+    if (!ctxAudio || !musicCabinFilter || !musicCabinDuck || !cabinMusicBus) return;
+    const t = ctxAudio.currentTime;
+    const dur = 0.75;
+    try {
+        const fAtual = Math.max(80, musicCabinFilter.frequency.value);
+        const dAtual = Math.max(0.0001, musicCabinDuck.gain.value);
+        const cAtual = Math.max(0.0001, cabinMusicBus.gain.value);
+
+        musicCabinFilter.frequency.cancelScheduledValues(t);
+        musicCabinFilter.frequency.setValueAtTime(fAtual, t);
+        musicCabinFilter.frequency.exponentialRampToValueAtTime(ativo ? 720 : 20000, t + dur);
+
+        musicCabinDuck.gain.cancelScheduledValues(t);
+        musicCabinDuck.gain.setValueAtTime(dAtual, t);
+        musicCabinDuck.gain.exponentialRampToValueAtTime(ativo ? 0.28 : 1.0, t + dur);
+
+        cabinMusicBus.gain.cancelScheduledValues(t);
+        cabinMusicBus.gain.setValueAtTime(cAtual, t);
+        cabinMusicBus.gain.exponentialRampToValueAtTime(ativo ? 1.0 : 0.0001, t + dur);
+    } catch (e) {}
+}
+
 export function aplicarVolumesNosBuses() {
     ensureBuses(ctxAudio);
     const t = ctxAudio.currentTime;
@@ -182,15 +295,12 @@ export function musicAtivo() {
     return state.musicEnabled !== false && (state.musicVolume ?? 0.8) > 0.001;
 }
 
-// ───────────────────────── FERRAMENTAS DE SÍNTESE ─────────────────────────
 export function entradaReverb(ctx, canal) {
     if (canal === 'music') return musicRevIn || (musicRevIn = criarReverb(ctx, musicBus, 220));
     return sfxRevIn || (sfxRevIn = criarReverb(ctx, sfxBus));
 }
 
-// ───────────────────────── ÁUDIO POSICIONAL ─────────────────────────
-// Esquerda/direita pela diferença de X e distância pelo volume + abafamento (low-pass).
-// O ouvinte é o jogador (player.x / player.y). Retorna null se estiver longe demais para ouvir.
+// ───────────────────────── AUDIO POSICIONAL ─────────────────────────
 const ALCANCE_AUDIO = 1000;
 export const LARGURA_PAN = 520;
 

@@ -179,7 +179,9 @@ function prepararSeloLuaSangue(txt) {
 }
 export function desenharAvisosTopo(cWidth) {
   if (!state.isGameStarted || player.dead) return;
+  if (state.craftingOpen || state.inventoryOpen) return;
   const luaSangueVisivel = state.isBloodMoon && !state.isDay;
+  const missaoVisivelMob = isMobile && !state.starterMissionDone;
 
   // 🔥 Barra de vida laranja do Zumbi de Fogo (Boss) no topo da tela
   let fireBoss = _fireBossRef;
@@ -195,9 +197,12 @@ export function desenharAvisosTopo(cWidth) {
     }
   }
   if (fireBoss) {
-    const bw = Math.min(420, cWidth - 60), bh = 18;
+    const bw = Math.min(isMobile ? 340 : 420, cWidth - 60), bh = 18;
     const bx = (cWidth - bw) / 2;
-    const by = luaSangueVisivel ? 114 : 46;
+    const temLuaNoTopo = !state.isDay && (luaSangueVisivel || state.currentMoon);
+    const by = isMobile
+      ? ((missaoVisivelMob ? 210 : 128) + (temLuaNoTopo ? 36 : 0))
+      : (luaSangueVisivel ? 114 : (state.currentMoon && !state.isDay ? 72 : 46));
     const maxHp = fireBoss.maxHp || 3500;
     const hpCeil = Math.ceil(fireBoss.hp);
     const frac = Math.max(0, Math.min(1, fireBoss.hp / maxHp));
@@ -238,8 +243,9 @@ export function desenharAvisosTopo(cWidth) {
   if (luaSangueVisivel) {
     prepararSeloLuaSangue(t("ui.moon.bloodMoon"));
     const w = _bm.w;
+    const bmY = isMobile ? (missaoVisivelMob ? 172 : 102) : 9;
     ctx.drawImage(_bm.cv, 0, 0, (w + 2) * BM_ESC, BM_CH * BM_ESC,
-      cWidth / 2 - w / 2 - 1, 9, w + 2, BM_CH);
+      cWidth / 2 - w / 2 - 1, bmY, w + 2, BM_CH);
   }
 }
 

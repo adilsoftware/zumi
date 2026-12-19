@@ -185,7 +185,8 @@ function desenharOlhoOnca(ey, currentR, seria, emNamoroJ, agachada, corOlho = "#
 
 export function desenharOnca(rx, ry, j, now) {
   const miniBoss = Boolean(j.isBlackMiniBoss || j.mb);
-  const furiosa = Boolean(j.furious || j.fr);
+  const ultra = Boolean(j.ultraFurious || j.uf);
+  const furiosa = ultra || Boolean(j.furious || j.fr);
   const g = j.genes;
   const corB = miniBoss ? "#1b1d24" : (g?.b || "#d3a625");
   const corS = miniBoss ? "#5e1922" : (g?.s || "#3a2408");
@@ -237,10 +238,16 @@ export function desenharOnca(rx, ry, j, now) {
     ctx.beginPath(); ctx.arc(0, 0, currentR + 7, 0, Math.PI * 2); ctx.stroke();
   }
   if (furiosa) {
-    const aF = 0.28 + 0.18 * Math.sin(now * 0.015);
+    const velF = ultra ? 0.028 : 0.015;
+    const aF = (ultra ? 0.45 : 0.28) + 0.22 * Math.sin(now * velF);
     ctx.strokeStyle = `rgba(255, 23, 68, ${aF.toFixed(2)})`;
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(0, 0, currentR + 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = ultra ? 5 : 4;
+    ctx.beginPath(); ctx.arc(0, 0, currentR + (ultra ? 12 : 10), 0, Math.PI * 2); ctx.stroke();
+    if (ultra) {
+      ctx.strokeStyle = `rgba(255, 145, 0, ${(aF * 0.75).toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, currentR + 16, 0, Math.PI * 2); ctx.stroke();
+    }
   }
   ctx.fillStyle = "rgba(0,0,0,0.16)";
   ctx.beginPath();
@@ -526,6 +533,14 @@ export function desenharLobo(rx, ry, w, now) {
   ctx.fillStyle = corPelo; ctx.strokeStyle = corBorda; ctx.lineWidth = 2.4;
   ctx.beginPath(); ctx.ellipse(-1, 0, r * 1.12 * sx, r * 0.88 * sy, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
+  // Gola peitoral discreta (da mais volume na silhueta sem custo extra)
+  if (!filhote) {
+    ctx.fillStyle = corClara;
+    ctx.beginPath();
+    ctx.ellipse(r * 0.42, 0, r * 0.40 * sx, r * 0.62 * sy, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // Faixa dorsal + manchas/padrão genético da pelagem
   ctx.fillStyle = (alpha || g?.pt === 2 || g?.pt === 3) ? corEscura : corClara;
   ctx.beginPath(); ctx.ellipse(-3, 0, r * 0.72 * sx, r * 0.42 * sy, 0, 0, Math.PI * 2); ctx.fill();
@@ -624,12 +639,43 @@ export function desenharLobo(rx, ry, w, now) {
     ctx.fill();
   }
 
-  // Cicatriz do Alfa
-  if (alpha) {
-    ctx.strokeStyle = "#ffcdd2"; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(r * 0.3, -r * 0.45); ctx.lineTo(r * 0.75, -r * 0.14); ctx.stroke();
+  const nivelCic = g?.sc || 0;
+  const honrado = Boolean(g?.hn);
+  if (honrado) {
+    ctx.fillStyle = "#eceff1";
+    ctx.beginPath();
+    ctx.ellipse(r * 0.36, 0, r * 0.18, r * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Cicatrizes do Alfa ou do Lobo Sobrevivente Solitario
+  if (alpha || nivelCic >= 1) {
+    ctx.strokeStyle = nivelCic >= 2 ? "#ef9a9a" : "#ffcdd2";
+    ctx.lineWidth = nivelCic >= 2 ? 1.8 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.3, -r * 0.45); ctx.lineTo(r * 0.75, -r * 0.14);
+    if (nivelCic >= 2) {
+      ctx.moveTo(r * 0.44, -r * 0.48); ctx.lineTo(r * 0.68, -r * 0.06);
+    }
+    if (nivelCic >= 3) {
+      ctx.moveTo(r * 0.35, r * 0.42); ctx.lineTo(r * 0.72, r * 0.16);
+    }
+    ctx.stroke();
   }
   ctx.restore();
+
+  if (nivelCic >= 2) {
+    // Cicatriz lateral no flanco do lobo sobrevivente
+    ctx.strokeStyle = "#ef9a9a";
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.45, r * 0.36);
+    ctx.lineTo(-r * 0.05, r * 0.56);
+    if (nivelCic >= 3) {
+      ctx.moveTo(-r * 0.52, -r * 0.28);
+      ctx.lineTo(-r * 0.12, -r * 0.48);
+    }
+    ctx.stroke();
+  }
 
   // Ondas do uivo
   if (uivo > 0.15) {

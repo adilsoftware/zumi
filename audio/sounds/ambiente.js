@@ -1,5 +1,17 @@
 // Loops ambiente (fogo, rio, lava, abelhas, cabana, frio)
-import { LARGURA_PAN, ctxAudio, getAudioContext, getNoiseBuffer, getWhiteBuffer, musicAtivo, rnd, sfxAtivo } from './nucleo.js';
+import {
+    LARGURA_PAN,
+    atualizarFiltroCabanaMusica,
+    cabinMusicBus,
+    ctxAudio,
+    getAudioContext,
+    getNoiseBuffer,
+    getWhiteBuffer,
+    musicAtivo,
+    rnd,
+    setMusicDestino,
+    sfxAtivo
+} from './nucleo.js';
 import { fonteLoop, lfoLoop, pararLoop, retomarLoop } from './loops.js';
 import { ruido, saida, tom } from './sintese.js';
 import { tocarInstrumento } from './instrumentos.js';
@@ -381,7 +393,8 @@ function agendarCabana(ctx) {
 }
 
 export function atualizarAmbienteCabana(ativo) {
-    // 🔥 lareira (canal de efeitos)
+    atualizarFiltroCabanaMusica(ativo);
+    // lareira (canal de efeitos)
     if (!(ativo && sfxAtivo())) {
         pararLoop(cabLareira, () => { cabLareira = null; });
     } else {
@@ -406,9 +419,13 @@ export function atualizarAmbienteCabana(ativo) {
             }
         } catch (e) {}
     }
-    // 🎸 violão (canal de música)
+    // violao (roteado para cabinMusicBus para nao ser abafado pelo filtro externo)
     if (ativo && musicAtivo()) {
-        try { agendarCabana(getAudioContext()); } catch (e) {}
+        try {
+            const ctx = getAudioContext();
+            const destinoAnterior = setMusicDestino(cabinMusicBus);
+            try { agendarCabana(ctx); } finally { setMusicDestino(destinoAnterior); }
+        } catch (e) {}
     } else {
         cabProx = 0;
     }

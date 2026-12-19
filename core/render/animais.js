@@ -1,6 +1,6 @@
 // 🎨 Coelhos, pássaros, peixes e abelhas
 import { ajustarCor, criarCanvas, desenharBarraVida, desenharCoracao, rndSeed, seedEstavel } from './utils.js';
-import { bees, birds, ctx, fishes } from '../state.js';
+import { bees, birds, ctx, fishes, isLowPerf } from '../state.js';
 import { desenharSombraSuave } from './sprites.js';
 import { desenharFaunaNova } from './faunaNova.js';
 
@@ -252,6 +252,32 @@ const beeBodyCanvas = criarCanvas(48, 48);
   g.beginPath();
   g.moveTo(6.6, -0.8); g.quadraticCurveTo(9, -2.6, 10, -3.6);
   g.moveTo(6.6, 0.8); g.quadraticCurveTo(9, 2.6, 10, 3.6);
+  g.stroke();
+}
+
+// Sprite proprio da Vespa (cintura fina, abdomen laranja/preto pontiagudo, ferrao maior)
+const waspBodyCanvas = criarCanvas(48, 48);
+{
+  const g = waspBodyCanvas.getContext('2d');
+  g.translate(24, 24);
+  g.scale(2, 2);
+  g.fillStyle = "#111";
+  g.beginPath(); g.moveTo(-7.5, 0); g.lineTo(-11.8, -1.1); g.lineTo(-11.8, 1.1); g.closePath(); g.fill();
+  g.fillStyle = "#ff8f00"; g.strokeStyle = "#1a120b"; g.lineWidth = 1.2;
+  g.beginPath(); g.ellipse(-2.8, 0, 5.4, 2.8, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.save();
+  g.beginPath(); g.ellipse(-2.8, 0, 5.4, 2.8, 0, 0, Math.PI * 2); g.clip();
+  g.fillStyle = "#1a120b";
+  g.fillRect(-6.5, -3, 1.6, 6); g.fillRect(-3.5, -3, 1.6, 6); g.fillRect(-0.5, -3, 1.4, 6);
+  g.restore();
+  g.fillStyle = "#3e2723";
+  g.beginPath(); g.arc(3.0, 0, 2.5, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.fillStyle = "#111";
+  g.beginPath(); g.arc(5.8, 0, 2.1, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = "#1a120b"; g.lineWidth = 0.85;
+  g.beginPath();
+  g.moveTo(6.8, -0.8); g.quadraticCurveTo(9.4, -2.8, 10.6, -3.7);
+  g.moveTo(6.8, 0.8); g.quadraticCurveTo(9.4, 2.8, 10.6, 3.7);
   g.stroke();
 }
 
@@ -833,7 +859,7 @@ export function desenharAbelhas(now, cLeft, cTop, cWidth, cHeight) {
         bee.y < cTop - 40 || bee.y > cTop + cHeight + 40) continue;
     const bx = bee.x - cLeft, by = bee.y - cTop;
     const flap = Math.sin(now * 0.18 + i) * 0.35;
-    desenharSombraSuave(bx + 2, by + 11, 14, 6, 0.5);
+    if (!isLowPerf) desenharSombraSuave(bx + 2, by + 11, 14, 6, 0.5);
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(bee.angle || 0);
@@ -860,8 +886,8 @@ export function desenharAbelhas(now, cLeft, cTop, cWidth, cHeight) {
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(0, 0, 10.5, 0, Math.PI * 2); ctx.stroke();
     }
-    // Corpo pré-renderizado (ferrão, abdômen listrado, tórax, cabeça e antenas)
-    ctx.drawImage(beeBodyCanvas, -12, -12, 24, 24);
+    const ehVespa = Boolean(bee.wasp || bee.wp);
+    ctx.drawImage(ehVespa ? waspBodyCanvas : beeBodyCanvas, -12, -12, 24, 24);
     ctx.fillStyle = brava ? "#ff1744" : "#fff";
     ctx.beginPath();
     ctx.arc(6.2, -1.1, brava ? 0.95 : 0.6, 0, Math.PI * 2);

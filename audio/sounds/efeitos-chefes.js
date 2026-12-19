@@ -1,4 +1,5 @@
 // Chefes de lava e da Lua de Sangue
+import { isLowPerf } from '../../core/state.js';
 import { LIMITE_SOM_MS, SFX } from './registro.js';
 import { rnd } from './nucleo.js';
 import { glide, pancada, rosnar, ruido, tom } from './sintese.js';
@@ -8,10 +9,13 @@ import { tocarSom } from './tocar.js';
 // ═════════════════════ CHEFES ═════════════════════
 // Bolhas de magma estourando (usadas em vários sons do chefe de lava)
 function bolhasLava(ctx, t, dur, qtd, vol) {
-    for (let i = 0; i < qtd; i++) {
+    const lim = isLowPerf ? Math.min(qtd, 5) : qtd;
+    for (let i = 0; i < lim; i++) {
         const a = t + Math.random() * dur, f = rnd(70, 190);
         tom(ctx, { t: a, f0: f, f1: f * rnd(2, 3.2), glide: 0.08, dur: 0.1, vol: vol * rnd(0.5, 1.1), atk: 0.012, rev: 0.1 });
-        ruido(ctx, { t: a + 0.07, dur: 0.05, vol: vol * 0.6, atk: 0.002, filtro: { tipo: 'lowpass', f: rnd(600, 1500) } });
+        if (!isLowPerf || (i & 1) === 0) {
+            ruido(ctx, { t: a + 0.07, dur: 0.05, vol: vol * 0.6, atk: 0.002, filtro: { tipo: 'lowpass', f: rnd(600, 1500) } });
+        }
     }
 }
 const chiado = (ctx, t, dur, vol, f = 5200) =>

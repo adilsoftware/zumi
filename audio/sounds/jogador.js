@@ -1,4 +1,15 @@
 // Sons do jogador (passos, corpo, arco, pesca)
+import { isLowPerf } from '../../core/state.js';
+import { isInFrozenRiver, isInMud, isInSwamp, mountains } from '../../world/map.js';
+
+function estaNaPedraMontanha(px, py) {
+    for (let i = 0; i < mountains.length; i++) {
+        const m = mountains[i];
+        const dx = px - m.x, dy = py - m.y;
+        if (Math.abs(dx) < m.r && Math.abs(dy) < m.r && dx * dx + dy * dy < m.r * m.r) return true;
+    }
+    return false;
+}
 import { getAudioContext, rnd, sfxAtivo } from './nucleo.js';
 import { cdSons, glide, livre, ruido, tom } from './sintese.js';
 import { player } from '../../entities/player.js';
@@ -44,15 +55,19 @@ export function tocarSomBolhas(intens = 1) {
 
 // naCabana (opcional): passe player.inCabin para passos de tábua de madeira
 // naNeve (opcional): true no bioma de frio, para passos rangendo na neve
-export function atualizarSomPassos(andando, naAgua, correndo, naAreia, dt = 1, naCabana = false, naNeve = false, furtivo) {
+export function atualizarSomPassos(andando, naAgua, correndo, naAreia, dt = 1, naCabana = false, naNeve = false, furtivo, naLama) {
     acompanharCorrida(!!(andando && correndo));
-    // 🤫 furtivo: passe true no 8º parâmetro, ou deixe detectar (escondido/agachado e sem correr)
     const sorrateiro = !correndo && !naAgua && !naCabana &&
         !!(furtivo ?? (player?.hidden || player?.sneaking || player?.crouching || player?.agachado || player?.furtivo));
     if (!andando || !sfxAtivo()) {
         stepCooldown = Math.min(stepCooldown, 8);
         return;
     }
+    const temPos = Boolean(player && Number.isFinite(player.x) && Number.isFinite(player.y));
+    const noGelo = !naAgua && !naCabana && temPos && isInFrozenRiver(player.x, player.y);
+    const emLama = !naAgua && !naCabana && !noGelo && !naNeve && Boolean(naLama ?? (temPos && isInMud(player.x, player.y)));
+    const naPedra = !naAgua && !naCabana && !noGelo && !emLama && temPos && estaNaPedraMontanha(player.x, player.y);
+    const noPantano = !naAgua && !naCabana && !noGelo && !emLama && !naPedra && !naAreia && !naNeve && temPos && isInSwamp(player.x, player.y, 0);
     if (naAgua) {
         bolhaCooldown -= dt;
         if (bolhaCooldown <= 0) {
@@ -62,7 +77,7 @@ export function atualizarSomPassos(andando, naAgua, correndo, naAreia, dt = 1, n
     }
     stepCooldown -= dt;
     if (stepCooldown > 0) return;
-    stepCooldown = naAgua ? (correndo ? 14 : 20) : (correndo ? 11 : 17);
+    stepCooldown = (naAgua || emLama) ? (correndo ? 14 : 20) : (correndo ? 11 : 17);
     if (sorrateiro) {
         stepCooldown = 27; // passos mais espaçados
         ladoPasso *= -1;
@@ -84,15 +99,33 @@ export function atualizarSomPassos(andando, naAgua, correndo, naAreia, dt = 1, n
             tom(ctx, { t, tipo: 'triangle', f0: rnd(150, 190), f1: 80, dur: 0.09, vol: 0.12 * v, pan, rev: 0.08 });
             ruido(ctx, { t, dur: 0.05, vol: 0.07 * v, pan, filtro: { tipo: 'lowpass', f: rnd(700, 950) } });
             if (Math.random() < 0.18) tom(ctx, { t: t + 0.03, tipo: 'sawtooth', f0: rnd(280, 380), f1: rnd(200, 260), dur: 0.1, vol: 0.02, pan, filtro: { tipo: 'bandpass', f: 520, q: 4 } });
+        } else if (noGelo) {
+            // Rio congelado: batida seca e deslize cristalino no gelo duro
+            tom(ctx, { t, tipo: 'triangle', f0: rnd(1450, 1850), f1: 720, dur: 0.04, vol: 0.08 * v, atk: 0.001, pan, rev: 0.12 });
+            ruido(ctx, { t, branco: true, dur: 0.075, vol: 0.065 * v, atk: 0.006, pan, filtro: { tipo: 'bandpass', f: rnd(2600, 3800), f1: 1600, q: 1.5 } });
+        } else if (emLama) {
+            // Lama do pantano: passo umido e pegajoso
+            ruido(ctx, { t, dur: 0.14, vol: 0.13 * v, atk: 0.015, pan, rev: 0.1, filtro: { tipo: 'bandpass', f: rnd(320, 480), f1: 880, q: 1.8 } });
+            tom(ctx, { t: t + 0.04, f0: rnd(140, 190), f1: rnd(260, 360), glide: 0.08, dur: 0.09, vol: 0.055 * v, atk: 0.005, pan });
         } else if (naNeve) {
-            // ❄️ neve compactando: "crunch" granulado + baque fofo
-            for (let i = 0; i < 4; i++) {
+            const qtdNeve = isLowPerf ? 2 : 4;
+            for (let i = 0; i < qtdNeve; i++) {
                 ruido(ctx, { t: t + i * rnd(0.012, 0.022), branco: true, dur: 0.028, vol: 0.1 * v * (1 - i * 0.15), atk: 0.003, pan, filtro: { tipo: 'bandpass', f: rnd(1300, 3200), q: 1.6 } });
             }
             ruido(ctx, { t, dur: 0.11, vol: 0.13 * v, atk: 0.012, pan, filtro: { tipo: 'lowpass', f: 620, f1: 260 } });
+        } else if (naPedra) {
+            // Passo seco em pedra de montanha + cascalho
+            tom(ctx, { t, tipo: 'triangle', f0: rnd(240, 320), f1: 110, dur: 0.045, vol: 0.09 * v, atk: 0.001, pan });
+            ruido(ctx, { t, branco: true, dur: 0.04, vol: 0.075 * v, atk: 0.001, pan, filtro: { tipo: 'bandpass', f: rnd(1800, 2800), q: 1.3 } });
+            if (Math.random() < 0.25) ruido(ctx, { t: t + 0.03, branco: true, dur: 0.015, vol: 0.04 * v, pan, filtro: { tipo: 'highpass', f: 3500 } });
         } else if (naAreia) {
             ruido(ctx, { t, branco: true, dur: 0.09, vol: 0.07 * v, atk: 0.008, pan, filtro: { tipo: 'bandpass', f: rnd(1500, 2000), q: 0.9 } });
             ruido(ctx, { t, dur: 0.05, vol: 0.05 * v, pan, filtro: { tipo: 'lowpass', f: 380 } });
+        } else if (noPantano) {
+            // Terra umida e encharcada do pantano
+            ruido(ctx, { t, dur: 0.09, vol: 0.12 * v, atk: 0.01, pan, filtro: { tipo: 'lowpass', f: rnd(380, 520) } });
+            ruido(ctx, { t: t + 0.015, branco: true, dur: 0.06, vol: 0.04 * v, atk: 0.008, pan, filtro: { tipo: 'bandpass', f: rnd(650, 950), f1: 420, q: 1.6 } });
+            tom(ctx, { t, f0: rnd(85, 115), f1: 52, dur: 0.07, vol: 0.06 * v, pan });
         } else {
             ruido(ctx, { t, dur: 0.06, vol: 0.11 * v, pan, filtro: { tipo: 'lowpass', f: rnd(320, 460) } });
             ruido(ctx, { t: t + 0.01, branco: true, dur: 0.05, vol: 0.025 * v, pan, filtro: { tipo: 'bandpass', f: rnd(2400, 3400), q: 0.8 } });
@@ -141,7 +174,7 @@ export function tocarTiritar() {
     const ctx = getAudioContext();
     try {
         let t = ctx.currentTime;
-        const n = 9 + Math.floor(rnd(0, 5));
+        const n = isLowPerf ? 5 : (9 + Math.floor(rnd(0, 5)));
         for (let i = 0; i < n; i++) {
             ruido(ctx, { t, branco: true, dur: 0.02, vol: 0.035, atk: 0.001, filtro: { tipo: 'bandpass', f: 2600, q: 3 } });
             t += rnd(0.04, 0.07);
@@ -166,7 +199,7 @@ export function tocarFarfalharFolhas(intens = 1) {
     const ctx = getAudioContext();
     try {
         const t = ctx.currentTime, pan = rnd(-0.2, 0.2);
-        const n = 2 + ((Math.random() * 3) | 0);
+        const n = isLowPerf ? 2 : (2 + ((Math.random() * 3) | 0));
         for (let i = 0; i < n; i++) {
             ruido(ctx, { t: t + i * rnd(0.03, 0.07), branco: true, dur: rnd(0.07, 0.14), vol: 0.07 * intens * rnd(0.7, 1.1), atk: 0.012, pan, rev: 0.08, filtro: { tipo: 'bandpass', f: rnd(2200, 3800), f1: rnd(1200, 2000), q: 0.7 } });
         }

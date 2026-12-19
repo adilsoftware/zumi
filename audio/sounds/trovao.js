@@ -2,7 +2,7 @@
 import { isLowPerf } from '../../core/state.js';
 import { abaOculta, getAudioContext, rnd, sfxAtivo, volMul } from './nucleo.js';
 import { chuvaDentro } from './chuva.js';
-import { saida } from './sintese.js';
+import { saidaAoTerminar } from './sintese.js';
 
 const trovoesCache = [null, null, null];
 
@@ -258,7 +258,7 @@ export function tocarSomTrovao(distancia, volume = 1, atraso = 0) {
         g.gain.value = (0.7 + 0.65 * perto) * volume * volMul * (chuvaDentro ? 0.7 : 1);   // alto: o compressor do master segura os picos
         src.connect(lp); lp.connect(g);
         const pan = rnd(-0.35, 0.35);
-        saida(ctx, g, 'sfx', 0.12 + 0.28 * dist, pan);
+        saidaAoTerminar(ctx, src, g, 'sfx', 0.12 + 0.28 * dist, pan, lp);
         src.start(ctx.currentTime + Math.max(0, Number(atraso) || 0));
     } catch (e) {}
 }

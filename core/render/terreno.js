@@ -1,7 +1,7 @@
 // 🎨 Chão, biomas, decoração do solo e águas
 import { MAP, SAND_COLOR, SAND_WIDTH } from '../constants.js';
 import { circularRiver, getSnowBorderY, isInRiver, mapLayout, rivers } from '../../world/map.js';
-import { ctx, flowers, groundDetails, state } from '../state.js';
+import { ctx, flowers, groundDetails, isLowPerf, state } from '../state.js';
 import { desenharPoligono } from './utils.js';
 import { drawAlgae, drawWaterDecor } from '../../entities/wildlife.js';
 import { SNOW_BIOME_Y } from '../../../shared/constants.js';
@@ -367,10 +367,12 @@ function renderDecorItem(item, cLeft, cTop, cWidth, cHeight, wind, cosW, sinW) {
       const s = item.size;
 
       // Sombra suave da flor
-      ctx.fillStyle = "rgba(0,0,0,0.12)";
-      ctx.beginPath();
-      ctx.arc(rx + 1, ry + 1.5, s * 1.4, 0, Math.PI * 2);
-      ctx.fill();
+      if (!isLowPerf) {
+        ctx.fillStyle = "rgba(0,0,0,0.12)";
+        ctx.beginPath();
+        ctx.arc(rx + 1, ry + 1.5, s * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.fillStyle = item.color;
       ctx.strokeStyle = "rgba(0,0,0,0.22)";
@@ -508,10 +510,12 @@ function renderDecorItem(item, cLeft, cTop, cWidth, cHeight, wind, cosW, sinW) {
     } else {
       // Grama com folhas curvadas e sombra na base
       const sz = item.size;
-      ctx.fillStyle = "rgba(0,0,0,0.12)";
-      ctx.beginPath();
-      ctx.ellipse(rx, ry + 1, sz * 0.55, sz * 0.22, 0, 0, Math.PI * 2);
-      ctx.fill();
+      if (!isLowPerf) {
+        ctx.fillStyle = "rgba(0,0,0,0.12)";
+        ctx.beginPath();
+        ctx.ellipse(rx, ry + 1, sz * 0.55, sz * 0.22, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.strokeStyle = item.color;
       ctx.lineWidth = 1.9;
@@ -752,6 +756,22 @@ export function desenharAguas(now, cLeft, cTop, cWidth, cHeight) {
   if (temNormal) {
     ctx.fillStyle = r0 ? r0.color : "#3498db";
     ctx.fill();
+
+    // Trechos de rios normais que cruzam o pantano ganham cor de agua de pantano
+    const ptsAgua = mapLayout.pantanos || [];
+    for (let pi = 0; pi < ptsAgua.length; pi++) {
+      const p = ptsAgua[pi], R = p.r * 1.35;
+      if (p.x + R < cLeft || p.x - R > cLeft + cWidth || p.y + R < cTop || p.y - R > cTop + cHeight) continue;
+      ctx.save();
+      ctx.clip(pathDoPantano(p));
+      ctx.beginPath();
+      for (let i = 0; i < aVisiveis.length; i++) {
+        if (!aVisiveis[i].swamp && !aVisiveis[i].cold && !aVisiveis[i].frozen) tracarFormaAgua(ctx, aVisiveis[i], 0);
+      }
+      ctx.fillStyle = "#4f7048";
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // Ondas animadas apenas nas águas abertas

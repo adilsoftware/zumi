@@ -308,7 +308,7 @@ export function atualizarSobrevivencia({ agora, dtSafe, passouUmSegundo, naNeveA
             }
             if (player.hp <= 0) {
                 player.lastDamageCause = t("death.cold");
-                player.lastDeathTheme = null;
+                player.lastDeathTheme = "freezing";
             }
         }
 
@@ -481,7 +481,9 @@ export function resolverColisoes() {
 
     for (let i = 0; i < state.animals.length; i++) {
         const ani = state.animals[i];
-        if (ani.alive && !ani.isInHole) empurrarDeCirculo(player, ani.x, ani.y, player.r + ani.r);
+        if (!ani.alive || ani.isInHole || ani.dig) continue;
+        if (typeof ani.id === "string" && ani.id.startsWith("sap_")) continue;
+        empurrarDeCirculo(player, ani.x, ani.y, player.r + ani.r);
     }
     for (let i = 0; i < rabbitHoles.length; i++) {
         const h = rabbitHoles[i];

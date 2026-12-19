@@ -99,6 +99,12 @@ function desenharCapivara(rx, ry, a, now) {
     ctx.fillStyle = cc.claro;
     oval(18, 0, 6, 4.5, 0);
   }
+  if (g.ld) {
+    // Crina/topete espesso da capivara lider
+    ctx.fillStyle = g.s;
+    oval(14, 0, 8.5, 5.2, 0);
+    oval(19, 0, 5.2, 3.6, 0);
+  }
   ctx.fillStyle = g.s;
   oval(34, 0, 7, 8.5, 0);
   ctx.fillStyle = "#1c100a";
@@ -266,10 +272,19 @@ function desenharJacare(rx, ry, a, now) {
   addOval(40, -13, 8, 6.5, 0);
   addOval(40, 13, 8, 6.5, 0);
   ctx.fill();
+  const ehAlbinoGigante = Boolean(g.sz >= 1.35 && g.ey === "#ff1744");
+  if (ehAlbinoGigante && !sub) {
+    ctx.fillStyle = "#e6d28a";
+    ctx.beginPath();
+    addOval(12, 0, 3.8, 2.8, 0);
+    addOval(-4, 0, 3.8, 2.8, 0);
+    addOval(-20, 0, 3.5, 2.6, 0);
+    ctx.fill();
+  }
   ctx.fillStyle = corre ? "#ff5722" : (g.ey || "#e7c531");
   ctx.beginPath();
-  addOval(42, -13, 4.5, 3.8, 0);
-  addOval(42, 13, 4.5, 3.8, 0);
+  addOval(42, -13, ehAlbinoGigante ? 5.2 : 4.5, ehAlbinoGigante ? 4.2 : 3.8, 0);
+  addOval(42, 13, ehAlbinoGigante ? 5.2 : 4.5, ehAlbinoGigante ? 4.2 : 3.8, 0);
   ctx.fill();
   ctx.fillStyle = "#050505";
   ctx.beginPath();
@@ -283,11 +298,128 @@ function desenharJacare(rx, ry, a, now) {
   ctx.restore();
 }
 
-// Retorna true se o id é de uma espécie nova (e já desenhou)
+const CORES_SAPO_CORPO = ["#558b2f", "#689f38", "#7c8b2c"];
+const CORES_SAPO_ESCURO = ["#33691e", "#3e5c1e", "#4a5216"];
+const CORES_SAPO_MANCHA = ["#9ccc65", "#aed581", "#c5e1a5"];
+const CORES_SAPO_BORDA = ["#1b3a0d", "#20330e", "#262b0b"];
+
+function desenharSapo(rx, ry, a, now) {
+  const sd = seedEstavel(a);
+  const varCor = sd % 3;
+  const sub = Boolean(a.dig);
+  const corre = Boolean(a.run);
+  const t = now * 0.001 + (sd % 13);
+
+  // Detecta salto suavemente sem alocar memoria
+  if (a._lx === undefined) { a._lx = a.x; a._ly = a.y; a._hopVis = 0; }
+  const moveu = Math.abs(a.x - a._lx) + Math.abs(a.y - a._ly);
+  a._lx = a.x;
+  a._ly = a.y;
+  if (!sub && (moveu > 0.12 || corre)) {
+    a._hopVis = Math.min(1, a._hopVis + 0.28);
+  } else {
+    a._hopVis = Math.max(0, a._hopVis - 0.16);
+  }
+  const hop = a._hopVis;
+  const elevY = sub ? 0 : hop * 5.5;
+  const escSalto = sub ? 1 : 1 + hop * 0.22;
+
+  ctx.save();
+  ctx.translate(rx, ry);
+
+  if (!sub && a.maxHp && a.hp < a.maxHp) {
+    desenharBarraVida(ctx, -18, 22, 4, a.hp, a.maxHp, "#90ee90");
+  }
+
+  if (!sub) {
+    desenharSombraSuave(0, 3, 20 * (1 - hop * 0.22), 14 * (1 - hop * 0.22), 0.55 - hop * 0.22);
+  }
+
+  ctx.translate(0, -elevY);
+  ctx.rotate(a.angle || 0);
+  if (escSalto !== 1) ctx.scale(escSalto, escSalto);
+
+  const a0 = ctx.globalAlpha;
+  if (sub) {
+    ondas(t * 1.4, 15);
+    ctx.globalAlpha = a0 * 0.26;
+  }
+
+  const gnS = a.genes;
+  const ehVenenoso = Boolean(gnS && gnS.ps);
+  const corB = ehVenenoso ? gnS.b : CORES_SAPO_CORPO[varCor];
+  const corE = ehVenenoso ? gnS.s : CORES_SAPO_ESCURO[varCor];
+  const corM = ehVenenoso ? gnS.s : CORES_SAPO_MANCHA[varCor];
+  const corO = ehVenenoso ? "#111111" : CORES_SAPO_BORDA[varCor];
+  const estica = hop * 4.5;
+
+  ctx.strokeStyle = corO;
+  ctx.lineWidth = 1.5;
+
+  // Patas traseiras dobradas ou esticadas no salto
+  ctx.fillStyle = corE;
+  ctx.beginPath();
+  addOval(-5 - estica, -6.5 - hop * 1.2, 4.4 + hop * 2.0, 2.5, -0.55 + hop * 0.25);
+  addOval(-5 - estica, 6.5 + hop * 1.2, 4.4 + hop * 2.0, 2.5, 0.55 - hop * 0.25);
+  // Patas dianteiras
+  addOval(4.5 + hop * 1.5, -6.0, 2.8, 1.9, 0.45);
+  addOval(4.5 + hop * 1.5, 6.0, 2.8, 1.9, -0.45);
+  ctx.fill();
+  ctx.stroke();
+
+  // Corpo principal arredondado
+  ctx.fillStyle = corB;
+  oval(0, 0, 8.2, 6.8, 0);
+  ctx.stroke();
+
+  // Manchas dorsais
+  ctx.fillStyle = corM;
+  ctx.beginPath();
+  addOval(-1.5, -2.5, 2.1, 1.4, 0.2);
+  addOval(-2.0, 2.4, 2.0, 1.3, -0.2);
+  addOval(-4.2, 0, 1.7, 1.5, 0);
+  ctx.fill();
+
+  // Saco vocal pulsante quando em repouso
+  if (!sub && hop < 0.15) {
+    const pulsoPapo = Math.max(0, Math.sin(t * 2.6));
+    if (pulsoPapo > 0.72) {
+      ctx.fillStyle = corM;
+      oval(7.6, 0, 2.4 + (pulsoPapo - 0.72) * 5.0, 3.4, 0);
+    }
+  }
+
+  // Olhos saltados dourados
+  ctx.globalAlpha = sub ? a0 * 0.68 : a0;
+  ctx.fillStyle = corE;
+  ctx.beginPath();
+  addOval(4.6, -3.9, 2.6, 2.4, 0);
+  addOval(4.6, 3.9, 2.6, 2.4, 0);
+  ctx.fill();
+  ctx.fillStyle = ehVenenoso ? (gnS.ey || "#ff1744") : "#fdd835";
+  ctx.beginPath();
+  addOval(5.1, -3.9, 1.7, 1.6, 0);
+  addOval(5.1, 3.9, 1.7, 1.6, 0);
+  ctx.fill();
+  ctx.fillStyle = "#111111";
+  ctx.beginPath();
+  addOval(5.5, -3.9, 1.0, 0.55, 0);
+  addOval(5.5, 3.9, 1.0, 0.55, 0);
+  ctx.fill();
+
+  if (a._hitUntil > now) {
+    ctx.fillStyle = "rgba(255, 65, 65, 0.45)";
+    oval(0, 0, 8.5, 7.0, 0);
+  }
+  ctx.restore();
+}
+
+// Retorna true se o id e de uma especie nova (e ja desenhou)
 export function desenharFaunaNova(rx, ry, a, now) {
   const id = a.id;
   if (typeof id !== "string") return false;
   if (id.startsWith("cap_")) { desenharCapivara(rx, ry, a, now); return true; }
   if (id.startsWith("jac_")) { desenharJacare(rx, ry, a, now); return true; }
+  if (id.startsWith("sap_")) { desenharSapo(rx, ry, a, now); return true; }
   return false;
 }

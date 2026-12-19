@@ -63,40 +63,17 @@ export const TRILHAS_DIA = [
         ritmos: RITMOS_CALMO, probMel: 0.82,
         v: { lead: 0.2, arp: 0.075, baixo: 0.17, pad: 0.05, kick: 0.12, snare: 0, hat: 0.03 }
     },
-    {   // 🌾 savana dourada: pizzicato, flauta de pã, guizos e claves
-        nome: 'savana-dourada', bpm: 112, raiz: 57, escala: [0, 2, 4, 7, 9], swing: 0.12,
-        acordes: [{ r: 0, q: [0, 4, 7] }, { r: -3, q: [0, 3, 7] }, { r: 5, q: [0, 4, 7] }, { r: 7, q: [0, 4, 7] }],
-        baixo: { 0: 0, 3: 0, 6: 7, 8: 0, 11: 0, 14: 7 }, baixoLen: 1.8,
-        arp: [0, 2, 4, 6, 8, 10, 12, 14], arpTipo: 'pizzicato',
-        leadTipo: 'flautaPan', leadCorte: 2800, padCorte: 900,
-        kick: [0, 6, 8], snare: [4, 12], hat: [2, 6, 10, 14], shaker: [1, 3, 5, 7, 9, 11, 13, 15],
-        extra: [{ tipo: 'guizo', passos: [1, 5, 9, 13], vol: 0.035 }, { tipo: 'clave', passos: [3, 10], vol: 0.05 }],
-        fill: { tipo: 'tribal', passos: [12, 13, 14, 15], vol: 0.09 },
-        ritmos: RITMOS_DIA, probMel: 0.9,
-        v: { lead: 0.19, arp: 0.075, baixo: 0.19, pad: 0.04, kick: 0.19, snare: 0.09, hat: 0.035 }
-    },
-    {   // 🪕 colina ensolarada: folk animado, baixo alternado raiz-quinta, banjo e madeirinhas
-        nome: 'colina-ensolarada', bpm: 124, raiz: 60, escala: [0, 2, 4, 5, 7, 9, 11], swing: 0.1,
+    {   // Colina ensolarada: folk acustico suave com violao e madeirinhas
+        nome: 'colina-ensolarada', bpm: 108, raiz: 60, escala: [0, 2, 4, 5, 7, 9, 11], swing: 0.08,
         acordes: [{ r: 0, q: [0, 4, 7] }, { r: 5, q: [0, 4, 7] }, { r: 0, q: [0, 4, 7] }, { r: 7, q: [0, 4, 7] }],
-        baixo: { 0: 0, 4: 7, 8: 0, 12: 7 }, baixoLen: 1.3,
-        arp: [2, 6, 10, 14], arpTipo: 'pizzicato',
-        leadTipo: 'pluck', leadCorte: 2200, padCorte: 1000, harm: 0.45,
-        kick: [0, 8], snare: [4, 12], hat: [], shaker: [2, 6, 10, 14],
-        extra: [{ tipo: 'madeira', passos: [3, 7, 11, 15], vol: 0.045 }, { tipo: 'guizo', passos: [1, 9], vol: 0.03 }],
-        fill: { tipo: 'clap', passos: [13, 14, 15], vol: 0.07 },
-        ritmos: RITMOS_DIA, probMel: 0.95,
-        v: { lead: 0.17, arp: 0.08, baixo: 0.2, pad: 0.035, kick: 0.18, snare: 0.09, hat: 0.035 }
-    },
-    {   // 🏖️ brisa do mar: mixolídio, harpa, flauta de pã e ondas de conga suave
-        nome: 'brisa-do-mar', bpm: 92, raiz: 62, escala: [0, 2, 4, 5, 7, 9, 10], swing: 0.16,
-        acordes: [{ r: 0, q: [0, 4, 7] }, { r: -2, q: [0, 4, 7] }, { r: 5, q: [0, 4, 7] }, { r: 0, q: [0, 4, 7] }],
-        baixo: { 0: 0, 8: 7 }, baixoLen: 5,
-        arp: [0, 3, 6, 9, 12], arpTipo: 'harpa',
-        leadTipo: 'flautaPan', leadCorte: 2600, padCorte: 850, harm: 0.4,
-        kick: [0], kickTipo: 'kickSuave', snare: [], hat: [], shaker: [2, 6, 10, 14],
-        extra: [{ tipo: 'bongo', passos: [7, 15], vol: 0.04 }, { tipo: 'conga', passos: [4], vol: 0.04 }],
-        ritmos: RITMOS_CALMO, probMel: 0.8,
-        v: { lead: 0.2, arp: 0.07, baixo: 0.17, pad: 0.055, kick: 0.12, snare: 0, hat: 0.03 }
+        baixo: { 0: 0, 4: 7, 8: 0, 12: 7 }, baixoLen: 1.6,
+        arp: [2, 6, 10, 14], arpTipo: 'harpa',
+        leadTipo: 'violao', leadCorte: 2000, padCorte: 950, harm: 0.35,
+        kick: [0, 8], kickTipo: 'kickSuave', snare: [], hat: [], shaker: [2, 6, 10, 14],
+        extra: [{ tipo: 'madeira', passos: [3, 7, 11, 15], vol: 0.038 }],
+        fill: { tipo: 'bongo', passos: [13, 14, 15], vol: 0.055 },
+        ritmos: RITMOS_DIA, probMel: 0.9,
+        v: { lead: 0.18, arp: 0.07, baixo: 0.18, pad: 0.035, kick: 0.15, snare: 0, hat: 0.03 }
     },
     {   // 🌼 campina com orvalho: lídio luminoso, celesta e flauta de pã
         nome: 'campina-orvalho', bpm: 104, raiz: 65, escala: [0, 2, 4, 6, 7, 9, 11], swing: 0.1,
@@ -158,17 +135,6 @@ export const TRILHAS_NOITE = [
         ritmos: RITMOS_NOITE, probMel: 0.55,
         contra: { tipo: 'flautaPan', oit: 12, vol: 0.038, notas: [[6, 2, 9]] },
         v: { lead: 0.15, arp: 0.045, baixo: 0.2, pad: 0.065, kick: 0.12, snare: 0, hat: 0.02 }
-    },
-    {   // 🕳️ cavernas: escala frígia, violoncelo grave e pulso tenso
-        nome: 'cavernas', bpm: 84, raiz: 52, escala: [0, 1, 3, 5, 7, 8, 10], swing: 0,
-        acordes: [{ r: 0, q: [0, 3, 7] }, { r: 1, q: [0, 4, 7] }, { r: 0, q: [0, 3, 7] }, { r: -2, q: [0, 4, 7] }],
-        baixo: { 0: 0, 6: 0, 10: 1 }, baixoLen: 4,
-        arp: [0, 5, 8, 13], arpTipo: 'sino',
-        leadTipo: 'violoncelo', leadCorte: 700, padCorte: 600,
-        kick: [0, 6, 10], kickTipo: 'taiko', snare: [12], hat: [], shaker: [3, 7, 11, 15],
-        extra: [{ tipo: 'madeira', passos: [2, 9], vol: 0.05 }],
-        ritmos: RITMOS_NOITE, probMel: 0.7,
-        v: { lead: 0.18, arp: 0.05, baixo: 0.21, pad: 0.06, kick: 0.15, snare: 0.07, hat: 0.03 }
     },
     {   // 🔥 ritual: taiko, tambores tribais e harmônica de vidro
         nome: 'ritual', bpm: 76, raiz: 46, escala: [0, 1, 4, 5, 7, 8, 10], swing: 0,
@@ -330,22 +296,6 @@ export const FELIZ = {   // 😄 festa na clareira: saltitante, palmas e pizzica
     ],
     ritmos: RITMOS_DIA, probMel: 1, harm: 0.4,
     v: { lead: 0.19, arp: 0.075, baixo: 0.19, pad: 0.03, kick: 0.18, snare: 0.09, hat: 0.035 }
-};
-export const AGITADA = {   // ⚡ disparada: rápida, baixo pulsando e bateria cheia
-    nome: 'disparada', bpm: 146, raiz: 52, escala: MENOR, swing: 0,
-    acordes: [ac(0, 0, 3, 7), ac(-4, 0, 4, 7), ac(3, 0, 4, 7), ac(-2, 0, 4, 7)],
-    baixo: { 0: 0, 2: 12, 4: 0, 6: 12, 8: 0, 10: 12, 12: 0, 14: 12 }, baixoLen: 1.2,
-    arp: [0, 2, 4, 6, 8, 10, 12, 14], arpTipo: 'pluck', leadTipo: 'flautaPan', leadCorte: 2600, padCorte: 900,
-    kick: [0, 4, 8, 12], snare: [4, 12], hat: [2, 6, 10, 14], shaker: [1, 3, 5, 7, 9, 11, 13, 15],
-    fill: { tipo: 'tom', passos: [12, 13, 14, 15], vol: 0.1 },
-    tema: [
-        [[0, 12, 3], [3, 12, 3], [6, 15, 2], [8, 19, 4], [12, 17, 2], [14, 15, 2]],
-        [[0, 12, 6], [6, 8, 2], [8, 15, 6], [14, 17, 2]],
-        [[0, 19, 3], [3, 19, 3], [6, 22, 2], [8, 19, 4], [12, 15, 4]],
-        [[0, 17, 4], [4, 14, 4], [8, 10, 2], [10, 14, 2], [12, 17, 4]]
-    ],
-    ritmos: RITMOS_DIA, probMel: 1,
-    v: { lead: 0.16, arp: 0.065, baixo: 0.18, pad: 0.03, kick: 0.2, snare: 0.1, hat: 0.035 }
 };
 export const TRISTE = {   // 😢 saudade do acampamento: violoncelo lento e violão
     nome: 'saudade-do-acampamento', bpm: 62, raiz: 57, escala: MENOR, swing: 0,

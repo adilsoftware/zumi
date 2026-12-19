@@ -24,10 +24,12 @@ import { player } from '../../../entities/player.js';
 import { estaNoBiomaFrio } from '../bioma.js';
 import {
     gerenciarOncas,
+    gerenciarLobos,
     gerenciarCacaAbelhas,
     gerenciarInventario,
     gerenciarAbelhas,
-    gerenciarBandos
+    gerenciarBandos,
+    gerenciarPeixesECoelhos
 } from './fauna.js';
 import { gerenciarZumbis } from './zumbis.js';
 
@@ -51,6 +53,7 @@ function segurandoTocha() {
 export function gerenciarAmbiente(agoraMs) {
     atualizarSomTocha(segurandoTocha());
     gerenciarOncas(agoraMs);
+    gerenciarLobos(agoraMs);
     gerenciarCacaAbelhas();
     gerenciarInventario();
 
@@ -62,7 +65,8 @@ export function gerenciarAmbiente(agoraMs) {
     gerenciarZumbis(agoraMs);
     gerenciarCabana();
     gerenciarAbelhas();
-    gerenciarBandos();
+    gerenciarBandos(agoraMs);
+    gerenciarPeixesECoelhos(agoraMs);
     const dPx = player.x - S.ultPx, dPy = player.y - S.ultPy;
     const mexendo = (dPx * dPx + dPy * dPy) > 0.09;
     S.ultPx = player.x; S.ultPy = player.y;

@@ -1,6 +1,7 @@
 // Efeitos principais (interface, coleta, combate, zumbis)
+import { isLowPerf } from '../../core/state.js';
 import { LIMITE_SOM_MS, SFX } from './registro.js';
-import { ruido, saida, sino, tom } from './sintese.js';
+import { ruido, saidaAoTerminar, sino, tom } from './sintese.js';
 import { panGlobal, rnd, volMul } from './nucleo.js';
 
 Object.assign(SFX, {
@@ -48,7 +49,8 @@ Object.assign(SFX, {
     "SINTETIZADOR_FOGUEIRA_COLOCAR": (ctx, t) => {
         tom(ctx, { t, f0: 130, f1: 48, glide: 0.14, dur: 0.22, vol: 0.55, atk: 0.008 });
         ruido(ctx, { t, dur: 0.4, vol: 0.26, atk: 0.1, rev: 0.12, filtro: { tipo: 'bandpass', f: 300, f1: 1800, q: 0.9 } });
-        for (let i = 0; i < 6; i++) {
+        const nFaiscas = isLowPerf ? 2 : 6;
+        for (let i = 0; i < nFaiscas; i++) {
             tom(ctx, { t: t + 0.12 + Math.random() * 0.4, tipo: 'triangle', f0: rnd(1400, 3000), f1: 600, dur: 0.025, vol: 0.06 });
         }
     },
@@ -89,7 +91,7 @@ Object.assign(SFX, {
         gF.gain.linearRampToValueAtTime(0.8 * volMul, t + 0.25);
         gF.gain.exponentialRampToValueAtTime(0.01, t + dur);
         osc.connect(f); f.connect(gF);
-        saida(ctx, gF, 'sfx', 0.05, panGlobal);
+        saidaAoTerminar(ctx, osc, gF, 'sfx', 0.05, panGlobal, mod, gMod, f);
         mod.start(t); osc.start(t);
         mod.stop(t + dur); osc.stop(t + dur);
         ruido(ctx, { t, dur: 1.1, vol: 0.12, atk: 0.2, filtro: { tipo: 'lowpass', f: 260, f1: 120 } });
@@ -132,7 +134,8 @@ Object.assign(SFX, {
             tom(ctx, { t: t + atraso, tipo: 'square', f0: 340 - i * 80, f1: 95, dur: 0.09, vol: 0.16, filtro: { tipo: 'lowpass', f: 1800 } });
         });
         tom(ctx, { t, f0: 115, f1: 48, dur: 0.18, vol: 0.4 });
-        for (let i = 0; i < 4; i++) {
+        const nEst = isLowPerf ? 2 : 4;
+        for (let i = 0; i < nEst; i++) {
             tom(ctx, { t: t + 0.1 + Math.random() * 0.25, tipo: 'triangle', f0: rnd(1200, 3000), f1: 500, dur: 0.04, vol: 0.05 });
         }
     },
@@ -364,7 +367,8 @@ Object.assign(SFX, {
     "ZUMBI_MORTE_ACIDO": (ctx, t) => {
         tom(ctx, { t, tipo: 'sawtooth', f0: 280, f1: 90, glide: 0.8, dur: 0.9, vol: 0.14, atk: 0.03, vib: { f: 30, p: 80 }, rev: 0.2, filtros: [{ tipo: 'bandpass', f: 1500, f1: 400, q: 3.5 }] });
         ruido(ctx, { t, branco: true, dur: 1.0, vol: 0.17, atk: 0.05, rev: 0.2, filtro: { tipo: 'bandpass', f: 2800, f1: 700, q: 2 } });
-        for (let i = 0; i < 6; i++) {
+        const nAcido = isLowPerf ? 2 : 6;
+        for (let i = 0; i < nAcido; i++) {
             tom(ctx, { t: t + Math.random() * 0.9, f0: rnd(280, 480), f1: rnd(700, 1100), glide: 0.05, dur: 0.06, vol: 0.06, rev: 0.2 });
         }
         tom(ctx, { t: t + 0.5, f0: 120, f1: 50, dur: 0.2, vol: 0.3 });

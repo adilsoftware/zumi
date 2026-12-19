@@ -23,19 +23,17 @@ export const NOVAS_DIA = [
     // ── trios (3 instrumentos) ──
     criar('trilha-do-riacho', 92, 57, MAIOR, '0M 7M -3m 5M', '0:4:4 4:7:4 8:12:4 12:11:4 | 0:11:6 6:7:2 8:14:8 | 0:12:4 4:9:4 8:4:8 | 0:5:4 4:9:4 8:12:8',
         { arp: COLCHEIAS, arpTipo: 'harpa', leadTipo: 'ocarina', baixo: { 0: 0, 8: 0 }, baixoLen: 6 }),
-    criar('feira-da-vila', 112, 62, MIXO, '0M -2M 5M 0M', '0:7:2 2:7:2 4:12:2 6:10:2 8:7:4 12:4:4 | 0:5:2 2:5:2 4:10:4 8:14:4 12:10:4 | 0:9:2 2:12:2 4:17:4 8:16:2 10:14:2 12:12:4 | 0:12:4 4:7:4 8:12:8',
-        { baixo: { 0: 0, 4: 7, 8: 0, 12: 7 }, arp: [2, 6, 10, 14], arpTipo: 'violao', leadTipo: 'marimba', swing: 0.2 }),
     criar('valsa-das-flores', 108, 60, MAIOR, '0M -3m 5M 7M 0M 5M 7M 0M', '0:16:8 8:19:4 | 0:21:8 8:16:4 | 0:17:4 4:21:4 8:24:4 | 0:23:8 8:19:4 | 0:16:4 4:19:4 8:24:4 | 0:21:8 8:17:4 | 0:19:4 4:14:4 8:11:4 | 0:12:12',
         { comp: 12, baixo: { 0: 0 }, baixoLen: 4, arp: VALSA, arpTipo: 'pizzicato', leadTipo: 'celesta', leadCorte: 2800 }),
     // ── arranjos completos ──
     criar('passeio-de-carroca', 100, 53, MAIOR, '0M 0M 5M 7M', '0:0:2 2:4:2 4:7:4 8:9:2 10:7:2 12:4:4 | 0:7:4 4:12:4 8:7:8 | 0:9:2 2:9:2 4:12:4 8:17:4 12:12:4 | 0:14:4 4:11:4 8:7:8',
         { swing: 0.28, baixo: { 0: 0, 4: 7, 8: 0, 12: 7 }, arp: [2, 6, 10, 14], arpTipo: 'pluck', leadTipo: 'ocarina', kick: [0, 8], hat: [4, 12], extra: [{ tipo: 'madeira', passos: [6, 14], vol: 0.04 }], v: { pad: 0.025 } }),
-    criar('expedicao', 118, 50, DORICO, '0m 5M 0m -2M', '0:12:6 6:14:2 8:15:4 12:19:4 | 0:21:8 8:17:8 | 0:19:4 4:15:4 8:12:4 12:14:4 | 0:14:6 6:10:2 8:17:8',
-        { baixo: { 0: 0, 3: 0, 6: 0, 8: 7, 11: 7, 14: 7 }, arp: COLCHEIAS, arpTipo: 'pizzicato', leadTipo: 'metais', leadCorte: 1900, kick: [0, 8], snare: [4, 12], extra: [{ tipo: 'tribal', passos: [6, 7, 14], vol: 0.05 }], v: { lead: 0.12, pad: 0.025 } }),
+    criar('expedicao', 106, 50, DORICO, '0m 5M 0m -2M', '0:12:6 6:14:2 8:15:4 12:19:4 | 0:21:8 8:17:8 | 0:19:4 4:15:4 8:12:4 12:14:4 | 0:14:6 6:10:2 8:17:8',
+        { baixo: { 0: 0, 3: 0, 6: 0, 8: 7, 11: 7, 14: 7 }, arp: COLCHEIAS, arpTipo: 'violao', leadTipo: 'ocarina', leadCorte: 2100, kick: [0, 8], kickTipo: 'kickSuave', extra: [{ tipo: 'bongo', passos: [6, 14], vol: 0.045 }], v: { lead: 0.16, pad: 0.028 } }),
     criar('pipa-no-ceu', 128, 58, LIDIO, '0M 2M 0M 7M', '0:7:3 3:11:3 6:12:2 8:16:8 | 0:18:3 3:14:3 6:9:2 8:14:8 | 0:19:4 4:16:4 8:12:4 12:16:4 | 0:14:4 4:11:4 8:7:4 12:11:4',
         { baixo: { 0: 0, 6: 0, 8: 7, 14: 7 }, arp: [0, 3, 6, 8, 11, 14], arpTipo: 'marimba', leadTipo: 'flauta', kick: [0, 8, 10], snare: [4, 12], shaker: COLCHEIAS, v: { pad: 0.025 } }),
-    criar('correria-no-mato', 140, 52, PENTAm, '0m 3M 5m -2M', '0:12:2 2:15:2 4:17:2 6:19:2 8:22:4 12:19:4 | 0:19:3 3:15:3 6:10:2 8:15:8 | 0:17:2 2:17:2 4:19:4 8:24:4 12:17:4 | 0:22:4 4:17:4 8:12:8',
-        { baixo: { 0: 0, 2: 0, 4: 12, 6: 0, 8: 0, 10: 0, 12: 12, 14: 7 }, baixoLen: 1.2, leadTipo: 'pluck', leadCorte: 2200, kick: [0, 4, 8, 12], snare: [4, 12], hat: [2, 6, 10, 14], extra: [{ tipo: 'bongo', passos: [3, 7, 11, 15], vol: 0.06 }], v: { lead: 0.16 } }),
+    criar('correria-no-mato', 114, 52, PENTAm, '0m 3M 5m -2M', '0:12:2 2:15:2 4:17:2 6:19:2 8:22:4 12:19:4 | 0:19:3 3:15:3 6:10:2 8:15:8 | 0:17:2 2:17:2 4:19:4 8:24:4 12:17:4 | 0:22:4 4:17:4 8:12:8',
+        { baixo: { 0: 0, 4: 12, 8: 0, 12: 7 }, baixoLen: 1.8, arp: [0, 4, 8, 12], arpTipo: 'marimba', leadTipo: 'ocarina', leadCorte: 2200, kick: [0, 8], kickTipo: 'kickSuave', shaker: COLCHEIAS, extra: [{ tipo: 'bongo', passos: [3, 7, 11, 15], vol: 0.055 }], v: { lead: 0.16 } }),
     // ── lentas ──
     criar('nuvens-passando', 54, 55, MAIOR, '0M7 5M7 -3m7 5M7', '0:11:8 8:14:8 | 0:16:12 12:12:4 | 0:12:8 8:7:8 | 0:9:16',
         { arp: ESPACADO, arpTipo: 'celesta', leadTipo: 'flauta', baixo: { 0: 0 }, baixoLen: 14, v: { lead: 0.14 } }),
@@ -48,8 +46,6 @@ export const NOVAS_NOITE = [
         { arp: [0, 4, 8, 12], arpTipo: 'harpa', leadTipo: 'celesta', leadCorte: 2400 }),
     criar('violoncelo-solitario', 50, 50, MENOR, '0m 5m -4M -5M', '0:7:8 8:12:8 | 0:8:12 12:5:4 | 0:3:8 8:8:8 | 0:7:8 8:2:8',
         { baixo: { 0: 0 }, baixoLen: 15, leadTipo: 'violoncelo', leadCorte: 1100 }),
-    criar('caixinha-de-musica', 76, 64, MAIOR, '0M 7M -3m 5M', '0:16:4 4:12:4 8:7:4 | 0:14:4 4:11:4 8:7:4 | 0:12:4 4:9:4 8:16:4 | 0:17:4 4:16:4 8:12:4',
-        { comp: 12, arp: VALSA, arpTipo: 'kalimba', leadTipo: 'sinoVidro', leadCorte: 3000, v: { lead: 0.13, arp: 0.055 } }),
     // ── trios ──
     criar('fogueira-baixa', 64, 52, MENOR, '0m -2M -4M -2M', '0:7:6 6:10:2 8:12:8 | 0:10:8 8:5:8 | 0:8:4 4:12:4 8:15:8 | 0:14:6 6:12:2 8:10:8',
         { arp: [0, 3, 6, 8, 11, 14], arpTipo: 'violao', leadTipo: 'ocarina', baixo: { 0: 0 }, baixoLen: 12, v: { arp: 0.08 } }),

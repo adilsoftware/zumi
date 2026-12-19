@@ -16,12 +16,12 @@ minimapBgCanvas.height = MINIMAP_SIZE;
 const minimapBgCtx = minimapBgCanvas.getContext('2d');
 let _mmSeed = null, _mmMtn = -1, _mmAguas = -1;
 
-export function desenharMinimapa(sPX, sPY, cWidth, p = 6, mostrarChip = true) {
+export function desenharMinimapa(sPX, sPY, cWidth, p = 6, mostrarChip = true, sz = MINIMAP_SIZE) {
     // MINIMAPA (fundo estático cacheado + marcadores dinâmicos)
-    const sz = MINIMAP_SIZE, mx = cWidth - sz - p, my = p, sc = sz / MAP;
+    const mx = cWidth - sz - p, my = p, sc = sz / MAP;
     ctx.save();
 
-    if (sPX > cWidth - 180 && sPY < 180) {
+    if (sPX > mx - 24 && sPY < my + sz + 24) {
       ctx.globalAlpha = 0.25;
     }
 
@@ -173,7 +173,7 @@ export function desenharMinimapa(sPX, sPY, cWidth, p = 6, mostrarChip = true) {
       minimapBgCtx.globalCompositeOperation = "source-over";
     }
 
-    ctx.drawImage(minimapBgCanvas, mx, my);
+    ctx.drawImage(minimapBgCanvas, mx, my, sz, sz);
 
     for (let mi = 0; mi < marcadoresBase.length; mi++) {
       const m = marcadoresBase[mi];
@@ -205,10 +205,16 @@ export function desenharMinimapa(sPX, sPY, cWidth, p = 6, mostrarChip = true) {
       ctx.beginPath(); ctx.arc(mx + op.x * sc, my + op.y * sc, 3.8, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.stroke();
     }
-    // seta do jogador apontando para onde ele olha
+    // seta do jogador apontando para onde ele esta andando
+    const mdxM = player.x - (player.oldX ?? player.x);
+    const mdyM = player.y - (player.oldY ?? player.y);
+    if (mdxM * mdxM + mdyM * mdyM > 0.09) {
+      player._moveAngle = Math.atan2(mdyM, mdxM);
+    }
+    const angSeta = player._moveAngle !== undefined ? player._moveAngle : (player.angle || 0);
     ctx.save();
     ctx.translate(mx + player.x * sc, my + player.y * sc);
-    ctx.rotate(player.angle || 0);
+    ctx.rotate(angSeta);
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "rgba(0,0,0,0.7)";
     ctx.lineWidth = 1;

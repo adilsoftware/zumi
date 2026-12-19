@@ -178,7 +178,7 @@ export function atualizarCombate({ agora, dtSafe, preso, isMoving, offlineNet, c
                     b.hasFruit = false;
                     if (b._bushIdx !== undefined) enviarArbustoColhido(b._bushIdx);
                     spawnTextoFlutuante(hx, hy - 14, `+${fruitCount}`, b.fruitColor || "#4f6ef7", fruitId);
-                    tocarSom(SONS.fruta);
+                    tocarSom(fruitId === "blueberry" ? SONS.comer_mirtilo : SONS.fruta);
                     createParticles(hx, hy, b.fruitColor || "#4f6ef7", 8, 1, null, true);
                 } else {
                     tocarInventarioCheio();

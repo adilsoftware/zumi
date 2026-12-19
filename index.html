@@ -409,6 +409,16 @@
       background:rgba(10, 18, 34, 0.68) !important; border-color:rgba(100, 220, 255, 0.85);
     }
     #gameOver.theme-lightning #gameOverTitle{ color:#80d8ff; text-shadow:0 0 22px rgba(64,196,255,0.85); }
+    #gameOver.theme-albino_caiman .z-gameover-card{
+      background:rgba(14, 24, 18, 0.72) !important; border-color:rgba(235, 240, 218, 0.82);
+      box-shadow:0 16px 50px rgba(0,0,0,0.75), 0 0 34px rgba(255, 23, 68, 0.30);
+    }
+    #gameOver.theme-albino_caiman #gameOverTitle{ color:#f3f6ea; text-shadow:0 0 20px rgba(255,23,68,0.75); }
+    #gameOver.theme-lone_wolf .z-gameover-card{
+      background:rgba(12, 16, 26, 0.72) !important; border-color:rgba(207, 216, 220, 0.82);
+      box-shadow:0 16px 50px rgba(0,0,0,0.75), 0 0 32px rgba(255, 179, 0, 0.28);
+    }
+    #gameOver.theme-lone_wolf #gameOverTitle{ color:#eceff1; text-shadow:0 0 20px rgba(255,179,0,0.75); }
     @keyframes zPop{ from{opacity:0; transform:scale(.88) translateY(10px)} to{opacity:1; transform:none} }
     #gameOverTitle{ color:#ff4d4d; font-size:56px; margin:0 0 8px 0; text-shadow:0 0 18px rgba(255,50,50,0.6); font-family:var(--z-font-title); letter-spacing:2px; }
     #deathCause{ display:inline-block; background:rgba(255,77,77,0.18); border:1px solid rgba(255,77,77,0.5); color:#ffb3b3; padding:7px 16px; border-radius:20px; font-size:17px; font-weight:700; margin-bottom:14px; }
@@ -604,26 +614,11 @@
               <option value="eua" data-i18n="ui.menu.servers.eua">🇺🇸 Estados Unidos (América do Norte)</option>
               <option value="europa" data-i18n="ui.menu.servers.europa">🇪🇺 Europa (Alemanha)</option>
               <option value="japao" data-i18n="ui.menu.servers.japao">🇯🇵 Japão (Ásia)</option>
+              <option value="private" data-i18n="ui.menu.servers.private">Sala Privada com Amigos</option>
             </select>
           </div>
-        </div>
 
-        <div id="netStatusPill" class="z-net-pill" data-i18n="ui.menu.netOnline">🟢 Online · Servidores disponíveis</div>
-
-        <div class="z-btns">
-          <button id="startBtn" type="button" data-i18n="ui.menu.play">Começar Jogo</button>
-          <button id="offlineBtn" type="button" data-i18n="ui.menu.playOffline">Jogar Offline (Sozinho)</button>
-          <button id="manualBtn" type="button" data-i18n="ui.menu.manual">Como Jogar</button>
-        </div>
-
-        <!-- SALA PRIVADA COM CÓDIGO -->
-        <div id="privateRoomBox">
-          <div class="z-room-title">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><rect x="16" y="11" width="6" height="5" rx="1.2"/><path d="M17.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/></svg>
-            <span data-i18n="ui.menu.room.title">SALA PRIVADA COM AMIGOS</span>
-          </div>
-          <div class="z-room-hint" data-i18n="ui.menu.room.hint">Crie uma sala e envie o código para seus amigos</div>
-          <div class="z-room-row">
+          <div id="privateCodeRow" class="z-room-row" style="display:none;">
             <input
               id="privateCodeInput"
               type="text"
@@ -638,15 +633,14 @@
             <button id="copyCodeBtn" type="button" title="Copiar código" data-i18n-title="ui.menu.room.copy" aria-label="Copiar código">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
             </button>
-            <button id="joinPrivateBtn" type="button">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-              <span data-i18n="ui.menu.room.join">Entrar</span>
-            </button>
           </div>
-          <button id="createPrivateBtn" type="button">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
-            <span data-i18n="ui.menu.room.create">Criar Sala e Gerar Código</span>
-          </button>
+        </div>
+
+        <div id="netStatusPill" class="z-net-pill" data-i18n="ui.menu.netOnline">🟢 Online · Servidores disponíveis</div>
+
+        <div class="z-btns">
+          <button id="startBtn" type="button" data-i18n="ui.menu.play">Começar Jogo</button>
+          <button id="manualBtn" type="button" data-i18n="ui.menu.manual">Como Jogar</button>
         </div>
 
         <!-- RECORDE + IDIOMA + CONFIGURAÇÕES + TELA CHEIA NO MENU -->
@@ -889,16 +883,23 @@
       if (rec) rec.textContent = localStorage.getItem("zumi_record_dias") || "1";
     });
 
-    // Lembra nome e servidor
+    // Lembra nome e servidor (e mostra campo de codigo quando escolher Sala Privada)
     safe(function () {
-      var nome = $("playerNameInput"), srv = $("serverSelect");
+      var nome = $("playerNameInput"), srv = $("serverSelect"), privRow = $("privateCodeRow");
       if (!nome || !srv) return;
       var n = localStorage.getItem("zumi_player_name");
       if (n && !nome.value) nome.value = n;
       var s = localStorage.getItem("zumi_server");
       if (s && srv.querySelector('option[value="' + s + '"]')) srv.value = s;
+      var syncPriv = function () {
+        if (privRow) privRow.style.display = srv.value === "private" ? "flex" : "none";
+      };
+      syncPriv();
       nome.addEventListener("input", function () { safe(function () { localStorage.setItem("zumi_player_name", nome.value.trim()); }); });
-      srv.addEventListener("change", function () { safe(function () { localStorage.setItem("zumi_server", srv.value); }); });
+      srv.addEventListener("change", function () {
+        syncPriv();
+        safe(function () { localStorage.setItem("zumi_server", srv.value); });
+      });
     });
 
     // Código da sala: só letras/números em maiúsculo + botão copiar
