@@ -29,7 +29,8 @@ export default {
         argentina: "🇦🇷 Argentina (América do Sul)",
         eua: "🇺🇸 Estados Unidos (América do Norte)",
         europa: "🇪🇺 Europa (Alemanha)",
-        japao: "🇯🇵 Japão (Ásia)"
+        japao: "🇯🇵 Japão (Ásia)",
+        private: "Sala Privada com Amigos"
       },
       news: {
         newBadge: "NOVO",
@@ -323,46 +324,46 @@ export default {
       clanTagReserved: "Essa tag é reservada! Escolha outra."
     },
     manual: {
-      mobileControlsTitle: "📱 CONTROLES TOUCH",
+      mobileControlsTitle: "CONTROLES TOUCH",
       mobileControls: [
-        "<b>Andar:</b> Analógico no lado esquerdo (use <b>ANDAR/CORRER</b> à direita da barra para correr).",
-        "<b>Mirar, Atacar & Pescar:</b> Analógico no lado direito. Para pescar, toque na água com a Vara e clique no ritmo quando morder!",
+        "<b>Andar:</b> Analógico esquerdo (use <b>ANDAR/CORRER</b> ao lado da barra para correr).",
+        "<b>Mirar, Atacar & Pescar:</b> Analógico direito. Para pescar, use a <b>Vara de Pesca</b> na água e toque no ritmo quando o peixe morder.",
         "<b>Botões Rápidos:</b> <b>SOLTAR</b> joga itens no chão; <b>TOCHA</b> e <b>CASACO</b> equipam no corpo liberando a mão.",
-        "<b>Construir:</b> Selecione a estrutura na barra inferior e dê um toque rápido. Use 🔄 para girar cercas e portões."
+        "<b>Construir:</b> Selecione a estrutura na barra inferior e toque para posicionar. Use o botão de girar para cercas e portões."
       ],
-      mobileSurvivalTitle: "🌳 SOBREVIVÊNCIA & NOVIDADES",
+      mobileSurvivalTitle: "SOBREVIVÊNCIA",
       mobileSurvival: [
-        "<b>Clãs (🛡️):</b> Crie um grupo ou peça entrada. Aliados aparecem no minimapa, compartilham localizadores de base e atravessam portões!",
-        "<b>Lápide:</b> Ao morrer, seus itens ficam salvos na lápide por 4 minutos.",
-        "<b>Inverno & Neve:</b> Use <b>Fogueira de Carvão</b> e <b>Casaco de Onça</b> no bioma frio; minere <b>Diamantes</b> para equipamentos supremos.",
-        "<b>Noite & Tempestades:</b> Cuidado com <b>Zumbis Curadores</b>, mutações, raios e o raro <b>Zumbi de Fogo (Boss)</b>."
+        "<b>Primeiros Passos:</b> Recolha gravetos, madeira e frutas, faça uma fogueira ou tocha antes do anoitecer.",
+        "<b>Pesca & Plantio:</b> Peixes fogem de flechas! Crie a <b>Vara de Pesca</b> para pescar e use a <b>Enxada</b> para plantar sementes.",
+        "<b>Base, Clãs & Lápide:</b> Crie ou entre em um Clã, proteja sua área com <b>Cabana</b>, <b>Cama</b> e <b>Baú</b>; sua lápide guarda seus itens por 4 min.",
+        "<b>Biomas & Noite:</b> Prepare roupas quentes e fogueiras melhores para explorar a neve, o pântano e enfrentar a escuridão."
       ],
-      keyboardTitle: "⌨️ TECLADO & MOUSE",
+      keyboardTitle: "TECLADO & MOUSE",
       keys: {
         move: "Movimentação", run: "Correr (gasta stamina)", craftInv: "Abrir Crafting / Inventário",
         hotbar: "Trocar item da barra rápida", use: "Comer comida / vestir casaco",
         drop: "Dropar 1 ou todo o slot", equip: "Equipar Tocha / Casaco de Onça",
-        rotate: "Girar Cerca / Portão", clanChat: "Clãs / Chat rápido",
+        rotate: "Girar Cerca / Portão", clanChat: "Clãs / Chat · [T] Rádio Tático",
         arrows: "Setas", rightClick: "Botão Dir."
       },
-      tipsTitle: "💡 DICAS DE SOBREVIVÊNCIA",
+      tipsTitle: "DICAS DE SOBREVIVÊNCIA",
       tips: [
-        "<b>Clãs & Base:</b> Aliados aparecem no minimapa, não sofrem fogo amigo, veem seus <b>Localizadores de Base</b> e abrem seus <b>Portões</b>.",
-        "<b>Abrigo & Lápide:</b> <b>Cabana</b> protege de zumbis e frio; <b>Cama</b> salva respawn; <b>Lápide</b> guarda seu loot por 4 min após morrer.",
-        "<b>Pesca & Plantio:</b> Pesque no minigame de tensão (cuidado com peixes predadores!) e use a <b>Enxada</b> com frutas para plantar.",
-        "<b>Furtividade:</b> Arbustos ocultam seu nome e despistam onças e zumbis."
+        "<b>Clãs & Base:</b> Aliados aparecem no minimapa, não sofrem fogo amigo, veem seus marcadores e passam pelos seus portões.",
+        "<b>Abrigo & Lápide:</b> A <b>Cabana</b> protege da chuva e do frio; a <b>Cama</b> salva respawn; a <b>Lápide</b> guarda seus itens por 4 min.",
+        "<b>Pesca & Plantio:</b> Use a <b>Vara de Pesca</b> (peixes desviam de flechas!) e plante frutas no chão com a <b>Enxada</b>.",
+        "<b>Furtividade:</b> Arbustos ocultam seu nome e ajudam a despistar perigos."
       ],
-      toolsTitle: "🛠️ FERRAMENTAS & INVERNO",
+      toolsTitle: "FERRAMENTAS & PROGRESSÃO",
       tools: [
-        "Madeira → <b style=\"color:#9e9e9e\">Pedra</b> → <b style=\"color:#cfd8dc\">Ferro</b> → <b style=\"color:#f1c40f\">Ouro</b> → <b style=\"color:#00e5ff\">Diamante</b>.",
-        "<b>4 Martelos de Reparo:</b> Reconstrua cercas, portões e cabanas danificados.",
-        "<b>Bioma de Neve:</b> Faça <b>Casaco de Onça</b> e <b>Fogueira de Carvão</b> para resistir ao frio intenso e aos lobos em matilha."
+        "Evolua: Madeira → <b style=\"color:#9e9e9e\">Pedra</b> → <b style=\"color:#cfd8dc\">Ferro</b> → <b style=\"color:#f1c40f\">Ouro</b> → <b style=\"color:#00e5ff\">Diamante</b>.",
+        "<b>Martelos de Reparo:</b> Reconstrua cercas, portões e cabanas danificados.",
+        "<b>Frio & Pântano:</b> Faça o <b>Casaco de Onça</b> e a <b>Fogueira de Carvão</b> para o Norte; cuidado com o terreno e a fauna do pântano."
       ],
-      dangersTitle: "🌙 NOITE, TEMPORAIS & PERIGOS",
+      dangersTitle: "NOITE, CLIMA & PERIGOS",
       dangers: [
-        "Cada noite tem uma <b>fase da lua</b>; na Lua de Sangue surge um chefe gigante.",
-        "<b>Zumbis Especiais:</b> Explosivos, Brutamontes, Corredores, Cuspidores, Líderes e <b>Curadores</b> (jogam poções de cura).",
-        "<b>Tempestades:</b> Raios incendeiam árvores/arbustos e podem invocar o <b>Zumbi de Fogo (Boss)</b>."
+        "Cada noite traz uma <b>fase da lua</b> diferente; observe o céu e mantenha luz e calor por perto.",
+        "<b>Hordas Noturnas:</b> Enxames de zumbis variam em velocidade, força e comportamento — nem todos atacam do mesmo jeito.",
+        "<b>Natureza Viva:</b> Animais selvagens reagem à sua presença e defendem o próprio bando ou território. Descubra o resto explorando!"
       ]
     }
   },
@@ -475,11 +476,17 @@ export default {
     fire: "Você morreu queimado.",
     radiation: "Você não resistiu à radiação.",
     jaguar: "Você foi devorado por uma onça.",
+    sabertooth: "Você foi rasgado por uma onça Dente-de-Sabre.",
     black_miniboss: "Você foi dilacerado pela Pantera Negra.",
     caiman: "Você foi devorado por um jacaré.",
+    albino_caiman: "Você foi destroçado pelo Jacaré Albino Gigante.",
+    capybara: "Você foi derrubado pela cabeçada da capivara líder.",
+    poison_frog: "Você sucumbiu ao veneno letal do sapo do pântano.",
     wolf: "Você foi abatido por uma matilha de lobos.",
+    lone_wolf: "Você foi caçado pelo Lobo Veterano Marcado.",
     fish: "Um peixe predador pegou você.",
     bee: "Você foi picado até a morte por abelhas.",
+    wasp: "Você sucumbiu ao enxame de vespas venenosas.",
     toxic: "Você sucumbiu à toxina venenosa.",
     zombie: "Você foi devorado pelos zumbis.",
     zombie_explosive: "Um zumbi explosivo mandou você pelos ares.",

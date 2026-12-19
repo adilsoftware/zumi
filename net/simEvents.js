@@ -29,6 +29,7 @@ export const EVENTOS_DO_SIM = [
     "plantation-added", "plantation-ready", "plantation-harvested", "plantation-burning", "plantation-extinguished", "plantation-removed", "plant-rejected",
     "hole-added", "hole-updated", "hole-destroyed",
     "nest-added", "nest-updated", "nest-destroyed",
+    "hive-created", "hive-grown",
     "player-pinned", "player-released", "fish-bite", "jaguar-event", "fauna-event", "tree-burning", "tree-extinguished", "bush-extinguished", "resource-damaged", "fire-boss-spawned", "drop-collected", "drop-updated", "drop-rejected",
     "boss-telegraph", "boss-impact", "boss-fire", "boss-phase", "leader-order", "bee-swarm"
 ];
@@ -198,6 +199,21 @@ export function aplicarExtrasMundo(d) {
     if (d && Array.isArray(d.bossFireZones)) {
         const agoraFx = performance.now();
         d.bossFireZones.forEach(fz => onBossEvent("boss-fire", fz, agoraFx));
+    }
+    if (d && Array.isArray(d.hives)) {
+        for (let i = 0; i < d.hives.length; i++) {
+            const hv = d.hives[i];
+            const res = state.mapResourcesByIdx[hv.mapIdx];
+            if (!res) continue;
+            res.hasHive = true;
+            res.hiveStage = hv.stage ?? 2;
+            res.hiveWasp = Boolean(hv.wasp);
+            if (res.ref) {
+                res.ref.hasHive = true;
+                res.ref.hiveStage = res.hiveStage;
+                res.ref.hiveWasp = res.hiveWasp;
+            }
+        }
     }
 }
 
@@ -487,15 +503,18 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             } else if (d.kind === "animal") {
                 const ehJacare = typeof d.id === "string" && d.id.startsWith("jac_");
                 const ehCapivara = typeof d.id === "string" && d.id.startsWith("cap_");
+                const ehSapo = typeof d.id === "string" && d.id.startsWith("sap_");
                 if (ehRede) removerPorId(state.animals, d.id);
                 if (ehJacare) somEm(SONS.jacare_morte, d.x, d.y, 1100);
                 else if (ehCapivara) somEm(SONS.capivara_morte, d.x, d.y, 850);
-                const corPart = ehJacare ? "#4c6b31" : (ehCapivara ? "#8b5e3c" : "#fce4ec");
-                createParticles(d.x, d.y, corPart, ehJacare ? 12 : 8, 1.0, null, true);
+                else if (ehSapo && SONS.sapo_mergulho) somEm(SONS.sapo_mergulho, d.x, d.y, 650);
+                const corPart = ehJacare ? "#4c6b31" : (ehCapivara ? "#8b5e3c" : (ehSapo ? "#558b2f" : "#fce4ec"));
+                createParticles(d.x, d.y, corPart, ehJacare ? 12 : (ehSapo ? 6 : 8), 1.0, null, true);
                 if (minha) {
                     if (ehJacare) {
                         const idJac = d.isBaby ? "small_meat" : "meat";
-                        const qtdJac = d.isBaby ? 1 : Math.max(2, Math.round(2 * multFacaEquipado()));
+                        const baseJac = d.isAlbinoBoss ? 4 : 2;
+                        const qtdJac = d.isBaby ? 1 : Math.max(baseJac, Math.round(baseJac * multFacaEquipado()));
                         adicionarAoInventario(idJac, qtdJac);
                         spawnTextoFlutuante(d.x, d.y - 20, `+${qtdJac}`, "#8bc34a", idJac);
                     } else if (ehCapivara) {
@@ -503,6 +522,9 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                         const qCap = d.isBaby ? 1 : 2;
                         adicionarAoInventario(idCap, qCap);
                         spawnTextoFlutuante(d.x, d.y - 18, `+${qCap}`, "#ffb74d", idCap);
+                    } else if (ehSapo) {
+                        adicionarAoInventario("small_meat", 1);
+                        spawnTextoFlutuante(d.x, d.y - 14, "+1", "#8bc34a", "small_meat");
                     } else {
                         const idCoe = d.isBaby ? "small_meat" : "meat";
                         adicionarAoInventario(idCoe, 1);
@@ -548,10 +570,14 @@ export function tratarEventoSim(ev, d, ctx = {}) {
         case "nest-updated": {
             const n = birdNests.find(q => q.id === d.id);
             if (n) {
+                const antesChocado = Boolean(n.hatched);
                 if (d.eggs !== undefined) n.eggs = d.eggs;
                 if (d.hatched !== undefined) n.hatched = Boolean(d.hatched);
                 if (d.hp !== undefined) n.hp = d.hp;
                 if (d.maxHp !== undefined) n.maxHp = d.maxHp;
+                if (!antesChocado && n.hatched && SONS.ninho_eclosao) {
+                    somEm(SONS.ninho_eclosao, n.x, n.y, 750);
+                }
             }
             break;
         }
@@ -573,22 +599,38 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 state._hitDirAngle = Math.atan2(opA.y - player.y, opA.x - player.x);
                 state._hitDirUntil = Date.now() + 650;
             } else if (d.fromJaguar) {
-                player.lastDeathTheme = d.fromBlackMiniBoss ? "black_miniboss" : null;
-                player.lastDamageCause = t(d.fromBlackMiniBoss ? "death.black_miniboss" : "death.jaguar");
+                player.lastDeathTheme = d.fromBlackMiniBoss ? "black_miniboss" : (d.fromSaber ? "sabertooth" : null);
+                player.lastDamageCause = t(d.fromBlackMiniBoss ? "death.black_miniboss" : (d.fromSaber ? "death.sabertooth" : "death.jaguar"));
                 if (d.bleedMs > 0) {
                     player.bleedUntil = Date.now() + d.bleedMs;
                     player.bleedHeavy = Boolean(d.fromSaber);
                     player.bleedFromBlack = Boolean(d.fromBlackMiniBoss);
                 }
             } else if (d.fromCaiman) {
+                player.lastDeathTheme = d.fromAlbinoCaiman ? "albino_caiman" : "caiman";
+                player.lastDamageCause = t(d.fromAlbinoCaiman ? "death.albino_caiman" : "death.caiman");
+            } else if (d.fromCapybara) {
                 player.lastDeathTheme = null;
-                player.lastDamageCause = t("death.caiman");
+                player.lastDamageCause = t("death.capybara");
+                if (SONS.capivara_cabecada) {
+                    tocarSom(SONS.capivara_cabecada);
+                    state._playedHitSfxThisFrame = true;
+                }
+            } else if (d.fromFrog) {
+                player.lastDeathTheme = "venom_swarm";
+                player.lastDamageCause = t("death.poison_frog");
+                createParticles(player.x, player.y, "#ffea00", 6, 0.9);
+                createParticles(player.x, player.y, "#d500f9", 4, 0.85);
+                if (SONS.sapo_veneno_contato) {
+                    tocarSom(SONS.sapo_veneno_contato);
+                    state._playedHitSfxThisFrame = true;
+                }
             } else if (d.fromWolf) {
-                player.lastDeathTheme = null;
-                player.lastDamageCause = t("death.wolf");
+                player.lastDeathTheme = d.fromLoneWolf ? "lone_wolf" : "wolf_pack";
+                player.lastDamageCause = t(d.fromLoneWolf ? "death.lone_wolf" : "death.wolf");
             } else if (d.fromBee) {
-                player.lastDeathTheme = null;
-                player.lastDamageCause = t("death.bee");
+                player.lastDeathTheme = "venom_swarm";
+                player.lastDamageCause = t(d.fromWasp ? "death.wasp" : "death.bee");
                 if (d.fromBeeVenom) {
                     createParticles(player.x, player.y, "#9ccc65", 6, 0.85, null, false, false, "bubble");
                     createParticles(player.x, player.y, "#ab47bc", 4, 0.75);
@@ -788,7 +830,13 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             createParticles(d.x, d.y, "#8bc34a", 8, 1.0);
             if (d.harvesterId === meuId) {
                 adicionarAoInventario(d.fruitId, 1);
-                spawnTextoFlutuante(d.x, d.y - 18, "+1", "#8bc34a", d.fruitId);
+                if (d.wood > 0) adicionarAoInventario("wood", d.wood);
+                if (d.sticks > 0) adicionarAoInventario("sticks", d.sticks);
+                if (d.wood > 0 || d.sticks > 0) {
+                    spawnTextoFlutuante(d.x, d.y - 22, "+1", "#8bc34a", d.fruitId, `+${d.wood || 1}`, "wood");
+                } else {
+                    spawnTextoFlutuante(d.x, d.y - 18, "+1", "#8bc34a", d.fruitId);
+                }
                 tocarSom(SONS.colheita);
             } else {
                 somEm(SONS.colheita, d.x, d.y, 650);
@@ -886,6 +934,16 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 somEm(SONS.jacare_giro, d.x, d.y, 850);
             } else if (d.ev === "jacare_rugido") {
                 somEm(SONS.jacare_rugido, d.x, d.y, 1400);
+            } else if (d.ev === "sapo_coaxo") {
+                if (SONS.sapo_coaxo) somEm(SONS.sapo_coaxo, d.x, d.y, 750);
+            } else if (d.ev === "sapo_mergulho") {
+                if (SONS.sapo_mergulho) somEm(SONS.sapo_mergulho, d.x, d.y, 700);
+            } else if (d.ev === "lobo_uivo") {
+                if (SONS.lobo_uivo_ataque) somEm(SONS.lobo_uivo_ataque, d.x, d.y, 1350);
+            } else if (d.ev === "zumbi_emerge") {
+                if (SONS.zumbi_emerge) somEm(SONS.zumbi_emerge, d.x, d.y, 850);
+            } else if (d.ev === "pocao_quebra") {
+                if (SONS.pocao_quebra) somEm(SONS.pocao_quebra, d.x, d.y, 850);
             }
             break;
         }
@@ -920,9 +978,13 @@ export function tratarEventoSim(ev, d, ctx = {}) {
         }
         case "boss-telegraph":
         case "boss-fire":
+            if (!state.isGameStarted && !state.isSpectatingMenu) break;
+            onBossEvent(ev, d);
+            break;
         case "leader-order":
             if (!state.isGameStarted && !state.isSpectatingMenu) break;
             onBossEvent(ev, d);
+            if (state.isGameStarted && SONS.zumbi_lider_ordem) somEm(SONS.zumbi_lider_ordem, d.x, d.y, 950);
             break;
         case "boss-impact":
         case "boss-phase":
@@ -933,6 +995,24 @@ export function tratarEventoSim(ev, d, ctx = {}) {
                 try { tocarSomExplosao(false, d.x, d.y); } catch (e) {}
             }
             break;
+        case "hive-created":
+        case "hive-grown": {
+            const res = state.mapResourcesByIdx[d.mapIdx];
+            if (res) {
+                res.hasHive = true;
+                res.hiveStage = d.stage ?? (ev === "hive-created" ? 0 : 2);
+                res.hiveWasp = Boolean(d.wasp);
+                if (res.ref) {
+                    res.ref.hasHive = true;
+                    res.ref.hiveStage = res.hiveStage;
+                    res.ref.hiveWasp = res.hiveWasp;
+                }
+                if (Math.hypot(player.x - res.x, player.y - res.y) < 1100) {
+                    createParticles(res.x, res.y, d.wasp ? "#ff8f00" : "#ffca28", 6, 0.7);
+                }
+            }
+            break;
+        }
         case "bee-swarm":
             if (!state.isGameStarted) break;
             createParticles(d.x, d.y, "#ffca28", 8, 1.0);

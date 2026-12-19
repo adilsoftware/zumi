@@ -508,14 +508,18 @@ export function criarPeixesSim(ctx) {
                     } else {
                     // Procura um peixe não-predador de vez em quando para se alimentar (a cada 4 ticks)
                     if (!f.huntTargetId && !f.exhausted && f.stamina > 50 && now >= (f.nextHuntAt || 0) && (fi & 3) === faseScan) {
-                        let melhor = null, md = 310;
+                        let melhor = null, md2 = 310 * 310;
                         for (let qi = 0; qi < sim.fish.length; qi++) {
                             const q = sim.fish[qi];
                             if (!q.alive || q.aggro || q.hookedBy) continue;
-                            // Filhotes bem escondidos dentro da vitória-régia/alga são mais difíceis de perceber
-                            if (q.isBaby && q.nurseryX != null && Math.hypot(q.x - q.nurseryX, q.y - q.nurseryY) < 34) continue;
-                            const dq = Math.hypot(q.x - f.x, q.y - f.y);
-                            if (dq < md) { md = dq; melhor = q; }
+                            if (q.isBaby && q.nurseryX != null) {
+                                const dnx = q.x - q.nurseryX, dny = q.y - q.nurseryY;
+                                if (dnx * dnx + dny * dny < 1156) continue;
+                            }
+                            const dxq = q.x - f.x, dyq = q.y - f.y;
+                            if (Math.abs(dxq) >= 310 || Math.abs(dyq) >= 310) continue;
+                            const dq2 = dxq * dxq + dyq * dyq;
+                            if (dq2 < md2) { md2 = dq2; melhor = q; }
                         }
                         if (melhor) {
                             f.huntTargetId = melhor.id;
@@ -667,8 +671,25 @@ export function criarPeixesSim(ctx) {
                     }
                 }
 
+                // Peixes percebem mira de arco e fogem lateralmente antes mesmo da flecha sair
+                let assustadoArco = false;
+                if (pP && pP.weapon === 8 && dP < 360) {
+                    const dxJ = f.x - pP.x, dyJ = f.y - pP.y;
+                    const invD = dP > 1 ? 1 / dP : 1;
+                    const dot = (dxJ * Math.cos(pP.angle || 0) + dyJ * Math.sin(pP.angle || 0)) * invD;
+                    if (dot > 0.72) {
+                        assustadoArco = true;
+                        const angPerp = (pP.angle || 0) + (f.orbitDir || 1) * (Math.PI * 0.52);
+                        virarPeixe(f, angPerp, dt, 0.28);
+                        if (!f.isBoosting && now - f.lastBoost > 900) {
+                            f.isBoosting = true; f.boostUntil = now + 650; f.lastBoost = now;
+                        }
+                        velDesejada = 4.5;
+                    }
+                }
+
                 const raioFuga = 68 + iq * 72;
-                if (!cacandoJogador && !cacandoPeixe && !fugindoPredador && !fugindoVidaBaixa && !spikyAtivo && !inspecionando && pP && dP < raioFuga) {
+                if (!assustadoArco && !cacandoJogador && !cacandoPeixe && !fugindoPredador && !fugindoVidaBaixa && !spikyAtivo && !inspecionando && pP && dP < raioFuga) {
                     const angFuga = Math.atan2(f.y - pP.y, f.x - pP.x);
                     virarPeixe(f, angFuga, dt, 0.14);
                     if (iq > 0.6 && dP < 82 && !f.isBoosting && now - f.lastBoost > 3200) {
@@ -717,5 +738,27 @@ export function criarPeixesSim(ctx) {
      resolverColisoesGrupo(sim.fish, _fAtivo, _fRaio, 0.4, null, _fColidir);
     }
 
-    return { criarPeixe, crescer, reproduzir, tick };
+    function assustarFlecha(ax, ay, vx, vy, now = Date.now()) {
+        const vLen = Math.hypot(vx, vy);
+        if (vLen < 0.1) return;
+        const ux = vx / vLen, uy = vy / vLen;
+        for (let i = 0; i < sim.fish.length; i++) {
+            const f = sim.fish[i];
+            if (!f.alive || f.hookedBy) continue;
+            const dx = f.x - ax, dy = f.y - ay;
+            const proj = dx * ux + dy * uy;
+            if (proj < -20 || proj > 650) continue;
+            const perp = Math.abs(-dx * uy + dy * ux);
+            if (perp < 120) {
+                const lado = (-dx * uy + dy * ux) >= 0 ? 1 : -1;
+                f.angle = Math.atan2(uy, ux) + lado * (Math.PI * 0.52);
+                f.isBoosting = true;
+                f.boostUntil = now + 900;
+                f.lastBoost = now;
+                f.refuseUntil = Math.max(f.refuseUntil, now + 5000);
+            }
+        }
+    }
+
+    return { criarPeixe, crescer, reproduzir, tick, assustarFlecha };
 }

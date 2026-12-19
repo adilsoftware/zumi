@@ -1,10 +1,12 @@
 // 🌿 Fachada única das espécies novas (o worldSim só conhece este arquivo)
 import { criarCapivarasSim } from "./capivara.js";
 import { criarJacaresSim } from "./jacare.js";
+import { criarSaposSim } from "./sapo.js";
 
 export function criarFaunaSim(ctx) {
     const capivaras = criarCapivarasSim(ctx);
     const jacares = criarJacaresSim(ctx, capivaras);
+    const sapos = criarSaposSim(ctx);
     // env persistente: mutado a cada tick, nunca recriado
     const env = { dt: 1, now: 0, vivos: [], fogos: [], chovendo: false, jacares: jacares.lista };
     const vivosSeg = [];
@@ -15,6 +17,7 @@ export function criarFaunaSim(ctx) {
         iniciado = true;
         capivaras.popular(now);
         jacares.popular(now);
+        sapos.popular(now);
     }
 
     function tick(dt, now, vivos, fogos, chovendo) {
@@ -22,6 +25,7 @@ export function criarFaunaSim(ctx) {
         env.dt = dt; env.now = now; env.vivos = vivos; env.fogos = fogos; env.chovendo = chovendo;
         jacares.tick(env);
         capivaras.tick(env);
+        sapos.tick(env);
     }
 
     const vivosSegPool = [];
@@ -43,22 +47,30 @@ export function criarFaunaSim(ctx) {
         env.vivos = vivosSeg;
         jacares.tickSecond(env);
         capivaras.tickSecond(env);
+        sapos.tickSecond(env);
+    }
+
+    function moduloPorId(id) {
+        const c = id.charCodeAt(0);
+        if (c === 106) return jacares; // "jac_"
+        if (c === 115) return sapos;   // "sap_"
+        return capivaras;              // "cap_"
     }
 
     function hit(id, damage, killerId, now, burn) {
-        const jac = id.charCodeAt(0) === 106; // "jac_" ou "cap_"
-        const l = jac ? jacares.lista : capivaras.lista;
+        const mod = moduloPorId(id);
+        const l = mod.lista;
         for (let i = 0; i < l.length; i++) {
-            if (l[i].id === id && l[i].alive) return (jac ? jacares : capivaras).dano(l[i], damage, killerId, now, burn);
+            if (l[i].id === id && l[i].alive) return mod.dano(l[i], damage, killerId, now, burn);
         }
         return false;
     }
 
-    const dono = (id) => typeof id === "string" && (id.startsWith("cap_") || id.startsWith("jac_"));
+    const dono = (id) => typeof id === "string" && (id.startsWith("cap_") || id.startsWith("jac_") || id.startsWith("sap_"));
 
     function achar(id) {
         if (typeof id !== "string") return null;
-        const l = id.charCodeAt(0) === 106 ? jacares.lista : capivaras.lista;
+        const l = moduloPorId(id).lista;
         for (let i = 0; i < l.length; i++) {
             if (l[i].id === id && l[i].alive) return l[i];
         }
@@ -82,7 +94,8 @@ export function criarFaunaSim(ctx) {
     function snapshot(out, agoraSnap = Date.now()) {
         juntar(capivaras.lista, out, agoraSnap);
         juntar(jacares.lista, out, agoraSnap);
+        juntar(sapos.lista, out, agoraSnap);
     }
 
-    return { tick, tickSecond, hit, dono, achar, snapshot, capivaras, jacares };
+    return { tick, tickSecond, hit, dono, achar, snapshot, capivaras, jacares, sapos };
 }

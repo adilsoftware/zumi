@@ -491,8 +491,8 @@ function atualizarStatusRedeUI(servidorAcessivel = null) {
   if (netStatusPill) {
     netStatusPill.classList.toggle("is-offline", offline);
     netStatusPill.textContent = !temNet
-      ? t("ui.connection.noInternetOffline")
-      : (servidorAcessivel === false ? t("ui.connection.serverUnavailableOffline") : t("ui.menu.netOnline"));
+      ? t("ui.connection.offline")
+      : (servidorAcessivel === false ? t("ui.connection.failed") : t("ui.menu.netOnline"));
   }
   if (offlineBtn) offlineBtn.classList.toggle("is-highlight", offline);
 }
@@ -572,8 +572,6 @@ function setBotoesConexao(conectando) {
     btnIniciar.disabled = conectando;
     btnIniciar.textContent = conectando ? t("ui.connection.connecting") : t("ui.menu.play");
   }
-  if (createPrivateBtn) createPrivateBtn.disabled = conectando;
-  if (joinPrivateBtn) joinPrivateBtn.disabled = conectando;
 }
 
 function entrarNoJogo(serverId, roomCode = null, isRoomCreator = false) {
@@ -604,14 +602,13 @@ function entrarNoJogo(serverId, roomCode = null, isRoomCreator = false) {
   state.isRoomCreator = isRoomCreator;
 
   try { getAudioContext(); } catch (e) {}
-  if (isMobile) entrarFullscreen(); // precisa rodar direto no clique do usuário!
+  if (isMobile) entrarFullscreen();
 
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    state.roomCode = null;
-    state.isRoomCreator = false;
-    desconectarMultiplayer();
-    iniciarPartida(null);
-    hintSystem.show(t("ui.connection.offlineEntered"), "tip");
+    if (nameError) {
+      nameError.textContent = t("ui.connection.offline");
+      nameError.style.display = "block";
+    }
     return;
   }
 
@@ -621,18 +618,17 @@ function entrarNoJogo(serverId, roomCode = null, isRoomCreator = false) {
   const fallbackTimer = setTimeout(() => {
     if (!iniciou) {
       iniciou = true;
-      const tentouSala = Boolean(state.roomCode);
       state.roomCode = null;
       state.isRoomCreator = false;
       state.isSpectatingMenu = false;
       desconectarMultiplayer();
       setBotoesConexao(false);
-      iniciarPartida(null);
-      if (tentouSala) {
-        hintSystem.show(t("ui.connection.privateFallbackOffline"), "alert");
+      if (nameError) {
+        nameError.textContent = t("ui.connection.failed");
+        nameError.style.display = "block";
       }
     }
-  }, 4500);
+  }, 8000);
 
   conectarMultiplayer(
     { serverId: state.currentServer, playerName: player.name },
@@ -663,13 +659,31 @@ function entrarNoJogo(serverId, roomCode = null, isRoomCreator = false) {
 if (btnIniciar) {
   btnIniciar.onclick = () => {
     const srv = serverSelect ? serverSelect.value : "brasil";
+    if (srv === "private") {
+      const raw = (privateCodeInput ? privateCodeInput.value : "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+      if (raw.length > 0 && (raw.length < 3 || raw.length > 10)) {
+        if (nameError) {
+          nameError.textContent = t("ui.connection.invalidRoomCode");
+          nameError.style.display = "block";
+        }
+        return;
+      }
+      const criouAgora = raw.length === 0;
+      const codigo = criouAgora ? gerarCodigoSala() : raw;
+      if (criouAgora && privateCodeInput) {
+        privateCodeInput.value = codigo;
+        try { navigator.clipboard?.writeText(codigo); } catch (e) {}
+      }
+      entrarNoJogo(`priv_${codigo}`, codigo, criouAgora);
+      return;
+    }
     entrarNoJogo(srv, null, false);
   };
 }
 
 function iniciarEspectadorDoMenu() {
   if (state.isGameStarted || !serverSelect) return;
-  const srv = serverSelect.value || "brasil";
+  const srv = serverSelect.value === "private" ? "brasil" : (serverSelect.value || "brasil");
   conectarEspectadorMenu(
     srv,
     (worldData) => {
@@ -683,59 +697,10 @@ function iniciarEspectadorDoMenu() {
 }
 if (serverSelect) {
   serverSelect.addEventListener("change", () => {
-    if (!state.isGameStarted) iniciarEspectadorDoMenu();
+    if (!state.isGameStarted && serverSelect.value !== "private") {
+      iniciarEspectadorDoMenu();
+    }
   });
-}
-
-if (offlineBtn) {
-  offlineBtn.onclick = () => {
-    const checkNome = validarENormalizarNome(nameInput ? nameInput.value : "");
-    if (!checkNome.ok) {
-      if (nameError) {
-        nameError.textContent = checkNome.errorKey ? t(checkNome.errorKey) : checkNome.error;
-        nameError.style.display = "block";
-      }
-      return;
-    }
-    try {
-      if (nameInput && nameInput.value.trim()) localStorage.setItem("zumi_player_name", checkNome.name);
-      else localStorage.removeItem("zumi_player_name");
-    } catch (e) {}
-    player.name = checkNome.name;
-    player.clanId = null;
-    player.clanTag = "";
-    state.clans = [];
-    state.currentServer = "offline";
-    state.roomCode = null;
-    state.isRoomCreator = false;
-    try { getAudioContext(); } catch (e) {}
-    if (isMobile) entrarFullscreen();
-    desconectarMultiplayer();
-    iniciarPartida(null);
-  };
-}
-
-if (createPrivateBtn) {
-  createPrivateBtn.onclick = () => {
-    const codigo = gerarCodigoSala();
-    if (privateCodeInput) privateCodeInput.value = codigo;
-    try { navigator.clipboard?.writeText(codigo); } catch (e) {}
-    entrarNoJogo(`priv_${codigo}`, codigo, true);
-  };
-}
-
-if (joinPrivateBtn) {
-  joinPrivateBtn.onclick = () => {
-    const codigo = (privateCodeInput ? privateCodeInput.value : "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
-    if (codigo.length < 3 || codigo.length > 10) {
-      if (nameError) {
-        nameError.textContent = t("ui.connection.invalidRoomCode");
-        nameError.style.display = "block";
-      }
-      return;
-    }
-    entrarNoJogo(`priv_${codigo}`, codigo, false);
-  };
 }
 
 // 🌍 CRIAÇÃO INICIAL DO MUNDO POR SEED

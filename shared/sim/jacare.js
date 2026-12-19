@@ -4,7 +4,7 @@
 // Flags no snapshot: run = investida, digging = boca aberta, crippled = submerso.
 import { MAP } from "../constants.js";
 import { pontoEmPantano, raioPantano } from "../world.js";
-import { RACAS_JACARE, herdarGenes, sortearGenes } from "./genetica.js";
+import { RACAS_JACARE, distCor, herdarGenes, sortearGenes } from "./genetica.js";
 
 export const JAC = {
     MAX: 14,
@@ -82,18 +82,21 @@ export function criarJacaresSim(ctx, capivaras) {
 
     function criar(now, opts = {}) {
         const isBaby = Boolean(opts.isBaby);
+        const isAlbinoBoss = Boolean(opts.isAlbinoBoss);
         const p = opts.x !== undefined ? { x: opts.x, y: opts.y } : { x: 0, y: 0 };
         if (opts.x === undefined && !acharAgua(p)) return null;
         const genes = opts.genes || sortearGenes(RACAS_JACARE);
-        const porte = genes.sz || rand(0.88, 1.22);
-        const hpAdulto = Math.round(JAC.HP * porte);
-        const hpJac = isBaby ? Math.round(110 * porte) : hpAdulto;
+        const porte = isAlbinoBoss ? 1.42 : (genes.sz || rand(0.88, 1.22));
+        const hpAdulto = isAlbinoBoss ? 960 : Math.round(JAC.HP * porte);
+        const hpJac = isBaby ? (isAlbinoBoss ? 190 : Math.round(110 * porte)) : hpAdulto;
         const k = {
             id: "jac_" + (sim.nextEntityId++),
             x: p.x, y: p.y,
             r: isBaby ? Math.round(JAC.R * 0.48 * porte) : Math.round(JAC.R * porte),
             hp: hpJac, maxHp: hpJac, adultMaxHp: hpAdulto,
-            speedMult: genes.sp || 1,
+            speedMult: isAlbinoBoss ? 1.32 : (genes.sp || 1),
+            isAlbinoBoss,
+            noBreed: Boolean(opts.noBreed || isAlbinoBoss),
             alive: true, angle: rand(0, Math.PI * 2),
             run: false, digging: false, crippled: true,
             porte, casaX: opts.casaX ?? p.x, casaY: opts.casaY ?? p.y, praiaX: p.x, praiaY: p.y, temPraia: false,
@@ -166,9 +169,9 @@ export function criarJacaresSim(ctx, capivaras) {
         const dx = ref.x - k.x, dy = ref.y - k.y;
         const d2 = dx * dx + dy * dy;
         if (d2 > JAC.VISAO * JAC.VISAO) return;
-        const d = Math.sqrt(d2);
         const vingando = tipo === P_JOGADOR && k.rancorPid === pid;
         if (!vingando && !noHabitat(ref.x, ref.y, JAC.COLEIRA)) return;
+        const d = Math.sqrt(d2);
         let nota = valor * (1 - d / JAC.VISAO);
         if (tipo === P_CAPIVARA && isolada(ref)) nota *= 1.35; // longe do bando é alvo fácil
         const molhada = isInRiver(ref.x, ref.y);
@@ -214,18 +217,18 @@ export function criarJacaresSim(ctx, capivaras) {
                 if (f.alive && !f.hookedBy && Math.abs(f.x - k.x) < V && Math.abs(f.y - k.y) < V) pontuar(k, P_PEIXE, f, null, k.fome > 0.5 ? 0.7 : 0.35);
             }
         }
-        // Zumbi isolado que chega muito perto do jacaré vira alvo de briga territorial
+        // Zumbi isolado que chega muito perto do jacare vira alvo de briga territorial
         const zs = sim.zombies;
         for (let i = 0; i < zs.length; i++) {
             const z = zs[i];
             if (!z.active || z.type === "fire_boss" || z.type === "blood") continue;
-            const dz2 = (z.x - k.x) * (z.x - k.x) + (z.y - k.y) * (z.y - k.y);
-            if (dz2 > 260 * 260) continue;
+            const dxk = z.x - k.x, dyk = z.y - k.y;
+            if (Math.abs(dxk) > 260 || Math.abs(dyk) > 260 || dxk * dxk + dyk * dyk > 67600) continue;
             let sozinho = true;
             for (let j = 0; j < zs.length; j++) {
                 if (j === i || !zs[j].active) continue;
                 const dxx = zs[j].x - z.x, dyy = zs[j].y - z.y;
-                if (dxx * dxx + dyy * dyy < 240 * 240) { sozinho = false; break; }
+                if (Math.abs(dxx) < 240 && Math.abs(dyy) < 240 && dxx * dxx + dyy * dyy < 57600) { sozinho = false; break; }
             }
             if (sozinho) pontuar(k, P_ZUMBI, z, null, 1.35);
         }
@@ -271,7 +274,10 @@ export function criarJacaresSim(ctx, capivaras) {
     function ferirPresa(k, qtd, env) {
         const p = k.presa, tipo = k.presaTipo;
         if (tipo === P_JOGADOR) {
-            emit("take-damage", { targetId: k.presaPid, damage: qtd, knockAngle: k.angle, knockForce: 7, fromCaiman: true });
+            emit("take-damage", {
+                targetId: k.presaPid, damage: qtd, knockAngle: k.angle, knockForce: 7,
+                fromCaiman: true, fromAlbinoCaiman: Boolean(k.isAlbinoBoss)
+            });
             return false;
         }
         if (tipo === P_CAPIVARA) {
@@ -561,7 +567,8 @@ export function criarJacaresSim(ctx, capivaras) {
                 if (dx * dx + dy * dy < alcance * alcance && now >= k.mordidaAt) {
                     k.mordidaAt = now + 1400;
                     emit("fauna-event", { id: k.id, x: k.x, y: k.y, ev: "jacare_mordida" });
-                    const morreu = ferirPresa(k, JAC.MORDIDA_DANO * k.porte, env);
+                    const multAlb = k.isAlbinoBoss ? 1.32 : 1.0;
+                    const morreu = ferirPresa(k, JAC.MORDIDA_DANO * k.porte * multAlb, env);
                     if (morreu) { soltar(k); mudar(k, COMER, now, 7000); }
                     else if (k.presaTipo === P_CAPIVARA) {
                         k.presa.agarrada = true;
@@ -674,7 +681,7 @@ export function criarJacaresSim(ctx, capivaras) {
         k.alive = false; k.hp = 0;
         soltar(k);
         if (k.rival) { k.rival.rival = null; k.rival = null; }
-        emit("entity-killed", { kind: "animal", id: k.id, killerId, x: k.x, y: k.y, isBaby: Boolean(k.isBaby) });
+        emit("entity-killed", { kind: "animal", id: k.id, killerId, x: k.x, y: k.y, isBaby: Boolean(k.isBaby), isAlbinoBoss: Boolean(k.isAlbinoBoss) });
     }
 
     function dano(k, qtd, killerId, now, burn = false) {
@@ -735,6 +742,12 @@ export function criarJacaresSim(ctx, capivaras) {
             if (lista[i].rastro && !lista[i].presa) lista[i].rastro = null; // não segura referência de presa antiga
         }
         const now = env.now;
+        function acharPorId(id) {
+            for (let q = 0; q < lista.length; q++) {
+                if (lista[q].id === id) return lista[q];
+            }
+            return null;
+        }
         // Crescimento dos filhotes
         for (let i = 0; i < lista.length; i++) {
             const k = lista[i];
@@ -747,11 +760,11 @@ export function criarJacaresSim(ctx, capivaras) {
             }
         }
 
-        // Namoro M/F -> fêmea bota ovos em ninho na praia do pântano
+        // Namoro M/F -> femea bota ovos em ninho na praia do pantano
         for (let i = 0; i < lista.length; i++) {
             const e = lista[i];
             if (e.loveUntil > 0 && now >= e.loveUntil) {
-                const parc = lista.find(o => o.id === e.courtWith);
+                const parc = acharPorId(e.courtWith);
                 e.loveUntil = 0; e.courtWith = null; e.courtSec = 0; e.mateCooldownAt = now + 180000;
                 if (parc) {
                     parc.loveUntil = 0; parc.courtWith = null; parc.courtSec = 0; parc.mateCooldownAt = now + 180000;
@@ -824,16 +837,28 @@ export function criarJacaresSim(ctx, capivaras) {
                 const qtd = n.eggs || 2;
                 n.eggs = 0;
                 n.expireAt = now + 90000;
-                const mae = lista.find(o => o.alive && o.id === n.motherId) || null;
+                let mae = null;
+                for (let mi = 0; mi < lista.length; mi++) {
+                    if (lista[mi].alive && lista[mi].id === n.motherId) { mae = lista[mi]; break; }
+                }
+                const cruzDiferente = n.motherGenes && n.fatherGenes &&
+                    (distCor(n.motherGenes.b, n.fatherGenes.b) > 55 || n.motherGenes.pt !== n.fatherGenes.pt);
+                let jaNasceuAlbino = false;
                 for (let k = 0; k < qtd && lista.length < JAC.MAX; k++) {
                     const fx = mae ? mae.casaX : n.x;
                     const fy = mae ? mae.casaY : n.y;
+                    const nasceAlbinoBoss = cruzDiferente && !jaNasceuAlbino && Math.random() < 0.14;
+                    if (nasceAlbinoBoss) jaNasceuAlbino = true;
+                    const genesFilho = nasceAlbinoBoss
+                        ? { b: "#f3f6ea", s: "#cfd8c0", pt: 0, f1: 2, f2: 1, ey: "#ff1744", sz: 1.42, sp: 1.32, iq: 0.90, ag: 1 }
+                        : herdarGenes(n.motherGenes, n.fatherGenes, RACAS_JACARE);
                     criar(now, {
                         isBaby: true,
+                        isAlbinoBoss: nasceAlbinoBoss,
                         x: n.x + rand(-24, 24),
                         y: n.y + rand(-24, 24),
                         casaX: fx, casaY: fy,
-                        genes: herdarGenes(n.motherGenes, n.fatherGenes, RACAS_JACARE),
+                        genes: genesFilho,
                         motherId: n.motherId, fatherId: n.fatherId,
                         nestId: n.id
                     });

@@ -18,6 +18,7 @@ import {
     capSessoesDesconectadas,
     checkRate,
     checkRateHttp,
+    distanciaAlvoJogador,
     idSeguro,
     limitarDanoPorArma,
     podeAtualizarCorEstrutura,
@@ -54,8 +55,8 @@ const io = new Server(server, {
     cors: { origin: "*", methods: ["GET", "POST"] },
     maxHttpBufferSize: 16 * 1024, // 16 KB máx por pacote para proteger a RAM da Pi 3
     perMessageDeflate: false,
-    pingInterval: 20000,
-    pingTimeout: 45000,
+    pingInterval: 12000,
+    pingTimeout: 25000,
     connectTimeout: 20000
 });
 
@@ -257,6 +258,10 @@ io.on("connection", (socket) => {
     if (!registrarConexaoIP(socket)) return;
     console.log("NOVA CONEXÃO:", socket.id);
     aplicarProtecaoSocket(socket);
+
+    socket.on("latency-ping", (seq, ack) => {
+        if (typeof ack === "function") ack(seq);
+    });
 
     // Anti-Ghost-Socket: desconecta sockets ociosos que não entraram nem espectam em 15s
     const idleGuard = setTimeout(() => {
@@ -603,7 +608,7 @@ io.on("connection", (socket) => {
         if (!Number.isFinite(dmg) || dmg <= 0) return;
         if (attacker.clanId && attacker.clanId === targetPlayer.clanId) return;
 
-        const distPvp = Math.hypot(attacker.x - targetPlayer.x, attacker.y - targetPlayer.y);
+        const distPvp = distanciaAlvoJogador(attacker, targetPlayer, agora);
         const tiroRecente = attacker.weapon === 8 || (agora - (attacker._lastShotAt || 0) <= 2500);
         const maxDistPvp = alcanceMaxPorArma(attacker, tiroRecente, 90);
         if (distPvp > maxDistPvp) { registrarStrikeCheat(socket, 2); return; }
@@ -636,6 +641,7 @@ io.on("connection", (socket) => {
         if (Math.hypot(p.x - x, p.y - y) > 100) { registrarStrikeCheat(socket, 2); return; }
         if (Math.hypot(vx, vy) > 24) { registrarStrikeCheat(socket, 3); return; }
         p._lastShotAt = agora;
+        room.sim.assustarPeixesFlecha(x, y, vx, vy, agora);
         socket.to(room.id).emit("arrow-shot", {
             x, y,
             angle: Number.isFinite(Number(arrow.angle)) ? Number(arrow.angle) : 0,
@@ -1062,15 +1068,20 @@ setInterval(() => {
         room._avgStepMs = room._avgStepMs === undefined ? stepMs : (room._avgStepMs * 0.92 + stepMs * 0.08);
 
         const playersSnap = montarSnapshotJogadores(room.players, temEspectador);
-        // volatile: conexão lenta descarta o pacote velho em vez de acumular fila na Pi
         if (playersSnap) io.to(room.id).volatile.emit("players-update", playersSnap);
 
-        // 📡 entidades só da região de cada grupo de jogadores (e espectadores da tela inicial)
+        // Entidades enviadas de forma confiavel por regiao (evita que .volatile apos players-update torne zumbis invisiveis)
         const snap = room.sim.getEntitiesSnapshot();
         const chefes = idsDeChefes(room.sim);
         if (temJogador) {
             for (const g of agruparPorCelula(room.players)) {
-                io.to(g.ids).volatile.emit("entities-update", filtrarSnapshot(snap, g.cx, g.cy, chefes));
+                const pkt = filtrarSnapshot(snap, g.cx, g.cy, chefes);
+                for (let ii = 0; ii < g.ids.length; ii++) {
+                    const sock = io.sockets.sockets.get(g.ids[ii]);
+                    if (!sock) continue;
+                    const wb = sock.conn && sock.conn.writeBuffer ? sock.conn.writeBuffer.length : 0;
+                    if (wb <= 5) sock.emit("entities-update", pkt);
+                }
             }
         }
         if (temEspectador) {

@@ -104,23 +104,25 @@ export function getMobileHudLayout() {
   const w = canvas.width;
   const h = canvas.height;
   const hb = getHotbarLayout();
-  const sz = 150;
-  const p = 15;
+  const sz = 184;
+  const p = 14;
   const minimap = { x: w - sz - p, y: p, size: sz };
 
-  const craft = { x: (w / 2) - 155, y: 15, w: 150, h: 70 };
-  const inv = { x: (w / 2) + 5, y: 15, w: 150, h: 70 };
+  const btnTopW = 176, btnTopH = 80;
+  const craft = { x: Math.round((w / 2) - btnTopW - 6), y: 14, w: btnTopW, h: btnTopH };
+  const inv = { x: Math.round((w / 2) + 6), y: 14, w: btnTopW, h: btnTopH };
 
   let topBtns;
   if (w >= 1240) {
+    const btnS = 68, btnGap = 10, rx0 = minimap.x - 12;
     topBtns = {
-      config: { x: w - 240, y: 15, w: 60, h: 60 },
-      chat: { x: w - 310, y: 15, w: 60, h: 60 },
-      clan: { x: w - 380, y: 15, w: 60, h: 60 },
-      radio: { x: w - 450, y: 15, w: 60, h: 60 }
+      config: { x: rx0 - btnS, y: 14, w: btnS, h: btnS },
+      chat: { x: rx0 - (btnS * 2 + btnGap), y: 14, w: btnS, h: btnS },
+      clan: { x: rx0 - (btnS * 3 + btnGap * 2), y: 14, w: btnS, h: btnS },
+      radio: { x: rx0 - (btnS * 4 + btnGap * 3), y: 14, w: btnS, h: btnS }
     };
   } else {
-    const btnS = 50, btnGap = 8, by = minimap.y + minimap.size + 10;
+    const btnS = 60, btnGap = 10, by = minimap.y + minimap.size + 12;
     topBtns = {
       config: { x: w - p - btnS, y: by, w: btnS, h: btnS },
       chat: { x: w - p - (btnS * 2 + btnGap), y: by, w: btnS, h: btnS },
@@ -130,8 +132,8 @@ export function getMobileHudLayout() {
   }
 
   const drop = w >= 1140
-    ? { x: Math.round((w / 2) - 265), y: 18, w: 96, h: 64 }
-    : { x: 20, y: 15, w: 96, h: 58 };
+    ? { x: craft.x - 114, y: 18, w: 102, h: 72 }
+    : { x: 20, y: 14, w: 104, h: 60 };
 
   const eatSize = 95;
   const eat = { x: w - 150, y: h - 310, size: eatSize, cx: w - 150 + eatSize / 2, cy: h - 310 + eatSize / 2, r: eatSize / 2 };
@@ -301,12 +303,14 @@ function desenharIconeLuaVetorial(cx, cy, r, moon) {
 
 export function drawLuaIndicador() {
     if (state.isDay || !state.currentMoon || !state.isGameStarted || player.dead) return;
+    if (state.craftingOpen || state.inventoryOpen) return;
     ctx.save();
     const l = textoLua(state.currentMoon);
     const txt = `${l.nome} · ${l.diff}`;
-    ctx.font = "bold 17px 'Segoe UI', Arial";
-    const w = ctx.measureText(txt).width + 48;
-    const x = canvas.width / 2 - w / 2, y = 10;
+    ctx.font = isMobile ? "bold 13px 'Segoe UI', Arial" : "bold 17px 'Segoe UI', Arial";
+    const w = ctx.measureText(txt).width + 44;
+    const x = canvas.width / 2 - w / 2;
+    const y = isMobile ? ((!state.starterMissionDone) ? 168 : 94) : 10;
     ctx.fillStyle = "rgba(0,0,0,0.58)";
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x, y, w, 28, 14); else ctx.rect(x, y, w, 28);
@@ -404,9 +408,10 @@ export function drawMobileHUD() {
 
     const sPX = player.x - camX(), sPY = player.y - camY();
 
+    const mobLayout = getMobileHudLayout();
     ctx.save();
-    if (sPX < 250 && sPY < 120) ctx.globalAlpha = 0.25;
-    const barW = 186, sx = 20, bxBar = sx + 84, dtSafe = Math.min(Math.max(state.dt || 1, 0), 4), nowMob = Date.now();
+    if (sPX < 340 && sPY < 200) ctx.globalAlpha = 0.25;
+    const barW = 216, barH = 18, sx = 20, bxBar = sx + 96, dtSafe = Math.min(Math.max(state.dt || 1, 0), 4), nowMob = Date.now();
     const desenharBarraMobile = (key, name, color, val, max, baixo, barY) => {
         const m = max || 1;
         const frac = Math.max(0, Math.min(1, (val || 0) / m));
@@ -421,12 +426,12 @@ export function drawMobileHUD() {
 
         const extraFrac = (key === "FOME" && (val || 0) > m) ? Math.max(0, Math.min(1, ((val || 0) - m) / 50)) : 0;
 
-        ctx.drawImage(ICONES_BARRA[key], sx, barY, 16, 16);
-        ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "bold 11px Arial";
-        ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillText(name, sx + 21, barY + 9);
-        ctx.fillStyle = "#f2f4f7"; ctx.fillText(name, sx + 20, barY + 8);
+        ctx.drawImage(ICONES_BARRA[key], sx, barY, 19, 19);
+        ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "bold 12.5px Arial";
+        ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillText(name, sx + 24, barY + 10.5);
+        ctx.fillStyle = "#f2f4f7"; ctx.fillText(name, sx + 23, barY + 9.5);
 
-        desenharBarraHUDCustom(bxBar, barY + 1, barW, 14, frac, gh, color, pulso, extraFrac);
+        desenharBarraHUDCustom(bxBar, barY + 1, barW, barH, frac, gh, color, pulso, extraFrac);
 
         const vCeil = Math.ceil(val || 0), mRound = Math.round(m);
         let tc = _mobTxtCache[key];
@@ -434,31 +439,28 @@ export function drawMobileHUD() {
             if (!tc) tc = _mobTxtCache[key] = {};
             tc.v = vCeil; tc.m = mRound; tc.txt = `${vCeil}/${mRound}`;
         }
-        ctx.font = "bold 10px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.font = "bold 11.5px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillStyle = extraFrac > 0 ? "#2c1e00" : "#ffffff";
-        ctx.fillText(tc.txt, bxBar + barW / 2, barY + 8.5);
+        ctx.fillText(tc.txt, bxBar + barW / 2, barY + 10);
         ctx.textBaseline = "alphabetic";
     };
-    desenharBarraMobile("VIDA", t("ui.hud.health"), "#e74c3c", player.hp, player.maxHp, 0.25, 85);
-    desenharBarraMobile("ENERGIA", t("ui.hud.stamina"), player.exhausted ? "#95a5a6" : "#f1c40f", player.stamina, player.maxStamina, 0, 113);
-    desenharBarraMobile("FOME", t("ui.hud.hunger"), "#ff9800", player.food, player.maxFood, 0.2, 141);
+    desenharBarraMobile("VIDA", t("ui.hud.health"), "#e74c3c", player.hp, player.maxHp, 0.25, 84);
+    desenharBarraMobile("ENERGIA", t("ui.hud.stamina"), player.exhausted ? "#95a5a6" : "#f1c40f", player.stamina, player.maxStamina, 0, 116);
+    desenharBarraMobile("FOME", t("ui.hud.hunger"), "#ff9800", player.food, player.maxFood, 0.2, 148);
     ctx.restore();
 
     ctx.save();
-    if (sPX > canvas.width / 2 - 180 && sPX < canvas.width / 2 + 180 && sPY < 110) ctx.globalAlpha = 0.25;
-    const bw = 150, bh = 70, bx = (canvas.width / 2) - 155, by = 15;
-    _botaoMobile(bx, by, bw, bh, "#3ddc84", "#1fa85a");
-    ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center";
-    ctx.fillText(t("ui.mobile.craft"), bx + bw/2, by + bh/2 + 7);
+    if (sPX > canvas.width / 2 - 200 && sPX < canvas.width / 2 + 200 && sPY < 115) ctx.globalAlpha = 0.25;
+    const mc = mobLayout.craft, mi = mobLayout.inv;
+    _botaoMobile(mc.x, mc.y, mc.w, mc.h, "#3ddc84", "#1fa85a");
+    ctx.fillStyle = "#fff"; ctx.font = "bold 20px Arial"; ctx.textAlign = "center";
+    ctx.fillText(t("ui.mobile.craft"), mc.x + mc.w / 2, mc.y + mc.h / 2 + 7);
 
-    const btnW = 150, btnH = 70, btnX = (canvas.width / 2) + 5, btnY = 15;
-    _botaoMobile(btnX, btnY, btnW, btnH, "#4aa8e8", "#2b82c0");
-    ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center";
-    ctx.font = "bold 16px Arial";
-    ctx.fillText(t("ui.mobile.inventory"), btnX + btnW / 2, btnY + btnH / 2 + 6);
+    _botaoMobile(mi.x, mi.y, mi.w, mi.h, "#4aa8e8", "#2b82c0");
+    ctx.fillStyle = "#fff"; ctx.font = "bold 19px Arial"; ctx.textAlign = "center";
+    ctx.fillText(t("ui.mobile.inventory"), mi.x + mi.w / 2, mi.y + mi.h / 2 + 7);
     ctx.restore();
 
-    const mobLayout = getMobileHudLayout();
     const tb = mobLayout.topBtns;
     const desenharTopBtn = (b, cor, tipo) => {
         ctx.fillStyle = "rgba(0, 0, 0, 0.5)"; ctx.strokeStyle = cor; ctx.lineWidth = 2;
@@ -508,11 +510,10 @@ export function drawMobileHUD() {
 
     const itemAtivoM = player.slots[state.activeSlot];
     if (itemAtivoM && !state.inventoryOpen && !state.craftingOpen) {
-        const dropX = canvas.width >= 1140 ? Math.round((canvas.width / 2) - 265) : 20;
-        const dropY = canvas.width >= 1140 ? 18 : 172;
-        _botaoMobile(dropX, dropY, 96, 64, "#e67e22", "#d35400");
-        ctx.fillStyle = "#fff"; ctx.font = "bold 15px Arial"; ctx.textAlign = "center";
-        ctx.fillText(t("ui.mobile.drop"), dropX + 48, dropY + 38);
+        const dr = mobLayout.drop;
+        _botaoMobile(dr.x, dr.y, dr.w, dr.h, "#e67e22", "#d35400");
+        ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "center";
+        ctx.fillText(t("ui.mobile.drop"), dr.x + dr.w / 2, dr.y + dr.h / 2 + 6);
     }
     if (itemAtivoM && CONSUMIVEIS.includes(itemAtivoM.id) && !state.inventoryOpen && !state.craftingOpen) {
         const eatBtnSize = 95, eatBtnX = canvas.width - 150, eatBtnY = canvas.height - 310;
@@ -594,7 +595,7 @@ export function drawMobileHUD() {
         }
     }
 
-    desenharMinimapa(sPX, sPY, canvas.width, 15, false);
+    desenharMinimapa(sPX, sPY, canvas.width, 14, false, mobLayout.minimap.size);
 
     ctx.restore();
 }
@@ -645,7 +646,11 @@ export function drawStarterMissions() {
     const lines = _missionCache.lines;
     const h = step === 6 ? 48 : (44 + (lines ? lines.length * 15 : 15));
     const x = isMobile ? Math.round(canvas.width / 2 - w / 2) : canvas.width - w - 18;
-    const y = isMobile ? 96 : canvas.height - h - 18;
+    const y = isMobile ? 104 : canvas.height - h - 18;
+
+    if (!state._missionIntroStart) state._missionIntroStart = agora;
+    const emIntro = (agora - state._missionIntroStart) < 10000 && step < 6;
+    const introPulso = emIntro ? (0.5 + 0.5 * Math.sin(agora * 0.012)) : 0;
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -660,10 +665,11 @@ export function drawStarterMissions() {
     }
 
     const flash = state._missionFlashAt ? Math.max(0, 1 - (agora - state._missionFlashAt) / 700) : 0;
-    ctx.fillStyle = "rgba(8, 14, 24, 0.70)";
+    ctx.fillStyle = emIntro && introPulso > 0.55 ? "rgba(22, 42, 30, 0.86)" : "rgba(8, 14, 24, 0.70)";
     _rr(x, y, w, h, 10); ctx.fill();
-    ctx.strokeStyle = step === 6 ? "#f1c40f" : (flash > 0 ? "#2ecc71" : "rgba(46, 204, 113, 0.42)");
-    ctx.lineWidth = (step === 6 || flash > 0) ? 2 : 1.2;
+    ctx.strokeStyle = step === 6 ? "#f1c40f"
+        : (emIntro ? (introPulso > 0.5 ? "#f1c40f" : "#2ecc71") : (flash > 0 ? "#2ecc71" : "rgba(46, 204, 113, 0.42)"));
+    ctx.lineWidth = (step === 6 || flash > 0 || emIntro) ? (1.8 + introPulso * 1.4) : 1.2;
     ctx.stroke();
 
     if (step === 6) {
@@ -891,7 +897,7 @@ function _desenharTermometro(cx, cy, cor) {
 }
 export function drawTemperatureUI() {
     if (!state.isGameStarted) return;
-    const x = 20, y = isMobile ? 205 : 378, w = 200, h = 16;
+    const x = 20, y = isMobile ? 216 : 378, w = isMobile ? 248 : 200, h = isMobile ? 20 : 16;
     const tempVal = Math.max(0, Math.min(100, player.temp));
     const agora = Date.now();
 
@@ -916,7 +922,7 @@ export function drawTemperatureUI() {
     ctx.globalAlpha *= alertaPulso;
     _desenharTermometro(x + 5, y - 15, cor);
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "bold 11px 'Segoe UI', Arial"; ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = isMobile ? "bold 12px 'Segoe UI', Arial" : "bold 11px 'Segoe UI', Arial"; ctx.textAlign = "left";
     ctx.fillText(t("ui.temperature.title"), x + 18, y - 14);
     ctx.fillStyle = cor; ctx.textAlign = "right";
     ctx.fillText(estado, x + w, y - 14);

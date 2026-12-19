@@ -43,9 +43,25 @@ function maisProximo(lista, x, y, raio, filtro, ignorar = null) {
 const ferido = (z) => Boolean(z.active) && z.hp > 0 && z.hp < (z.maxHp || 150);
 const jogadorAlvoValido = (p) => !p.dead && !p.inCabin && !p.hidden;
 
+function melhorPaciente(lista, x, y, raio, ignorar) {
+    let melhor = null, melhorNota = -Infinity;
+    const r2 = raio * raio;
+    for (let i = 0; i < lista.length; i++) {
+        const e = lista[i];
+        if (e === ignorar || !ferido(e)) continue;
+        const dx = e.x - x, dy = e.y - y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > r2) continue;
+        const prio = (e.type === "fire_boss" || e.type === "blood") ? 2.0 : (e.type === "brute" ? 1.5 : 1.0);
+        const nota = prio * (1 - e.hp / (e.maxHp || 150)) - Math.sqrt(d2) / (raio * 2);
+        if (nota > melhorNota) { melhorNota = nota; melhor = e; }
+    }
+    return melhor;
+}
+
 /**
  * env = { now, dt, players, zombies, pocoes,
- *         mover(z, angulo, vel),        // use o movimento com colisão dos outros zumbis
+ *         mover(z, angulo, vel),        // use o movimento com colisao dos outros zumbis
  *         danoJogador(id, dano, angulo) }
  */
 export function atualizarCurador(z, env) {
@@ -55,18 +71,23 @@ export function atualizarCurador(z, env) {
     if (z.biteCooldown > 0) z.biteCooldown -= dt;
     if (z.attackProgress > 0) z.attackProgress = Math.max(0, z.attackProgress - 0.09 * dt);
 
-    // 1. Jogador colado: se defende
+    // 1. Jogador perto: tenta recuar para manter distancia, mas morde se encurralado
     const alvo = maisProximo(players, z.x, z.y, C.alcanceAtaque, jogadorAlvoValido);
     if (alvo) {
-        z.cast = null; // o jogador interrompe o preparo da poção
-        z.angle = Math.atan2(alvo.y - z.y, alvo.x - z.x);
+        z.cast = null;
+        const angAlvo = Math.atan2(alvo.y - z.y, alvo.x - z.x);
         const d = Math.hypot(alvo.x - z.x, alvo.y - z.y);
         const contato = z.r + (alvo.r || 20);
-        if (d > contato) env.mover(z, z.angle, z.speed);
-        if (d <= contato + 10 && !(z.biteCooldown > 0)) {
-            z.biteCooldown = C.recargaMordida;
-            z.attackProgress = 1;
-            env.danoJogador(alvo.id, C.dano, z.angle);
+        if (d > contato + 14) {
+            z.angle = angAlvo + Math.PI;
+            env.mover(z, z.angle, z.speed * 1.15);
+        } else {
+            z.angle = angAlvo;
+            if (d <= contato + 10 && !(z.biteCooldown > 0)) {
+                z.biteCooldown = C.recargaMordida;
+                z.attackProgress = 1;
+                env.danoJogador(alvo.id, C.dano, z.angle);
+            }
         }
         return;
     }
@@ -85,8 +106,8 @@ export function atualizarCurador(z, env) {
         return;
     }
 
-    // 3. Procura o zumbi ferido mais próximo (curadores não curam a si mesmos)
-    const paciente = maisProximo(zombies, z.x, z.y, C.visaoFerido, ferido, z);
+    // 3. Procura o zumbi ferido prioritario (curadores nao curam a si mesmos)
+    const paciente = melhorPaciente(zombies, z.x, z.y, C.visaoFerido, z);
     if (paciente) {
         const d = Math.hypot(paciente.x - z.x, paciente.y - z.y);
         z.angle = Math.atan2(paciente.y - z.y, paciente.x - z.x);
@@ -124,6 +145,7 @@ export function atualizarPocoes(pocoes, zombies, now) {
             p.t0 = now;
             p.h = 0;
             p.r = C.raioCura;
+            p.recemEstourou = true;
             for (let j = 0; j < zombies.length; j++) {
                 const z = zombies[j];
                 if (z.type === "healer" || !ferido(z)) continue;

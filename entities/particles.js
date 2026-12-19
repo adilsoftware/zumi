@@ -7,11 +7,12 @@ const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
 const maxParticles = () => (isLowPerf ? 450 : 900);
 
-// Marcas no chão (sangue, ondas na água, queimado de explosão)
+// Marcas no chao (sangue, ondas na agua, queimado de explosao)
 const decals = [];
-const seenExplosions = new Map(); // por posição: funciona mesmo se o objeto for recriado (multiplayer)
+const _partPool = [];
+const _decalPool = [];
 let lastTime = 0;
-let drawerActive = false; // vira true quando drawParticles() está ligado no render
+let drawerActive = false; // vira true quando drawParticles() esta ligado no render
 
 // --- SPRITES SUAVES EM CACHE (brilho e fumaça sem criar gradiente a cada frame) ---
 const spriteCache = new Map();
@@ -73,40 +74,53 @@ function isReddish(color) {
   return res;
 }
 
-function addDecal(d) {
-  const max = isLowPerf ? 40 : 110;
-  if (decals.length >= max) decals.shift();
+function addDecal(type, x, y, r, life, max, color = null, angle = 0) {
+  const maxDecals = isLowPerf ? 40 : 110;
+  if (decals.length >= maxDecals) {
+    const velho = decals.shift();
+    if (_decalPool.length < 120) _decalPool.push(velho);
+  }
+  const d = _decalPool.length > 0 ? _decalPool.pop() : {};
+  d.type = type; d.x = x; d.y = y; d.r = r;
+  d.life = life; d.max = max; d.color = color; d.angle = angle;
   decals.push(d);
 }
 
-// Adiciona uma partícula respeitando o limite
-function emit(p) {
+// Adiciona uma particula reutilizando objetos do pool (zero-GC)
+function emitObj(x, y, vx, vy, gravity, drag, r, w, h, angle, spin, life, color, isOrganic, isWater, shape, phase, stain) {
   if (particles.length >= maxParticles()) return false;
-  p.maxLife = p.life;
+  const p = _partPool.length > 0 ? _partPool.pop() : {};
+  p.x = x; p.y = y; p.vx = vx; p.vy = vy;
+  p.gravity = gravity; p.drag = drag;
+  p.r = r; p.w = w; p.h = h;
+  p.angle = angle; p.spin = spin;
+  p.life = life; p.maxLife = life;
+  p.color = color; p.isOrganic = isOrganic; p.isWater = isWater; p.shape = shape;
+  p.phase = phase; p.stain = stain;
   particles.push(p);
   return true;
 }
 
-// Cria um grupo de partículas de um tipo especial
+// Cria um grupo de particulas de um tipo especial
 function burst(shape, x, y, count, make) {
   const total = isLowPerf ? Math.max(1, Math.ceil(count * 0.5)) : count;
   for (let i = 0; i < total; i++) {
     const o = make();
     const a = o.dir ?? Math.random() * TAU;
     const sp = o.speed ?? 1;
-    if (!emit({
-      x: x + (o.ox || 0), y: y + (o.oy || 0),
-      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (o.lift || 0),
-      gravity: o.gravity || 0, drag: o.drag ?? 0.95,
-      r: o.r, w: o.w ?? null, h: o.h ?? null,
-      angle: Math.random() * TAU, spin: o.spin ?? 0,
-      life: o.life, color: o.color, shape,
-      phase: Math.random() * TAU
-    })) break;
+    if (!emitObj(
+      x + (o.ox || 0), y + (o.oy || 0),
+      Math.cos(a) * sp, Math.sin(a) * sp - (o.lift || 0),
+      o.gravity || 0, o.drag ?? 0.95,
+      o.r, o.w ?? null, o.h ?? null,
+      Math.random() * TAU, o.spin ?? 0,
+      o.life, o.color, false, false, shape,
+      Math.random() * TAU, false
+    )) break;
   }
 }
 
-// --- FUNÇÃO PRINCIPAL (mesma assinatura de antes) ---
+// --- FUNCAO PRINCIPAL (mesma assinatura de antes) ---
 export function createParticles(x, y, color, count = 6, speedMult = 1, forceAngle = null, isOrganic = false, isWater = false, shape = null) {
   if (particles.length >= maxParticles()) return;
 
@@ -119,28 +133,28 @@ export function createParticles(x, y, color, count = 6, speedMult = 1, forceAngl
     const speed = rand(1.2, 4.8) * speedMult;
     const plain = !isOrganic && !isWater && !shape;
 
-    if (!emit({
+    if (!emitObj(
       x, y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - (isOrganic ? rand(0, 1.5) : (isWater ? 0 : rand(0, 2))),
-      gravity: (isOrganic || shape) ? 0.07 : (isWater ? 0 : 0.18),
-      drag: isWater ? 0.9 : 0.94,
-      r: isWater ? rand(2, 5) : (isOrganic ? rand(1.5, 5) : rand(2.2, 5.2)),
-      w: plain ? rand(3, 10) : null,
-      h: plain ? rand(2, 5) : null,
-      angle: Math.random() * TAU,
-      spin: (isOrganic || isWater) ? null : (Math.random() - 0.5) * 0.35,
-      life: isWater ? rand(28, 38) : (isOrganic ? rand(18, 30) : rand(22, 37)),
+      Math.cos(angle) * speed,
+      Math.sin(angle) * speed - (isOrganic ? rand(0, 1.5) : (isWater ? 0 : rand(0, 2))),
+      (isOrganic || shape) ? 0.07 : (isWater ? 0 : 0.18),
+      isWater ? 0.9 : 0.94,
+      isWater ? rand(2, 5) : (isOrganic ? rand(1.5, 5) : rand(2.2, 5.2)),
+      plain ? rand(3, 10) : null,
+      plain ? rand(2, 5) : null,
+      Math.random() * TAU,
+      (isOrganic || isWater) ? 0 : (Math.random() - 0.5) * 0.35,
+      isWater ? rand(28, 38) : (isOrganic ? rand(18, 30) : rand(22, 37)),
       color, isOrganic, isWater, shape,
-      phase: Math.random() * TAU,
-      stain: reddish && Math.random() < 0.55
-    })) break;
+      Math.random() * TAU,
+      reddish && Math.random() < 0.55
+    )) break;
   }
 
-  // Extras que dão "peso" ao impacto (só com o novo desenhista ligado)
+  // Extras que dao "peso" ao impacto (so com o desenhista ligado)
   if (!drawerActive) return;
   if (isWater) {
-    addDecal({ type: 'ripple', x, y, r: rand(14, 22), life: 36, max: 36 });
+    addDecal('ripple', x, y, rand(14, 22), 36, 36);
   } else if (isOrganic) {
     if (reddish) burst('mist', x, y, 2, () => ({ color, r: rand(7, 13), life: rand(12, 20), speed: rand(0.2, 1), dir: forceAngle ?? undefined }));
   } else if (!shape && count >= 4) {
@@ -189,7 +203,8 @@ export function updateParticles(dt) {
     if (!p.maxLife) p.maxLife = p.life; // partículas criadas por outros arquivos
     p.life -= dt;
     if (p.life <= 0) {
-      if (p.stain) addDecal({ type: 'stain', x: p.x, y: p.y, r: p.r * rand(1.1, 2), color: p.color, angle: Math.atan2(p.vy, p.vx), life: 600, max: 600 });
+      if (p.stain) addDecal('stain', p.x, p.y, p.r * rand(1.1, 2), 600, 600, p.color, Math.atan2(p.vy, p.vx));
+      if (_partPool.length < 900) _partPool.push(p);
       continue;
     }
     const baseDrag = p.drag ?? 0.95;
@@ -208,14 +223,16 @@ export function updateParticles(dt) {
   for (let i = 0; i < decals.length; i++) {
     decals[i].life -= dt;
     if (decals[i].life > 0) decals[kept++] = decals[i];
+    else if (_decalPool.length < 120) _decalPool.push(decals[i]);
   }
   decals.length = kept;
 }
 
 export function clearParticles() {
+  for (let i = 0; i < particles.length && _partPool.length < 900; i++) _partPool.push(particles[i]);
+  for (let i = 0; i < decals.length && _decalPool.length < 120; i++) _decalPool.push(decals[i]);
   particles.length = 0;
   decals.length = 0;
-  seenExplosions.clear();
   lastTime = 0;
 }
 
@@ -369,9 +386,9 @@ export function drawParticles() {
   ctx.restore();
 }
 
-// Disparado uma única vez quando uma explosão aparece
+// Disparado uma unica vez quando uma explosao aparece
 function onNewExplosion(e) {
-  addDecal({ type: 'scorch', x: e.x, y: e.y, r: e.r * 0.85, life: 900, max: 900 });
+  addDecal('scorch', e.x, e.y, e.r * 0.85, 900, 900);
   createSparks(e.x, e.y, 22);
   createStoneChips(e.x, e.y, 10, '#4a3a2c');
   createSmoke(e.x, e.y, 9, '#3b3532', Math.max(1, e.r / 70));
@@ -390,11 +407,9 @@ export function drawExplosoes() {
     const sx = e.x - cx, sy = e.y - cy;
     if (sx < -e.r * 1.5 || sx > cw + e.r * 1.5 || sy < -e.r * 1.5 || sy > ch + e.r * 1.5) continue;
 
-    if (drawerActive) {
-      const key = `${Math.round(e.x)},${Math.round(e.y)}`;
-      const last = seenExplosions.get(key);
-      seenExplosions.set(key, now);
-      if (last === undefined || now - last > 500) onNewExplosion(e);
+    if (drawerActive && !e._fxSpawned) {
+      e._fxSpawned = true;
+      onNewExplosion(e);
     }
 
     const maxLife = e.max || e.life || 25;
@@ -450,10 +465,6 @@ export function drawExplosoes() {
       ctx.beginPath(); ctx.arc(sx, sy, e.r * 0.6 * ease, 0, TAU); ctx.stroke();
     }
     ctx.restore();
-  }
-
-  if (seenExplosions.size > 60) {
-    for (const [key, t] of seenExplosions) if (now - t > 500) seenExplosions.delete(key);
   }
 
   for (let i = 0; i < state.toxicClouds.length; i++) {

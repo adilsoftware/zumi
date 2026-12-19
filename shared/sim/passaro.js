@@ -38,6 +38,7 @@ export function criarPassarosSim(ctx) {
     const _obsPertoBuf = [];
     const _bushPertoBuf = [];
     const _floresPertoBuf = [];
+    let _birdTickIdx = 0;
     const _bAtivo = (b) => b.active;
     const _bRaio = (b) => b.r + 3;
     const _bFiltro = (b1, b2) => Boolean(b1.resting) === Boolean(b2.resting);
@@ -250,6 +251,7 @@ export function criarPassarosSim(ctx) {
         const { now, dt, vivos, empurrarDeObstaculos } = env;
       // 🐦 PÁSSAROS (bando, decolagem em cadeia, pouso fora da água, defesa de ninho, flores e colisões)
 const dtS = 0.016 * dt;
+const faseBirdLonge = (_birdTickIdx = (_birdTickIdx + 1) & 3);
 
 let nestByBird = null, nestById = null;
 if (sim.nests.length > 0) {
@@ -640,9 +642,9 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
 
         const chanceAbelha = (noiteDiurna || b.genes?.f1 === 3 || papel === "owl" || papel === "fisher") ? 0 : (b.hp < b.maxHp ? 0.04 * dt : 0.005 * dt);
         if (!b.fishTarget && !b.rabbitTarget && chanceAbelha > 0 && Math.random() < chanceAbelha) {
-          for (let bi = 0; bi < sim.bees.length; bi++) {
-            const bee = sim.bees[bi];
-            if (bee.active && bee.state !== "inside" && Math.hypot(bee.x - b.x, bee.y - b.y) < 220) {
+          for (let bi2 = 0; bi2 < sim.bees.length; bi2++) {
+            const bee = sim.bees[bi2];
+            if (bee.active && bee.state !== "inside" && Math.abs(bee.x - b.x) < 220 && Math.abs(bee.y - b.y) < 220 && Math.hypot(bee.x - b.x, bee.y - b.y) < 220) {
               b.beeTarget = bee; break;
             }
           }
@@ -706,13 +708,15 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
       if (!fugindoAgora && b.stamina < maxStam) b.stamina = Math.min(maxStam, b.stamina + 0.25 * dtS);
     }
   } else if (!b.resting) {
+    if (!b.isBaby && dP >= 1200 && (bi & 3) !== faseBirdLonge) continue;
+    const dtLonge = (!b.isBaby && dP >= 1200) ? Math.min(dt * 4, 6) : dt;
     if (meuNinho && Math.hypot(meuNinho.x - b.x, meuNinho.y - b.y) > 120) {
       b.angle = Math.atan2(meuNinho.y - b.y, meuNinho.x - b.x);
-      b.x += Math.cos(b.angle) * (b.maxSpeed * 0.8 * dt);
-      b.y += Math.sin(b.angle) * (b.maxSpeed * 0.8 * dt);
+      b.x += Math.cos(b.angle) * (b.maxSpeed * 0.8 * dtLonge);
+      b.y += Math.sin(b.angle) * (b.maxSpeed * 0.8 * dtLonge);
     } else {
-      b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5 * dt);
-      b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5 * dt);
+      b.x += Math.cos(b.angle) * (b.maxSpeed * 0.5 * dtLonge);
+      b.y += Math.sin(b.angle) * (b.maxSpeed * 0.5 * dtLonge);
     }
   }
 

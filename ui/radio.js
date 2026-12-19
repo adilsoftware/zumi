@@ -46,6 +46,7 @@ function tentarEnviarPingComCooldown(code) {
     return false;
   }
   ultimoEnvioRadioAt = agora;
+  tocarSom(SONS.radio_ping);
   enviarPingTatico(code);
   fecharRadioTatico();
   return true;
@@ -76,6 +77,7 @@ export function abrirRadioTatico(comGamepad = false) {
   state.radioOpen = true;
   actionIdx = 0;
   gpFocoRadio = Boolean(comGamepad);
+  tocarSom(SONS.radio_ping, { vol: 0.65 });
   renderizarRadioTatico();
   panel.style.display = "flex";
 }

@@ -1,42 +1,52 @@
-// 🐝 ABELHAS — coleta de pólen + modo DEFESA da colmeia
+// ABELHAS & VESPAS — coleta de polen, brigas territoriais, ataque a animais e reconstrucao de colmeia
 import { gridNearby } from "../grid.js";
 
 const DEFESA_MS = 8500;
-const MAX_ENXAME = 10;         // abelhas por colmeia durante a defesa (as extras são temporárias)
+const MAX_ENXAME = 10;
 const VEL_ATAQUE = 3.4;
-const RAIO_FOGO = 110;         // fogueira, raio, arbusto/árvore em chamas
-const RAIO_FUMACA = 170;       // fogueira de carvão faz mais fumaça
+const RAIO_FOGO = 110;
+const RAIO_FUMACA = 170;
 const RAIO_TOCHA = 90;
-const VENOM_MAX_STACKS = 3;    // acúmulo máximo do veneno das picadas
+const VENOM_MAX_STACKS = 3;
 const VENOM_DURATION_MS = 3200;
 const VENOM_TICK_MS = 1500;
 const _bushBuf = [];
+const _obsArvoreBuf = [];
 
 export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
     const venoms = new Map();
 
     function criarAbelha(hive, now = Date.now(), temp = false) {
         const wild = Boolean(hive.wild);
+        const wasp = hive.wasp !== undefined ? Boolean(hive.wasp) : false;
         const dentro = !temp && !wild && Math.random() < 0.20;
-        const kind = temp
-            ? (Math.random() < 0.50 ? "guard" : "worker")
-            : (wild ? "worker" : (Math.random() < 0.25 ? "guard" : "worker"));
+        const kind = wasp
+            ? "wasp"
+            : (temp
+                ? (Math.random() < 0.50 ? "guard" : "worker")
+                : (wild ? "worker" : (Math.random() < 0.25 ? "guard" : "worker")));
         const bee = {
             id: "bee_" + (sim.nextEntityId++),
             hiveMapIdx: wild ? -1 : hive.mapIdx,
             wild,
+            wasp,
             hx: hive.x, hy: hive.y,
             x: hive.x + (Math.random() - 0.5) * 24,
             y: hive.y + (Math.random() - 0.5) * 24,
             angle: Math.random() * Math.PI * 2,
-            state: dentro ? "inside" : "foraging", // inside | foraging | returning | defend | flee
-            kind, // worker (1 dano) | guard (2 dano)
+            state: dentro ? "inside" : "foraging", // inside | foraging | returning | defend | flee | fight | rebuild
+            kind,
             insideUntil: dentro ? now + 3000 + Math.random() * 7000 : 0,
             waitUntil: 0,
             visitsLeft: 1 + Math.floor(Math.random() * 3),
             pollen: false,
             target: null,
             temp,
+            rebuilding: false,
+            rebuildTree: null,
+            fightTarget: null,
+            fightUntil: 0,
+            nextBrawlCheckAt: now + 1800 + Math.random() * 2500,
             targetPid: null,
             defendUntil: 0,
             fleeUntil: 0,
@@ -50,13 +60,14 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
 
     function popular() {
         for (const col of sim.colmeias) {
-            const q = 3 + Math.floor(Math.random() * 2);
+            if (col.stage === undefined) col.stage = 2;
+            if (col.wasp === undefined) col.wasp = Math.random() < 0.14;
+            const q = col.wasp ? 2 : (3 + Math.floor(Math.random() * 2));
             for (let k = 0; k < q; k++) criarAbelha(col);
         }
-        // Abelhas silvestres polinizando canteiros de flores e arbustos floridos pelo mapa
         const flores = sim.flores || [];
         const arbs = sim.arbustosFlow || [];
-        const totalWild = 90;
+        const totalWild = 84;
         for (let i = 0; i < totalWild; i++) {
             let fx = null, fy = null;
             if (flores.length > 0 && (arbs.length === 0 || Math.random() < 0.72)) {
@@ -66,13 +77,11 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
                 const ab = arbs[Math.floor(Math.random() * arbs.length)];
                 fx = ab.x; fy = ab.y;
             }
-            if (fx !== null) criarAbelha({ mapIdx: -1, x: fx, y: fy, wild: true });
+            if (fx !== null) criarAbelha({ mapIdx: -1, x: fx, y: fy, wild: true, wasp: Math.random() < 0.08 });
         }
     }
 
-    // Colmeias repõem abelhas devagar se os pássaros comerem algumas (chamado 1x por segundo)
     function repor(now) {
-        // Compacta in-place para evitar alocação de array todo segundo
         let write = 0;
         for (let i = 0; i < sim.bees.length; i++) {
             if (sim.bees[i].active) sim.bees[write++] = sim.bees[i];
@@ -81,18 +90,27 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
 
         for (let ci = 0; ci < sim.colmeias.length; ci++) {
             const col = sim.colmeias[ci];
-            if (sim.destroyedResources[col.mapIdx] || now < (col.nextBeeAt || 0)) continue;
+            if (sim.destroyedResources[col.mapIdx]) continue;
+
+            // Crescimento gradual de colmeias recem-reconstruidas (0 pequena -> 1 media -> 2 adulta)
+            if (col.stage < 2 && col.growAt && now >= col.growAt) {
+                col.stage++;
+                col.growAt = col.stage < 2 ? now + 90000 : 0;
+                emit("hive-grown", { mapIdx: col.mapIdx, stage: col.stage, wasp: Boolean(col.wasp) });
+            }
+
+            if (now < (col.nextBeeAt || 0)) continue;
             col.nextBeeAt = now + 22000;
+            const maxCap = col.stage === 0 ? 1 : (col.stage === 1 ? 2 : 3);
             let perm = 0;
             for (let bi = 0; bi < sim.bees.length; bi++) {
                 const b = sim.bees[bi];
-                if (b.hiveMapIdx === col.mapIdx && !b.temp && ++perm >= 3) break;
+                if (b.hiveMapIdx === col.mapIdx && !b.temp && ++perm >= maxCap) break;
             }
-            if (perm < 3) criarAbelha(col, now);
+            if (perm < maxCap) criarAbelha(col, now);
         }
     }
 
-    // A árvore da colmeia foi golpeada ou derrubada. pid é opcional: sem ele, culpa o jogador mais próximo.
     function agredir(mapIdx, pid = null, now = Date.now()) {
         const col = sim.colmeias.find(c => c.mapIdx === Number(mapIdx));
         if (!col) return false;
@@ -111,44 +129,78 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
 
         let enxame = sim.bees.filter(b => b.active && b.hiveMapIdx === col.mapIdx);
         if (enxame.length === 0) {
-            if (now < (col.emptyUntil || 0)) return false; // enxame esgotado em defesa recente
-            // Abelhas que estavam dentro da colmeia saem para defender (evita colmeia muda se pássaros comeram as externas)
+            if (now < (col.emptyUntil || 0)) return false;
             for (let k = 0; k < 2; k++) enxame.push(criarAbelha(col, now, false));
         }
         const jaDefendia = enxame.some(b => b.state === "defend");
-        // Só convoca reforço quando o ataque começa, para golpes seguidos não repovoarem o enxame
+        const maxSwarm = col.wasp
+            ? (col.stage === 0 ? 3 : (col.stage === 1 ? 4 : 5))
+            : (col.stage === 0 ? 4 : (col.stage === 1 ? 6 : 8));
         if (!jaDefendia) {
-            while (enxame.length < MAX_ENXAME) enxame.push(criarAbelha(col, now, true));
-            emit("bee-swarm", { mapIdx: col.mapIdx, x: col.x, y: col.y, targetId: pid });
+            while (enxame.length < maxSwarm) enxame.push(criarAbelha(col, now, true));
+            emit("bee-swarm", { mapIdx: col.mapIdx, x: col.x, y: col.y, targetId: pid, wasp: Boolean(col.wasp) });
         }
         for (let idx = 0; idx < enxame.length; idx++) {
             const bee = enxame[idx];
-            if (bee.state === "flee") continue;
+            if (bee.state === "flee" || bee.state === "rebuild") continue;
             if (bee.state === "inside") { bee.x = bee.hx; bee.y = bee.hy; }
             bee.state = "defend";
             bee.targetPid = pid;
             bee.defendUntil = now + DEFESA_MS;
-            bee.attackAt = now + idx * 520 + Math.random() * 280; // ataque escalonado realista
+            bee.attackAt = now + (idx % 3) * 140 + Math.random() * 140;
             bee.orbitSign = (idx & 1) ? 1 : -1;
             bee.target = null;
         }
         return true;
     }
 
-    // Árvore derrubada: quem está defendendo continua até o fim; o resto do enxame some junto.
+    // Quando a arvore da colmeia cai: 1 sobrevivente foge para tentar reconstruir nova colmeia pequena
     function aoDerrubarColmeia(mapIdx) {
+        const idx = Number(mapIdx);
+        let sobreviventeEscolhida = false;
         for (const bee of sim.bees) {
-            if (bee.hiveMapIdx !== Number(mapIdx) || bee.state === "defend") continue;
-            bee.active = false;
+            if (bee.hiveMapIdx !== idx) continue;
+            if (bee.state === "defend") {
+                if (!sobreviventeEscolhida && !bee.temp) {
+                    bee.rebuilding = true;
+                    sobreviventeEscolhida = true;
+                }
+                continue;
+            }
+            if (!sobreviventeEscolhida && !bee.temp && bee.state !== "inside") {
+                bee.rebuilding = true;
+                bee.state = "flee";
+                bee.fleeUntil = Date.now() + 2600;
+                bee.fleeAng = Math.random() * Math.PI * 2;
+                sobreviventeEscolhida = true;
+            } else {
+                bee.active = false;
+            }
         }
     }
 
-    // Devolve o fogo/fumaça que está incomodando a abelha (ou null)
+    function acharArvoreParaColmeia(x, y) {
+        const cel = gridNearby(sim.obsGrid, x, y, _obsArvoreBuf);
+        let melhor = null, md = 760;
+        for (let i = 0; i < cel.length; i++) {
+            const o = cel[i];
+            if (o._moved || o.type !== "tree" || sim.destroyedResources[o.mapIdx]) continue;
+            let jaTem = false;
+            for (let ci = 0; ci < sim.colmeias.length; ci++) {
+                if (sim.colmeias[ci].mapIdx === o.mapIdx) { jaTem = true; break; }
+            }
+            if (jaTem) continue;
+            const d = Math.hypot(o.x - x, o.y - y);
+            if (d < md) { md = d; melhor = o; }
+        }
+        return melhor;
+    }
+
     function fogoPerto(bee, alvo, fogueiras) {
         if (alvo && alvo.torchLit && alvo.hasTorch !== false && Math.hypot(bee.x - alvo.x, bee.y - alvo.y) < RAIO_TOCHA) return alvo;
         for (let i = 0; i < fogueiras.length; i++) {
             const f = fogueiras[i];
-            const raio = f.r >= 230 ? RAIO_FUMACA : RAIO_FOGO; // fogueirasTick usa r=230 para carvão
+            const raio = f.r >= 230 ? RAIO_FUMACA : RAIO_FOGO;
             if (Math.abs(bee.x - f.x) < raio && Math.abs(bee.y - f.y) < raio && Math.hypot(bee.x - f.x, bee.y - f.y) < raio) return f;
         }
         for (const idx in sim.burningTrees) {
@@ -175,12 +227,102 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
         return false;
     }
 
+    function tentarPicarAnimal(bee, now) {
+        if (!bee.wasp || now < (bee.stingAt || 0)) return false;
+        for (let i = 0; i < sim.animals.length; i++) {
+            const a = sim.animals[i];
+            if (!a.alive || a.isInHole) continue;
+            const dx = a.x - bee.x, dy = a.y - bee.y;
+            if (Math.abs(dx) < 34 && Math.abs(dy) < 34 && dx * dx + dy * dy < 1156) {
+                bee.stingAt = now + 1800;
+                a.hp -= 5;
+                a.run = true;
+                a.alertUntil = now + 2600;
+                a.alertAngle = Math.atan2(dy, dx);
+                if (a.hp <= 0) {
+                    a.hp = 0; a.alive = false;
+                    emit("entity-killed", { kind: "animal", id: a.id, killerId: null, x: a.x, y: a.y });
+                }
+                return true;
+            }
+        }
+        for (let i = 0; i < sim.jaguars.length; i++) {
+            const j = sim.jaguars[i];
+            if (!j.alive || j.fleeing) continue;
+            const dx = j.x - bee.x, dy = j.y - bee.y;
+            if (Math.abs(dx) < 42 && Math.abs(dy) < 42 && dx * dx + dy * dy < 1764) {
+                bee.stingAt = now + 2400;
+                j.hp = Math.max(1, j.hp - 4);
+                return true;
+            }
+        }
+        return false;
+    }
+
     function tick({ dt, now, fogueiras }) {
         const faseLonge = (_beeTickIdx = (_beeTickIdx + 1) & 3);
         for (let bi = 0; bi < sim.bees.length; bi++) {
             const bee = sim.bees[bi];
             if (!bee.active) continue;
             const destruida = !bee.wild && Boolean(sim.destroyedResources[bee.hiveMapIdx]);
+
+            if (bee.state === "rebuild") {
+                const arv = bee.rebuildTree;
+                if (!arv || sim.destroyedResources[arv.mapIdx]) {
+                    bee.active = false;
+                    continue;
+                }
+                const dA = Math.hypot(arv.x - bee.x, arv.y - bee.y);
+                if (dA < 22) {
+                    const novaCol = {
+                        mapIdx: arv.mapIdx,
+                        x: arv.x, y: arv.y, r: arv.origR || arv.r || 45,
+                        stage: 0, growAt: now + 75000, wasp: bee.wasp, rebuilt: true
+                    };
+                    sim.colmeias.push(novaCol);
+                    bee.hiveMapIdx = novaCol.mapIdx;
+                    bee.hx = novaCol.x; bee.hy = novaCol.y;
+                    bee.rebuilding = false;
+                    bee.rebuildTree = null;
+                    bee.state = "inside";
+                    bee.insideUntil = now + 6000;
+                    emit("hive-created", { mapIdx: novaCol.mapIdx, x: novaCol.x, y: novaCol.y, stage: 0, wasp: bee.wasp });
+                } else {
+                    voar(bee, arv.x, arv.y, 2.5, dt);
+                }
+                continue;
+            }
+
+            if (bee.state === "fight") {
+                const rival = bee.fightTarget;
+                if (!rival || !rival.active || now >= bee.fightUntil) {
+                    bee.fightTarget = null;
+                    bee.state = destruida ? (bee.rebuilding ? "flee" : "returning") : "returning";
+                    continue;
+                }
+                const dF = Math.hypot(rival.x - bee.x, rival.y - bee.y);
+                voar(bee, rival.x, rival.y, VEL_ATAQUE * (bee.wasp ? 1.15 : 1.0), dt);
+                if (dF < 16 && now >= (bee.stingAt || 0)) {
+                    bee.stingAt = now + 650;
+                    if (bee.wasp) {
+                        rival.active = false;
+                        bee.pollen = bee.pollen || rival.pollen;
+                        bee.fightTarget = null;
+                        bee.state = "returning";
+                    } else if (Math.random() < 0.45) {
+                        rival.state = "flee";
+                        rival.fleeUntil = now + 2200;
+                        rival.fleeAng = Math.atan2(rival.y - bee.y, rival.x - bee.x);
+                        bee.fightTarget = null;
+                        bee.state = "returning";
+                    } else {
+                        bee.state = "flee";
+                        bee.fleeUntil = now + 2000;
+                        bee.fleeAng = Math.atan2(bee.y - rival.y, bee.x - rival.x);
+                    }
+                }
+                continue;
+            }
 
             if (bee.state === "defend") {
                 const p = sim.players[bee.targetPid];
@@ -191,56 +333,68 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
                     bee.fleeAng = Math.atan2(bee.y - fogo.y, bee.x - fogo.x) + (Math.random() - 0.5) * 0.6;
                     continue;
                 }
-                // Desiste se o alvo morreu, se abrigou, mergulhou, fugiu longe ou a raiva passou
                 if (!p || p.dead || p.inCabin || now >= bee.defendUntil || isInRiver(p.x, p.y) ||
                     Math.hypot(p.x - bee.hx, p.y - bee.hy) > 900) {
+                    if (destruida && bee.rebuilding) {
+                        const arv = acharArvoreParaColmeia(bee.x, bee.y);
+                        if (arv) { bee.rebuildTree = arv; bee.state = "rebuild"; continue; }
+                    }
                     bee.state = "returning";
                     continue;
                 }
                 const d = Math.hypot(p.x - bee.x, p.y - bee.y);
-                if (now < (bee.attackAt || 0)) {
-                    // Aguarda a vez orbitando visivelmente ao redor do jogador (~62px)
-                    const angOrb = Math.atan2(bee.y - p.y, bee.x - p.x) + 0.055 * (bee.orbitSign || 1) * dt;
-                    voar(bee, p.x + Math.cos(angOrb) * 62, p.y + Math.sin(angOrb) * 62, VEL_ATAQUE, dt);
+                if (now < (bee.attackAt || 0) && d < 120) {
+                    const angOrb = Math.atan2(bee.y - p.y, bee.x - p.x) + 0.065 * (bee.orbitSign || 1) * dt;
+                    voar(bee, p.x + Math.cos(angOrb) * 46, p.y + Math.sin(angOrb) * 46, VEL_ATAQUE * 1.15, dt);
                     continue;
                 }
                 if (d > 20) {
-                    const multTipo = bee.kind === "guard" ? 1.42 : 1.32;
+                    const multTipo = bee.wasp ? 1.42 : (bee.kind === "guard" ? 1.45 : 1.35);
                     voar(bee, p.x, p.y, VEL_ATAQUE * multTipo, dt);
                 }
-                if (d < 26) {
-                    const danoBase = bee.kind === "guard" ? 2 : 1;
-                    emit("take-damage", { targetId: bee.targetPid, damage: danoBase, fromBee: true, stingX: Math.round(bee.x), stingY: Math.round(bee.y) });
-                    // Veneno leve acumulativo da picada (lava na água ou some na cabana)
-                    let v = venoms.get(bee.targetPid);
-                    if (!v) {
-                        v = { stacks: 0, until: 0, nextTick: 0 };
-                        venoms.set(bee.targetPid, v);
-                    }
-                    v.stacks = Math.min(VENOM_MAX_STACKS, v.stacks + 1);
-                    v.until = now + VENOM_DURATION_MS;
-                    if (!v.nextTick || v.nextTick < now) v.nextTick = now + VENOM_TICK_MS;
-
-                    // Operária perde o ferrão com mais frequência (75%); guardiã sobrevive mais (50%)
-                    const chanceMorrer = bee.kind === "guard" ? 0.50 : 0.75;
-                    if (Math.random() < chanceMorrer) {
-                        bee.active = false;
-                        if (!sim.bees.some(o => o.active && o.hiveMapIdx === bee.hiveMapIdx)) {
-                            const colVazia = sim.colmeias.find(c => c.mapIdx === bee.hiveMapIdx);
-                            if (colVazia) colVazia.emptyUntil = now + 45000;
+                if (d < 26 && now >= (bee.stingAt || 0)) {
+                    const danoBase = bee.wasp ? 2 : (bee.kind === "guard" ? 2 : 1);
+                    emit("take-damage", { targetId: bee.targetPid, damage: danoBase, fromBee: true, fromWasp: Boolean(bee.wasp), stingX: Math.round(bee.x), stingY: Math.round(bee.y) });
+                    if (!bee.wasp) {
+                        let v = venoms.get(bee.targetPid);
+                        if (!v) {
+                            v = { stacks: 0, until: 0, nextTick: 0, wasp: false };
+                            venoms.set(bee.targetPid, v);
                         }
+                        v.stacks = Math.min(VENOM_MAX_STACKS, v.stacks + 1);
+                        v.until = now + VENOM_DURATION_MS;
+                        if (!v.nextTick || v.nextTick < now) v.nextTick = now + VENOM_TICK_MS;
+                    }
+
+                    if (bee.wasp) {
+                        bee.stingAt = now + 1250;
+                        bee.attackAt = now + 260;
                     } else {
-                        bee.state = "flee";
-                        bee.fleeUntil = now + 3500;
-                        bee.fleeAng = Math.atan2(bee.y - p.y, bee.x - p.x) + (Math.random() - 0.5) * 0.8;
+                        const chanceMorrer = bee.kind === "guard" ? 0.55 : 0.78;
+                        if (Math.random() < chanceMorrer) {
+                            bee.active = false;
+                            if (!sim.bees.some(o => o.active && o.hiveMapIdx === bee.hiveMapIdx)) {
+                                const colVazia = sim.colmeias.find(c => c.mapIdx === bee.hiveMapIdx);
+                                if (colVazia) colVazia.emptyUntil = now + 45000;
+                            }
+                        } else {
+                            bee.state = "flee";
+                            bee.fleeUntil = now + 3500;
+                            bee.fleeAng = Math.atan2(bee.y - p.y, bee.x - p.x) + (Math.random() - 0.5) * 0.8;
+                        }
                     }
                 }
                 continue;
             }
 
             if (bee.state === "flee") {
-                if (now >= bee.fleeUntil) bee.state = "returning";
-                else {
+                if (now >= bee.fleeUntil) {
+                    if (destruida && bee.rebuilding) {
+                        const arv = acharArvoreParaColmeia(bee.x, bee.y);
+                        if (arv) { bee.rebuildTree = arv; bee.state = "rebuild"; continue; }
+                    }
+                    bee.state = "returning";
+                } else {
                     bee.angle = bee.fleeAng;
                     bee.x += Math.cos(bee.angle) * VEL_ATAQUE * dt;
                     bee.y += Math.sin(bee.angle) * VEL_ATAQUE * dt;
@@ -248,16 +402,49 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
                 continue;
             }
 
-            if (destruida) { bee.active = false; continue; }
+            if (destruida) {
+                if (bee.rebuilding) {
+                    const arv = acharArvoreParaColmeia(bee.x, bee.y);
+                    if (arv) { bee.rebuildTree = arv; bee.state = "rebuild"; continue; }
+                }
+                bee.active = false;
+                continue;
+            }
 
+            const perto = pertoDeJogador(bee.x, bee.y);
             let dtStep = dt;
-            if (!pertoDeJogador(bee.x, bee.y)) {
+            if (!perto) {
                 if ((bi & 3) !== faseLonge) continue;
                 dtStep = Math.min(dt * 4, 6);
+            } else if (bee.state === "foraging") {
+                // Vespas podem picar animais perto e brigar com abelhas de outras colmeias
+                tentarPicarAnimal(bee, now);
+                if (now >= (bee.nextBrawlCheckAt || 0)) {
+                    bee.nextBrawlCheckAt = now + 2200 + Math.random() * 1800;
+                    for (let oi = 0; oi < sim.bees.length; oi++) {
+                        const o = sim.bees[oi];
+                        if (o === bee || !o.active || o.state !== "foraging") continue;
+                        if (o.hiveMapIdx === bee.hiveMapIdx) continue;
+                        if (!bee.wasp && !o.wasp && Math.random() > 0.25) continue; // vespas brigam muito mais
+                        const dxB = o.x - bee.x, dyB = o.y - bee.y;
+                        if (Math.abs(dxB) < 42 && Math.abs(dyB) < 42 && dxB * dxB + dyB * dyB < 1764) {
+                            bee.state = "fight";
+                            bee.fightTarget = o;
+                            bee.fightUntil = now + 3500;
+                            if (!o.wasp && Math.random() < 0.7) {
+                                o.state = "fight";
+                                o.fightTarget = bee;
+                                o.fightUntil = now + 3500;
+                            }
+                            break;
+                        }
+                    }
+                    if (bee.state === "fight") continue;
+                }
             }
 
             if (bee.state === "inside") {
-                if (now >= bee.insideUntil && (sim.isDay || Math.random() < 0.002 * dtStep)) {
+                if (sim.isDay && now >= bee.insideUntil) {
                     bee.state = "foraging";
                     bee.x = bee.hx; bee.y = bee.hy;
                     bee.pollen = false;
@@ -265,6 +452,11 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
                     bee.target = null;
                 }
             } else if (bee.state === "foraging") {
+                if (!sim.isDay && !bee.wild) {
+                    bee.state = "returning";
+                    bee.target = null;
+                    continue;
+                }
                 if (bee.waitUntil > now) {
                     bee.angle += 0.06 * dtStep;
                     continue;
@@ -290,7 +482,7 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
                     bee.target = null;
                     if (bee.visitsLeft <= 0) bee.state = "returning";
                 } else {
-                    voar(bee, bee.target.x, bee.target.y, 2.35, dtStep);
+                    voar(bee, bee.target.x, bee.target.y, bee.wasp ? 2.65 : 2.35, dtStep);
                 }
             } else if (bee.state === "returning") {
                 const dxH = bee.hx - bee.x, dyH = bee.hy - bee.y;
@@ -307,12 +499,11 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
                     bee.pollen = false;
                     bee.insideUntil = now + 4000 + Math.random() * 7000;
                 } else {
-                    voar(bee, bee.hx, bee.hy, 2.55, dtStep);
+                    voar(bee, bee.hx, bee.hy, bee.wasp ? 2.85 : 2.55, dtStep);
                 }
             }
         }
 
-        // Aplica pulsos balanceados do veneno das picadas (1 a 2 de dano conforme acúmulo)
         if (venoms.size > 0) {
             for (const [pid, v] of venoms) {
                 const p = sim.players[pid];
@@ -323,7 +514,7 @@ export function criarAbelhasSim({ sim, emit, isInRiver, acharFloresPerto }) {
                 if (now >= v.nextTick) {
                     v.nextTick = now + VENOM_TICK_MS;
                     const danoVeneno = v.stacks >= 3 ? 2 : 1;
-                    emit("take-damage", { targetId: pid, damage: danoVeneno, fromBee: true, fromBeeVenom: true });
+                    emit("take-damage", { targetId: pid, damage: danoVeneno, fromBee: true, fromBeeVenom: true, fromWasp: Boolean(v.wasp) });
                 }
             }
         }

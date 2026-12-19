@@ -1,23 +1,23 @@
-// 🐆 IA COMPARTILHADA DA ONÇA
+// IA COMPARTILHADA DA ONCA (Onca Comum, Dente-de-Sabre e Pantera Negra Mini-Boss)
 
 export const ONCA = {
-  NEUTRA: true,               // false = ataca se o jogador se aproximar fora dos arbustos (ou se provocada)
-  VER_COELHO: 380,            // distância em que ela percebe um coelho
-  ALCANCE_PULO_COELHO: 200,   // rasteja até esta distância e então pula
-  ALCANCE_PULO_ALVO: 235,     // distância máxima para pular em jogador/zumbi
+  NEUTRA: true,
+  VER_COELHO: 380,
+  ALCANCE_PULO_COELHO: 200,
+  ALCANCE_PULO_ALVO: 235,
   PULO_MAX: 250,
-  PULO_FRAMES: 22,            // duração do voo (~0,37s)
-  AGACHAR_MS: 650,            // aviso visível antes do pulo (dá tempo de desviar)
-  DANO_PULO_COELHO: 95,       // coelho tem 120: sobra pouco e ele quase não se mexe
+  PULO_FRAMES: 22,
+  AGACHAR_MS: 650,
+  DANO_PULO_COELHO: 95,
   DANO_PULO_ZUMBI: 50,
   DANO_PULO_JOGADOR: 18,
-  PIN_MS: 3200,               // quanto tempo ela segura o jogador
-  PIN_MORDIDA_FRAMES: 28,     // intervalo entre mordidas enquanto segura
+  PIN_MS: 3200,
+  PIN_MORDIDA_FRAMES: 28,
   PIN_MORDIDA_DANO: 6,
-  SERIA_MS: 20000,            // quanto tempo fica "séria" depois de provocada
-  PACIENCIA_MS: 8000,         // espera uma brecha (jogador cansado) antes de partir pra cima
-  COOLDOWN_CACA_MS: 25000,    // pausa depois de comer um coelho
-  COOLDOWN_PULO_MS: 9000      // pausa entre pulos em jogador/zumbi
+  SERIA_MS: 20000,
+  PACIENCIA_MS: 8000,
+  COOLDOWN_CACA_MS: 25000,
+  COOLDOWN_PULO_MS: 9000
 };
 
 const PI = Math.PI;
@@ -51,7 +51,7 @@ function acharFilhoteDeMae(jaguars, motherId) {
 
 export function estadoInicialOnca() {
   return {
-    mode: "wander",          // wander | crouch | pounce | recover | serious | pin | finish | feed | flee
+    mode: "wander",
     modeUntil: 0, modeSince: 0, armed: false, armedAt: 0,
     prey: null, preyId: null, leapKind: null, chasePrey: null, chasePid: null,
     huntReadyAt: 0, huntCheckAt: 0, nextPounceAt: 0,
@@ -63,9 +63,9 @@ export function estadoInicialOnca() {
     circleSide: Math.random() < 0.5 ? 1 : -1,
     pinPid: null, pinUntil: 0, pinBiteT: 0,
     leapT: 0, leapDur: 0, leapFromX: 0, leapFromY: 0, leapToX: 0, leapToY: 0, hitDone: false,
-    atk: 0, paw: 1, lp: 0,   // animação: golpe (1 -> 0), pata que ataca (+1/-1) e progresso do pulo
-    fleeing: false, panicChecked: false,
-    furiousUntil: 0, furious: false, lastFishDay: -1,
+    atk: 0, paw: 1, lp: 0,
+    fleeing: false, panicChecked: false, fleeAdrenalineUntil: 0,
+    furiousUntil: 0, furious: false, ultraFurious: false, _ultraRoared: false, lastFishDay: -1,
     inBush: false, shelterBush: null, bushCooldownAt: 0, nextBushRoarAt: 0,
     carryingRabbit: false, providerForId: null, protectBabyId: null,
     fireAvoidUntil: 0, fireDashUntil: 0, fireAwayAng: 0, fireCheckAt: 0, chaseFireCheckAt: 0, fireIgnoreUntil: 0,
@@ -73,12 +73,9 @@ export function estadoInicialOnca() {
   };
 }
 
-// ---------- API pública ----------
-
-// quem = { kind: "player", id } ou { kind: "zombie", ref: zumbi }
 export function ativarFuriaOnca(j, now, durMs = 12000) {
   if (!j || !j.alive || j.fleeing || j.isBaby) return;
-  const eraFuriosa = (j.furiousUntil || 0) > now;
+  const eraFuriosa = (j.furiousUntil || 0) > now || j.furious;
   j.furiousUntil = Math.max(j.furiousUntil || 0, now + durMs);
   j.furious = true;
   j.charging = true;
@@ -97,17 +94,23 @@ export function provocarOnca(j, quem, now) {
   } else if (!(j.provoker && j.provoker.kind === "player" && quem.kind === "zombie")) {
     j.provoker = quem;
   }
-  if (!j.isBaby && quem.kind === "player" && (j.isBlackMiniBoss || j.protectBabyId || j.hp < j.maxHp * 0.38)) {
-    ativarFuriaOnca(j, now, j.protectBabyId ? 14000 : 12000);
+
+  if (!j.isBaby && quem.kind === "player") {
+    if (j.isBlackMiniBoss && j.hp < j.maxHp * 0.50) {
+      ativarFuriaOnca(j, now, 12000);
+    } else if (j.isSabertooth && j.hp < j.maxHp * 0.18) {
+      ativarFuriaOnca(j, now, 10000);
+    } else if (!j.isBlackMiniBoss && !j.isSabertooth && j.protectBabyId) {
+      ativarFuriaOnca(j, now, 14000);
+    }
   }
+
   if (j.mode === "wander" || j.mode === "chase" || j.mode === "alert" || j.mode === "finish" || j.mode === "feed" || j.mode === "go_bush" || j.mode === "bush_rest" || (j.mode === "crouch" && j.leapKind === "rabbit")) {
     j.chasePid = null;
     mudarModo(j, "serious", now);
   }
 }
 
-
-// o jogador se debate: tira tempo da prisão
 export function aliviarPin(j, ms) {
   if (j && j.mode === "pin") j.pinUntil -= ms;
 }
@@ -118,23 +121,21 @@ export function atualizarOnca(j, env) {
   if (j.mode !== "pounce") j.lp = 0;
 
   if (!j.alive || j.fleeing) {
-      j.chasingPlayerId = null;
-    } else if (j.mode === "pin") {
-      j.chasingPlayerId = j.pinPid;
-    } else if ((j.mode === "crouch" || j.mode === "pounce") && j.leapKind === "player") {
-      j.chasingPlayerId = j.preyId;
-    } else if (j.mode === "recover" && (j.leapKind === "player" || (j.provoker && j.provoker.kind === "player" && j.seriousUntil > env.now))) {
-      j.chasingPlayerId = j.leapKind === "player" ? j.preyId : j.provoker.id;
-    } else if (j.mode === "serious" && j.provoker && j.provoker.kind === "player") {
-      j.chasingPlayerId = j.provoker.id;
-    } else if (j.mode === "chase") {
-      j.chasingPlayerId = j.chasePid;
-    } else {
-      j.chasingPlayerId = null;
-    }
+    j.chasingPlayerId = null;
+  } else if (j.mode === "pin") {
+    j.chasingPlayerId = j.pinPid;
+  } else if ((j.mode === "crouch" || j.mode === "pounce") && j.leapKind === "player") {
+    j.chasingPlayerId = j.preyId;
+  } else if (j.mode === "recover" && (j.leapKind === "player" || (j.provoker && j.provoker.kind === "player" && j.seriousUntil > env.now))) {
+    j.chasingPlayerId = j.leapKind === "player" ? j.preyId : j.provoker.id;
+  } else if (j.mode === "serious" && j.provoker && j.provoker.kind === "player") {
+    j.chasingPlayerId = j.provoker.id;
+  } else if (j.mode === "chase") {
+    j.chasingPlayerId = j.chasePid;
+  } else {
+    j.chasingPlayerId = null;
+  }
 }
-
-// ---------- internos ----------
 
 function mudarModo(j, modo, now, ms = 0) {
   if (modo !== "bush_rest") j.inBush = false;
@@ -147,13 +148,45 @@ function mudarModo(j, modo, now, ms = 0) {
 }
 
 function andar(j, ang, vel, env) {
-  const vMult = (j.furiousUntil > env.now) ? 1.12 : 1.0;
+  const vMult = j.ultraFurious ? 1.24 : (j.furious ? (j.isSabertooth ? 1.07 : 1.12) : 1.0);
   const v = (env.emRio(j.x, j.y) ? vel * 0.5 : vel) * vMult;
   j.x += cos(ang) * v * env.dt;
   j.y += sin(ang) * v * env.dt;
 }
 
+// Cortejo e busca ativa por parceiro quando adulto e apto a procriar
 function vagar(j, env, fator = 1) {
+  const listaJ = env.jaguars;
+  if (!j.isBaby && !j.noBreed && !j.fleeing && listaJ && fator >= 0.9) {
+    if (j.courtWith) {
+      const parc = acharOncaViva(listaJ, j.courtWith);
+      if (parc && !parc.fleeing) {
+        const dP = hip(parc.x - j.x, parc.y - j.y);
+        if (dP > 75) {
+          j.angle = atan(parc.y - j.y, parc.x - j.x);
+          andar(j, j.angle, 2.35, env);
+        }
+        return;
+      }
+    } else if (env.now >= (j.mateCooldownAt || 0)) {
+      let melhorP = null, md2 = 950 * 950;
+      for (let i = 0; i < listaJ.length; i++) {
+        const o = listaJ[i];
+        if (!o.alive || o === j || o.isBaby || o.noBreed || o.fleeing || o.sex === j.sex) continue;
+        if (Boolean(o.isSabertooth) !== Boolean(j.isSabertooth)) continue;
+        if (o.mode !== "wander" || o.courtWith || env.now < (o.mateCooldownAt || 0)) continue;
+        const dx = o.x - j.x, dy = o.y - j.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < md2) { md2 = d2; melhorP = o; }
+      }
+      if (melhorP) {
+        j.angle = atan(melhorP.y - j.y, melhorP.x - j.x);
+        andar(j, j.angle, 2.75, env);
+        return;
+      }
+    }
+  }
+
   j.timer -= env.dt / 60;
   if (!(j.timer > 0)) {
     if (j.homeBiome === "cold" && env.noBiomaFrio && !env.noBiomaFrio(j.x, j.y)) {
@@ -168,7 +201,6 @@ function vagar(j, env, fator = 1) {
   andar(j, j.angle, (j.isSabertooth ? 2.85 : 2.5) * fator, env);
 }
 
-// velocidade do alvo em px/frame (para mirar à frente do jogador que corre)
 function rastrear(j, alvo, dt, now) {
   const chave = alvo.id !== undefined ? alvo.id : alvo;
   if (j._lk === chave && now - j._lt < 250 && dt > 0) {
@@ -252,29 +284,61 @@ function tick(j, env) {
   }
   const distP = alvoP ? Math.sqrt(distP2) : Infinity;
 
-  j.furious = !j.fleeing && !j.isBaby && (j.furiousUntil || 0) > now;
-  if (!j.isBaby && !j.fleeing && (j.mode === "serious" || j.mode === "chase") &&
-      (j.hp < j.maxHp * 0.38 || j.isBlackMiniBoss)) {
-    ativarFuriaOnca(j, now, 10000);
+  // Fases de Furia por especie:
+  // Pantera Negra: furia < 50% HP, ultra furia < 10% HP (sem nunca fugir)
+  // Dente-de-Sabre: furia moderada < 18% HP
+  // Onca Comum: sem furia automatica de combate (so protege filhote)
+  if (!j.isBaby && !j.fleeing) {
+    if (j.isBlackMiniBoss) {
+      if ((j.mode === "serious" || j.mode === "chase") && j.hp < j.maxHp * 0.50) {
+        ativarFuriaOnca(j, now, 12000);
+      }
+      j.furious = (j.furiousUntil || 0) > now || j.hp < j.maxHp * 0.50;
+      const eraUltra = j.ultraFurious;
+      j.ultraFurious = j.hp < j.maxHp * 0.10;
+      if (j.ultraFurious) {
+        j.furious = true;
+        j.charging = true;
+        j.fireAvoidUntil = 0;
+        if (!eraUltra && !j._ultraRoared) {
+          j._ultraRoared = true;
+          j._furyRoarPending = true;
+        }
+      }
+    } else if (j.isSabertooth) {
+      if ((j.mode === "serious" || j.mode === "chase") && j.hp < j.maxHp * 0.18) {
+        ativarFuriaOnca(j, now, 10000);
+      }
+      j.furious = (j.furiousUntil || 0) > now;
+      j.ultraFurious = false;
+    } else {
+      j.furious = (j.furiousUntil || 0) > now;
+      j.ultraFurious = false;
+    }
+  } else {
+    j.furious = false;
+    j.ultraFurious = false;
   }
 
-  // pânico (HP < 10%): larga qualquer presa e foge mancando, 20% mais devagar
+  // Panico: Dente-de-Sabre foge com pico de adrenalina antes de mancar; Pantera nunca foge
   if (j.fleeing) {
     if (j.mode === "pin" && j.pinPid != null) acoes.soltarJogador(j.pinPid, j.angle);
     j.pinPid = null;
     j.inBush = false;
     j.shelterBush = null;
     j.furious = false;
+    j.ultraFurious = false;
     j.furiousUntil = 0;
     j.mode = "flee";
     j.isDashing = false;
     j.seriousUntil = 0;
     j.provoker = null;
+    const fatorFuga = (j.isSabertooth && (j.fleeAdrenalineUntil || 0) > now) ? 1.45 : 0.8;
     if (alvoP && distP < 900) {
       j.angle = atan(j.y - alvoP.y, j.x - alvoP.x);
-      andar(j, j.angle, j.speed * 0.8, env);
+      andar(j, j.angle, j.speed * fatorFuga, env);
     } else {
-      vagar(j, env, 0.8);
+      vagar(j, env, fatorFuga);
     }
     return;
   }
@@ -293,7 +357,6 @@ function tick(j, env) {
   if (j.mode === "bush_rest") return tickDescansoArbusto(j, env, alvoP, distP);
   if (j.mode === "deliver_food") return tickEntregarComida(j, env);
 
-  // 🔥 Medo de fogo (no Modo Furioso ela ignora o fogo!)
   if (!j.furious && j.fireAvoidUntil > now) {
     j.angle = j.fireAwayAng;
     const boost = j.fireDashUntil > now ? 1.75 : 1.0;
@@ -313,7 +376,6 @@ function tick(j, env) {
     if (fogoPerto) {
       const perseguindo = (j.mode === "chase" || j.mode === "serious" || (j.mode === "crouch" && j.leapKind === "player"));
       if (perseguindo) {
-        // Perseguindo o player: chance baixa (~18% por checagem) de desistir por causa do fogo
         if (now >= (j.chaseFireCheckAt || 0)) {
           j.chaseFireCheckAt = now + 850;
           if (Math.random() < 0.18) {
@@ -332,7 +394,6 @@ function tick(j, env) {
           }
         }
       } else if (now >= (j.fireCheckAt || 0)) {
-        // Passeando/caçando: chance alta (~78%) de se afastar do fogo
         j.fireCheckAt = now + 700;
         if (Math.random() < 0.78) {
           j.prey = null;
@@ -348,7 +409,7 @@ function tick(j, env) {
   }
 
   if (j.seriousUntil && now > j.seriousUntil) encerrarSerio(j, now);
-  // 🐆 Comportamento do FILHOTE DE ONÇA (Mini-Boss filhote já contra-ataca com buffs menores!)
+
   if (j.isBaby) {
     if (j.seriousUntil && alvoP && !alvoP.inCabin && distP < 300) {
       j.inBush = false;
@@ -395,7 +456,7 @@ function tick(j, env) {
         andar(j, j.angle, Math.min(j.speed, 3.4), env);
       } else {
         j.inBush = true;
-        j.mode = "wander"; // mantém tick de filhote rodando sem travar em bush_rest sem shelterBush
+        j.mode = "wander";
         if (j.hp < j.maxHp) j.hp = Math.min(j.maxHp, j.hp + 0.06 * dt);
       }
       return;
@@ -411,7 +472,7 @@ function tick(j, env) {
     }
     return;
   }
-  // Avanço territorial (Onça Negra Mini-Boss já entra direto para dar o bote ao ver o jogador!)
+
   if (!j.seriousUntil && now >= (j.fireIgnoreUntil || 0) && alvoP && !alvoP.inCabin) {
     const alcMato = (j.furious || j.isBlackMiniBoss) ? 95 : (j.r + (alvoP.r || 20) + 12);
     const contatoMato = alvoP.hidden && distP <= alcMato;
@@ -434,7 +495,6 @@ function tick(j, env) {
   if (j.mode === "serious") return tickSerio(j, env);
 
   const listaJ = env.jaguars || [];
-  // Verifica se família ainda está ativa
   if (j.protectBabyId) {
     const bb = acharOncaViva(listaJ, j.protectBabyId, true);
     if (!bb) j.protectBabyId = null;
@@ -445,7 +505,6 @@ function tick(j, env) {
     if (!mae || !bb) j.providerForId = null;
   }
 
-  // Mãe com filhote: prioriza ir para um arbusto seguro proteger e descansar
   if (j.protectBabyId && !j.isBaby && now >= (j.bushCooldownAt || 0) && env.acharArbusto) {
     const arb = env.acharArbusto(j.x, j.y, 520);
     if (arb) {
@@ -455,9 +514,8 @@ function tick(j, env) {
     }
   }
 
-  // Onça Negra Mini-Boss à noite: caça zumbis apenas para derrotá-los!
   if (j.isBlackMiniBoss && !j.isBaby && env.isDay === false && env.zombies && env.zombies.length > 0) {
-    let zAlvo = null, mdZ2 = 230400; // 480px
+    let zAlvo = null, mdZ2 = 230400;
     for (let zi = 0; zi < env.zombies.length; zi++) {
       const zb = env.zombies[zi];
       if (!zb.active || zb.type === "fire_boss" || zb.type === "blood") continue;
@@ -471,7 +529,6 @@ function tick(j, env) {
     }
   }
 
-  // Dente-de-Sabre na neve ou Onça Negra Mini-Boss (1 peixe por dia)
   const podePescarDia = (j.isSabertooth && now >= j.huntReadyAt) ||
     (j.isBlackMiniBoss && j.lastFishDay !== (env.dayCount || 1));
   if (!j.isBaby && env.fishes && podePescarDia) {
@@ -501,7 +558,6 @@ function tick(j, env) {
     }
   }
 
-  // Provedor (ou onça normal): caça coelho (provedor tem alcance maior para alimentar a família)
   const buscandoParaFamilia = Boolean(j.providerForId);
   if (buscandoParaFamilia || (now >= j.huntReadyAt && now >= (j.huntCheckAt || 0))) {
     const a = acharCoelho(j, env, (buscandoParaFamilia || j.isSabertooth) ? 620 : ONCA.VER_COELHO);
@@ -517,7 +573,7 @@ function tick(j, env) {
       }
     }
   }
-  if (!j.isBaby && !j.providerForId && now >= (j.bushCooldownAt || 0) && env.acharArbusto) {
+  if (!j.isBaby && !j.providerForId && !j.courtWith && now >= (j.bushCooldownAt || 0) && env.acharArbusto) {
     const chanceArb = (j.hp < j.maxHp * 0.85 ? 0.008 : 0.0022) * dt;
     if (Math.random() < chanceArb) {
       const arb = env.acharArbusto(j.x, j.y, 420);
@@ -572,13 +628,11 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
   }
   j.inBush = true;
 
-  // Recupera vida descansando dentro do arbusto
   if (j.hp < j.maxHp) {
     j.hp = Math.min(j.maxHp, j.hp + 0.08 * dt);
     if (j.hp >= j.maxHp * 0.25) { j.fleeing = false; j.panicChecked = false; }
   }
 
-  // Emboscada ao jogador que passar perto do arbusto
   if (alvoP && !alvoP.inCabin) {
     if (distP < 165 && (!alvoP.hidden || distP <= j.r + (alvoP.r || 20) + 12)) {
       j.angle = atan(alvoP.y - j.y, alvoP.x - j.x);
@@ -587,7 +641,7 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
       j.leapKind = "player";
       mudarModo(j, "crouch", now);
       j.armed = true;
-      j.armedAt = now - Math.max(0, ONCA.AGACHAR_MS - 260); // bote rápido de dentro do arbusto!
+      j.armedAt = now - Math.max(0, ONCA.AGACHAR_MS - 260);
       return;
     }
     if (distP < 225 && now >= (j.nextBushRoarAt || 0)) {
@@ -597,7 +651,6 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
     }
   }
 
-  // Emboscada a coelho desprevenido passando perto (se não estiver protegendo filhote, ou bem na porta)
   if (!j.protectBabyId) {
     let coelhoPerto = null, mdC = 175, mdC2 = 30625;
     const rabbits = env.rabbits;
@@ -619,7 +672,6 @@ function tickDescansoArbusto(j, env, alvoP, distP) {
 
   if (now >= j.modeUntil) {
     if (j.protectBabyId) {
-      // Mãe renova o descanso no arbusto enquanto o filhote precisar
       const bb = acharOncaViva(env.jaguars, j.protectBabyId, true);
       if (bb) { j.modeUntil = now + 12000; return; }
       j.protectBabyId = null;
@@ -669,7 +721,6 @@ function tickSerio(j, env) {
 
   const distContato = j.furious ? 95 : (j.r + (alvo.r || 20) + 12);
 
-  // Jogador na cabana ou escondido no arbusto sem contato: ela perde o rastro
   if (kind === "player" && (alvo.inCabin || (alvo.hidden && d > distContato))) {
     j.seriousUntil = Math.min(j.seriousUntil, now + 1000);
     j.charging = false;
@@ -691,7 +742,6 @@ function tickSerio(j, env) {
     }
     return;
   } else {
-    // Se o jogador se aproximou demais (fora dos arbustos), ativa perseguição feroz com dash
     if (!j.charging && (j.furious || j.isBlackMiniBoss || d < 250 || now - j.seriousSince > ONCA.PACIENCIA_MS)) {
       j.charging = true;
     }
@@ -706,7 +756,6 @@ function tickSerio(j, env) {
     if (j.charging) { investir(j, alvo, d, ang, env); return; }
   }
 
-  // cerco: aproxima e gira em volta esperando uma brecha
   if (Math.random() < 0.003 * dt) j.circleSide *= -1;
   if (d > 260) {
     andar(j, ang, j.speed * 0.85, env);
@@ -717,6 +766,7 @@ function tickSerio(j, env) {
     andar(j, a, 2.2, env);
   }
 }
+
 function tickPerseguir(j, env) {
   const { now, dt } = env;
   const alvo = acharJogadorVivo(env.players, j.chasePid);
@@ -737,6 +787,7 @@ function tickPerseguir(j, env) {
   rastrear(j, alvo, dt, now);
   investir(j, alvo, d, ang, env);
 }
+
 function tickAgachar(j, env) {
   const { now, dt } = env;
   const kind = j.leapKind;
@@ -754,8 +805,6 @@ function tickAgachar(j, env) {
 
   if (!j.armed) {
     if (d > alcance) {
-      // Se for coelho ainda não assustado/sem fugir ou presa que não a detectou, fica imóvel na tocaia;
-      // só rasteja se a distância estiver no limite de alcance da caça
       const presaFugindo = (kind === "rabbit" && alvo.run) || (kind === "player" && j.charging);
       if (kind === "rabbit" && !presaFugindo) {
         andar(j, j.angle, 1.35, env);
@@ -768,39 +817,39 @@ function tickAgachar(j, env) {
       }
       return;
     }
-    // Em posição baixa (tocaiando) imóvel até concluir o tempo de preparo do bote
     j.armed = true;
     j.armedAt = now;
   }
-  const agacharMs = (j.furious || j.isBlackMiniBoss) ? 450 : ONCA.AGACHAR_MS;
+  const agacharMs = j.ultraFurious ? 320 : ((j.furious || j.isBlackMiniBoss) ? 450 : ONCA.AGACHAR_MS);
   if (now - j.armedAt >= agacharMs) iniciarPulo(j, alvo, kind, env);
 }
 
-// perdeu a paciência: corre e morde (no Modo Furioso os dashes são bem mais frequentes!)
 function investir(j, alvo, d, ang, env) {
   const { now } = env;
-  const dashInterval = j.furious ? 1100 : 2000;
-  const dashDur = j.furious ? 520 : 400;
+  const dashInterval = j.ultraFurious ? 750 : (j.furious ? (j.isSabertooth ? 1450 : 1100) : 2000);
+  const dashDur = j.ultraFurious ? 580 : (j.furious ? 520 : 400);
   if (now - (j.lastDash || 0) > dashInterval && !j.isDashing) {
     j.isDashing = true; j.lastDash = now; j.dashEndTime = now + dashDur;
   }
   if (j.isDashing && now > j.dashEndTime) j.isDashing = false;
-  if (d > j.r + 18) andar(j, ang, j.isDashing ? j.speed * (j.furious ? 1.9 : 1.8) : j.speed, env);
+  if (d > j.r + 18) {
+    const dashMult = j.ultraFurious ? 2.05 : (j.furious ? (j.isSabertooth ? 1.82 : 1.9) : 1.8);
+    andar(j, ang, j.isDashing ? j.speed * dashMult : j.speed, env);
+  }
   if (d < j.r + (alvo.r || 20) + 2 && j.biteCooldown <= 0) {
-    j.biteCooldown = j.furious ? 40 : 45;
+    j.biteCooldown = j.ultraFurious ? 30 : (j.furious ? 40 : 45);
     j.isDashing = false;
     j.lastDash = now;
     j.atk = 1;
     j.paw *= -1;
-    const danoMordida = (j.isBlackMiniBoss || j.isSabertooth) ? 18 : (j.furious ? 14 : 12);
-    env.acoes.danoJogador(alvo.id, danoMordida, ang, (j.furious || j.isBlackMiniBoss) ? { bleedMs: 2600, fromBlackMiniBoss: Boolean(j.isBlackMiniBoss) } : null);
+    const danoMordida = j.ultraFurious ? 24 : ((j.isBlackMiniBoss || j.isSabertooth) ? 18 : (j.furious ? 14 : 12));
+    env.acoes.danoJogador(alvo.id, danoMordida, ang, (j.furious || j.isBlackMiniBoss) ? { bleedMs: j.ultraFurious ? 3400 : 2600, fromBlackMiniBoss: Boolean(j.isBlackMiniBoss) } : null);
   }
 }
 
 function iniciarPulo(j, alvo, kind, env) {
   let tx = alvo.x, ty = alvo.y;
   if (kind !== "rabbit") {
-    // mira à frente de quem está correndo: quem muda de direção em cima da hora escapa
     const lead = ONCA.PULO_FRAMES * 0.8;
     tx += (j._vx || 0) * lead;
     ty += (j._vy || 0) * lead;
@@ -814,7 +863,7 @@ function iniciarPulo(j, alvo, kind, env) {
   j.leapFromX = j.x; j.leapFromY = j.y;
   j.leapToX = tx; j.leapToY = ty;
   j.leapT = 0;
-  j.leapDur = j.furious ? 18 : ONCA.PULO_FRAMES;
+  j.leapDur = j.ultraFurious ? 15 : (j.furious ? 18 : ONCA.PULO_FRAMES);
   j.hitDone = false;
   j.angle = atan(ty - j.y, tx - j.x);
   mudarModo(j, "pounce", env.now);
@@ -826,7 +875,7 @@ function tickPulo(j, env) {
   const k = Math.min(1, j.leapT / j.leapDur);
   const kind = j.leapKind;
   const alvo = obterAlvo(j, env);
-  if (kind === "rabbit" && alvo) { j.leapToX = alvo.x; j.leapToY = alvo.y; } // coelho: o pulo persegue
+  if (kind === "rabbit" && alvo) { j.leapToX = alvo.x; j.leapToY = alvo.y; }
 
   const e = 1 - (1 - k) * (1 - k);
   const nx = j.leapFromX + (j.leapToX - j.leapFromX) * e;
@@ -841,7 +890,6 @@ function tickPulo(j, env) {
     if (hip(alvo.x - j.x, alvo.y - j.y) < raio) { impacto(j, alvo, kind, env); return; }
   }
   if (k >= 1) {
-    // aterrissou sem acertar: fica zonza um instante
     j.nextPounceAt = now + ONCA.COOLDOWN_PULO_MS;
     if (kind === "rabbit") j.huntReadyAt = now + 5000;
     mudarModo(j, "recover", now, 950);
@@ -854,7 +902,6 @@ function impacto(j, alvo, kind, env) {
   j.atk = 1;
   j.paw *= -1;
   if (kind === "rabbit") {
-    // 8% de chance do coelho escapar do bote sem morrer nem ficar aleijado, continuando a fuga
     if (Math.random() < 0.08) {
       const danoRaspao = alvo.hp > 25 ? 15 : 0;
       if (danoRaspao > 0) acoes.danoCoelho(alvo, danoRaspao);
@@ -873,7 +920,7 @@ function impacto(j, alvo, kind, env) {
 
     acoes.danoCoelho(alvo, j.isSabertooth ? 130 : ONCA.DANO_PULO_COELHO);
     if (alvo.alive) {
-      alvo.crippled = true; // quase não se mexe
+      alvo.crippled = true;
       j.prey = alvo;
       mudarModo(j, "finish", now, 9000);
     } else {
@@ -893,7 +940,7 @@ function impacto(j, alvo, kind, env) {
     mudarModo(j, "recover", now, j.isBlackMiniBoss ? 280 : 500);
   } else {
     j.angle = atan(alvo.y - j.y, alvo.x - j.x);
-    const danoPulo = j.isBlackMiniBoss ? 28 : (j.isSabertooth ? 26 : (j.furious ? 22 : ONCA.DANO_PULO_JOGADOR));
+    const danoPulo = j.ultraFurious ? 34 : (j.isBlackMiniBoss ? 28 : (j.isSabertooth ? 26 : (j.furious ? 22 : ONCA.DANO_PULO_JOGADOR)));
     acoes.danoJogador(alvo.id, danoPulo, j.angle, {
       fromSaber: Boolean(j.isSabertooth || j.furious),
       bleedMs: (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 4800 : 2400,
@@ -902,7 +949,7 @@ function impacto(j, alvo, kind, env) {
     acoes.prenderJogador(alvo.id, j, ONCA.PIN_MS);
     j.pinPid = alvo.id;
     j.pinUntil = now + ONCA.PIN_MS;
-    j.pinBiteT = j.furious ? 18 : ONCA.PIN_MORDIDA_FRAMES;
+    j.pinBiteT = j.ultraFurious ? 14 : (j.furious ? 18 : ONCA.PIN_MORDIDA_FRAMES);
     mudarModo(j, "pin", now);
   }
 }
@@ -916,8 +963,8 @@ function tickPin(j, env) {
       bleedMs: (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 5200 : 2600
     });
     j.pinPid = null;
-    j.nextPounceAt = now + (j.furious ? 4200 : ONCA.COOLDOWN_PULO_MS);
-    j.seriousUntil = Math.max(j.seriousUntil, now + 8000); // continua de olho em quem escapou
+    j.nextPounceAt = now + (j.ultraFurious ? 2800 : (j.furious ? 4200 : ONCA.COOLDOWN_PULO_MS));
+    j.seriousUntil = Math.max(j.seriousUntil, now + 8000);
     j.seriousSince = now;
     j.charging = Boolean(j.furious || j.isBlackMiniBoss);
     mudarModo(j, "recover", now, j.furious ? 500 : 1200);
@@ -927,10 +974,10 @@ function tickPin(j, env) {
   j.y = p.y - sin(j.angle) * 22;
   j.pinBiteT -= dt;
   if (j.pinBiteT <= 0) {
-    j.pinBiteT = j.furious ? 18 : ONCA.PIN_MORDIDA_FRAMES;
+    j.pinBiteT = j.ultraFurious ? 14 : (j.furious ? 18 : ONCA.PIN_MORDIDA_FRAMES);
     j.atk = 1;
     j.paw *= -1;
-    acoes.danoJogador(p.id, (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 9 : ONCA.PIN_MORDIDA_DANO, undefined, j.isBlackMiniBoss ? { fromBlackMiniBoss: true } : null);
+    acoes.danoJogador(p.id, j.ultraFurious ? 12 : ((j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 9 : ONCA.PIN_MORDIDA_DANO), undefined, j.isBlackMiniBoss ? { fromBlackMiniBoss: true } : null);
   }
 }
 

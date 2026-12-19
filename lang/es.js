@@ -29,7 +29,8 @@ export default {
         argentina: "🇦🇷 Argentina (América del Sur)",
         eua: "🇺🇸 Estados Unidos (América del Norte)",
         europa: "🇪🇺 Europa (Alemania)",
-        japao: "🇯🇵 Japón (Asia)"
+        japao: "🇯🇵 Japón (Asia)",
+        private: "Sala Privada con Amigos"
       },
       news: {
         newBadge: "NUEVO",
@@ -323,46 +324,46 @@ export default {
       clanTagReserved: "¡Esa etiqueta está reservada! Elige otra."
     },
     manual: {
-      mobileControlsTitle: "📱 CONTROLES TÁCTILES",
+      mobileControlsTitle: "CONTROLES TÁCTILES",
       mobileControls: [
-        "<b>Andar:</b> Stick del lado izquierdo (usa <b>ANDAR/CORRER</b> a la derecha de la barra para correr).",
-        "<b>Apuntar, Atacar y Pescar:</b> Stick del lado derecho. Para pescar, toca el agua con la Caña y haz clic al ritmo cuando piquen.",
-        "<b>Botones Rápidos:</b> <b>SOLTAR</b> tira objetos al suelo; <b>ANTORCHA</b> y <b>ABRIGO</b> se equipan en el cuerpo y liberan la mano.",
-        "<b>Construir:</b> Selecciona la estructura en la barra inferior y da un toque rápido. Usa 🔄 para girar cercas y portones."
+        "<b>Andar:</b> Stick izquierdo (usa <b>ANDAR/CORRER</b> junto a la barra para correr).",
+        "<b>Apuntar, Atacar y Pescar:</b> Stick derecho. Usa la <b>Caña de Pescar</b> cerca del agua y toca al ritmo cuando piquen.",
+        "<b>Botones Rápidos:</b> <b>SOLTAR</b> tira objetos al suelo; <b>ANTORCHA</b> y <b>ABRIGO</b> se equipan en el cuerpo liberando la mano.",
+        "<b>Construir:</b> Selecciona la estructura en la barra inferior y toca para colocarla. Usa el botón de girar en cercas y portones."
       ],
-      mobileSurvivalTitle: "🌳 SUPERVIVENCIA Y NOVEDADES",
+      mobileSurvivalTitle: "SUPERVIVENCIA",
       mobileSurvival: [
-        "<b>Clanes (🛡️):</b> Crea un grupo o pide unirte. ¡Los aliados aparecen en el minimapa, comparten localizadores de base y atraviesan portones!",
-        "<b>Lápida:</b> Al morir, tus objetos quedan guardados en la lápida durante 4 minutos.",
-        "<b>Invierno y Nieve:</b> Usa la <b>Fogata de Carbón</b> y el <b>Abrigo de Jaguar</b> en el bioma frío; extrae <b>Diamantes</b> para el mejor equipo.",
-        "<b>Noche y Tormentas:</b> Cuidado con los <b>Zombis Curanderos</b>, las mutaciones, los rayos y el raro <b>Zombi de Fuego (Jefe)</b>."
+        "<b>Primeros Pasos:</b> Recoge ramas, madera y frutas, y fabrica una fogata o antorcha antes del anochecer.",
+        "<b>Pesca y Cultivo:</b> ¡Los peces esquivan flechas! Crea una <b>Caña de Pescar</b> para pescar y usa la <b>Azada</b> para plantar.",
+        "<b>Base, Clanes y Lápida:</b> Crea o únete a un Clan, protege tu zona con <b>Cabaña</b>, <b>Cama</b> y <b>Cofre</b>; la lápida guarda objetos 4 min.",
+        "<b>Biomas y Noche:</b> Prepara abrigo y mejores fogatas antes de explorar la nieve, el pantano y la oscuridad."
       ],
-      keyboardTitle: "⌨️ TECLADO Y RATÓN",
+      keyboardTitle: "TECLADO Y RATÓN",
       keys: {
         move: "Movimiento", run: "Correr (gasta energía)", craftInv: "Abrir Creación / Inventario",
-        hotbar: "Cambiar objeto de la barra rápida", use: "Comer / ponerse el abrigo",
-        drop: "Soltar 1 o toda la casilla", equip: "Equipar Antorcha / Abrigo de Jaguar",
-        rotate: "Girar Cerca / Portón", clanChat: "Clanes / Chat rápido",
+        hotbar: "Cambiar objeto de la barra", use: "Comer / ponerse el abrigo",
+        drop: "Soltar 1 o toda la casilla", equip: "Equipar Antorcha / Abrigo",
+        rotate: "Girar Cerca / Portón", clanChat: "Clanes / Chat · [T] Radio Táctica",
         arrows: "Flechas", rightClick: "Clic Der."
       },
-      tipsTitle: "💡 CONSEJOS DE SUPERVIVENCIA",
+      tipsTitle: "CONSEJOS DE SUPERVIVENCIA",
       tips: [
-        "<b>Clanes y Base:</b> Los aliados aparecen en el minimapa, no sufren fuego amigo, ven tus <b>Localizadores de Base</b> y abren tus <b>Portones</b>.",
-        "<b>Refugio y Lápida:</b> La <b>Cabaña</b> protege de zombis y frío; la <b>Cama</b> guarda tu reaparición; la <b>Lápida</b> conserva tu botín 4 min después de morir.",
-        "<b>Pesca y Cultivo:</b> Pesca en el minijuego de tensión (¡cuidado con los peces depredadores!) y usa la <b>Azada</b> con frutas para plantar.",
-        "<b>Sigilo:</b> Los arbustos ocultan tu nombre y despistan a jaguares y zombis."
+        "<b>Clanes y Base:</b> Los aliados se ven en el minimapa, sin fuego amigo, ven tus marcadores y abren tus portones.",
+        "<b>Refugio y Lápida:</b> La <b>Cabaña</b> protege de lluvia y frío; la <b>Cama</b> guarda reaparición; la <b>Lápida</b> conserva tu botín 4 min.",
+        "<b>Pesca y Cultivo:</b> Usa la <b>Caña de Pescar</b> (¡los peces esquivan flechas!) y planta frutas con la <b>Azada</b>.",
+        "<b>Sigilo:</b> Los arbustos ocultan tu nombre y despistan amenazas."
       ],
-      toolsTitle: "🛠️ HERRAMIENTAS E INVIERNO",
+      toolsTitle: "HERRAMIENTAS Y PROGRESO",
       tools: [
-        "Madera → <b style=\"color:#9e9e9e\">Piedra</b> → <b style=\"color:#cfd8dc\">Hierro</b> → <b style=\"color:#f1c40f\">Oro</b> → <b style=\"color:#00e5ff\">Diamante</b>.",
-        "<b>4 Martillos de Reparación:</b> Reconstruye cercas, portones y cabañas dañados.",
-        "<b>Bioma de Nieve:</b> Fabrica el <b>Abrigo de Jaguar</b> y la <b>Fogata de Carbón</b> para resistir el frío intenso y las manadas de lobos."
+        "Evoluciona: Madera → <b style=\"color:#9e9e9e\">Piedra</b> → <b style=\"color:#cfd8dc\">Hierro</b> → <b style=\"color:#f1c40f\">Oro</b> → <b style=\"color:#00e5ff\">Diamante</b>.",
+        "<b>Martillos de Reparación:</b> Reconstruye cercas, portones y cabañas dañados.",
+        "<b>Frío y Pantano:</b> Haz el <b>Abrigo de Jaguar</b> y la <b>Fogata de Carbón</b> para el Norte; ten cuidado con la fauna del pantano."
       ],
-      dangersTitle: "🌙 NOCHE, TORMENTAS Y PELIGROS",
+      dangersTitle: "NOCHE, CLIMA Y PELIGROS",
       dangers: [
-        "Cada noche tiene una <b>fase lunar</b>; en la Luna de Sangre aparece un jefe gigante.",
-        "<b>Zombis Especiales:</b> Explosivos, Brutos, Corredores, Escupidores, Líderes y <b>Curanderos</b> (lanzan pociones curativas).",
-        "<b>Tormentas:</b> Los rayos incendian árboles/arbustos y pueden invocar al <b>Zombi de Fuego (Jefe)</b>."
+        "Cada noche trae una <b>fase lunar</b> distinta; mantén luz y calor cerca.",
+        "<b>Hordas Nocturnas:</b> Los zombis varían en velocidad, fuerza y tácticas; observa cómo actúa cada uno.",
+        "<b>Naturaleza Viva:</b> Los animales reaccionan ante ti y defienden su manada o territorio. ¡Descubre el resto explorando!"
       ]
     }
   },
@@ -475,11 +476,17 @@ export default {
     fire: "Moriste quemado.",
     radiation: "No resististe la radiación.",
     jaguar: "Te devoró un jaguar.",
+    sabertooth: "Fuiste desgarrado por un Diente de Sable.",
     black_miniboss: "Fuiste desgarrado por la Pantera Negra.",
     caiman: "Te devoró un caimán.",
+    albino_caiman: "Fuiste despedazado por el Caimán Albino Gigante.",
+    capybara: "Fuiste derribado por el cabezazo del capibara líder.",
+    poison_frog: "Sucumbiste al veneno mortal de la rana del pantano.",
     wolf: "Te abatió una manada de lobos.",
+    lone_wolf: "Fuiste cazado por el Lobo Veterano Marcado.",
     fish: "Un pez depredador te atrapó.",
     bee: "Fuiste picado hasta la muerte por abejas.",
+    wasp: "Sucumbiste ante el enjambre de avispas venenosas.",
     toxic: "Sucumbiste al veneno tóxico.",
     zombie: "Te devoraron los zombis.",
     zombie_explosive: "Un zombi explosivo te hizo volar por los aires.",

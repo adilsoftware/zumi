@@ -477,6 +477,7 @@ export function setLayoutAtivo(layout) {
 }
 
 export function pontoEmAgua(layout, x, y) {
+    if (pontoEmRioCongelado(layout, x, y)) return false;
     const aguas = layout.aguas;
     for (let i = 0; i < aguas.length; i++) {
         const a = aguas[i];

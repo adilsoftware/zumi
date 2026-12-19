@@ -379,10 +379,12 @@ function montarMatilhas(wolves, env, matilhas, tocas) {
             alfa = melhorFallback;
             if (!alfa.isAlpha) {
                 alfa.isAlpha = true;
-                alfa.r = 22;
-                alfa.maxHp = 260;
-                alfa.hp = alfa.hpAnt = Math.min(260, alfa.hp + 40);
-                alfa.speed = 3.45;
+                const szA = alfa.genes?.sz || 1;
+                const spA = alfa.genes?.sp || 1;
+                alfa.r = Math.round((alfa.loneSurvivor ? 25 : 22) * Math.max(0.88, Math.min(1.25, szA)));
+                alfa.maxHp = Math.round(260 * (0.85 + (szA - 0.85) * 0.9)) + (alfa.loneGrowLevel || 0) * 45;
+                alfa.hp = alfa.hpAnt = Math.min(alfa.maxHp, alfa.hp + 40);
+                alfa.speed = 3.45 * spA * (alfa.honored ? 1.08 : 1.0);
             }
             m.alfaId = alfa.id;
             if (perdeuAlfa && m.alvo) reagrupar(m, now);
@@ -515,8 +517,12 @@ function planejar(m, wolves, env, estado) {
         }
     }
     const ativos = _ativosBuf;
-    // Na defesa da toca com filhotes presentes, a matilha perde o medo de fogo/tocha
-    m.corajosa = m.defendendoFilhotes || (perto >= LOBO_CFG.vantagemPorDefensor * Math.max(1, defensores));
+    let temHonrado = false;
+    for (let i = 0; i < ativos.length; i++) {
+        if (ativos[i].loneSurvivor || ativos[i].honored) { temHonrado = true; break; }
+    }
+    // Na defesa da toca ou com um Veterano Honrado na matilha, perde o medo mais facilmente
+    m.corajosa = m.defendendoFilhotes || (perto >= Math.max(2, LOBO_CFG.vantagemPorDefensor - (temHonrado ? 1 : 0)) * Math.max(1, defensores));
 
     if (!m.defendendoFilhotes && m.danoRecente > m.hpMax * 0.28) reagrupar(m, now);
 
@@ -558,7 +564,9 @@ function morder(w, alvo, dano, env, furia = false) {
     w.biteCooldown = furia ? (w.isAlpha ? 34 : 42) : (w.isAlpha ? 44 : 52);
     w.atk = 1;
     w.paw *= -1;
-    env.acoes.danoJogador(alvo.id, dano + (furia ? 3 : 0), atan(alvo.y - w.y, alvo.x - w.x));
+    const ehVeterano = Boolean(w.loneSurvivor || w.honored);
+    const bonusVeterano = w.loneSurvivor ? 2 + (w.loneGrowLevel || 0) * 2 : 0;
+    env.acoes.danoJogador(alvo.id, dano + (furia ? 3 : 0) + bonusVeterano, atan(alvo.y - w.y, alvo.x - w.x), ehVeterano);
     w.packAlertUntil = Math.max(w.packAlertUntil, env.now + 10000);
 }
 
@@ -794,7 +802,7 @@ export function atualizarLobos(wolves, env) {
     rastrearJogadores(players, dt, now, estado.rastros);
     montarMatilhas(wolves, env, estado.matilhas, tocas);
 
-    // 1. Temporizadores e fuga individual (com filhotes na toca, adultos lutam até quase o fim)
+    // 1. Temporizadores, fuga individual e evolucao rara do Lobo Sobrevivente Solitario
     for (let i = 0; i < wolves.length; i++) {
         const w = wolves[i];
         if (!w.alive) continue;
@@ -805,11 +813,68 @@ export function atualizarLobos(wolves, env) {
         if (w.atk > 0) w.atk = Math.max(0, w.atk - 0.09 * dt);
         if (w.isPup) continue;
         const m = estado.matilhas.get(w.packId);
-        const limFuga = (m && m.temFilhotes && m.alvo) ? 0.05 : 0.14;
+        const sozinho = Boolean(m && m.membros.length === 1 && m.filhotes.length === 0);
+
+        if (sozinho && !w.loneChecked && w.mode === "flee") {
+            if (!w.loneFleeSince) w.loneFleeSince = now;
+            if (now - w.loneFleeSince >= 16000) {
+                w.loneChecked = true;
+                if (rand() < 0.22) {
+                    w.loneSurvivor = true;
+                    w.loneGrowLevel = 0;
+                    w.nextLoneGrowAt = now + 20000;
+                    if (!w.genes) w.genes = { b: "#607d8b", s: "#cfd8dc", pt: 0, f1: 0, f2: 0, ey: "#ffd54f", sz: 1.0, sp: 1.0 };
+                    w.genes.sc = 1;
+                }
+            }
+        } else if (!sozinho) {
+            w.loneFleeSince = 0;
+        }
+
+        if (w.loneSurvivor) {
+            if ((w.loneGrowLevel || 0) < 3 && now >= (w.nextLoneGrowAt || 0)) {
+                w.loneGrowLevel = (w.loneGrowLevel || 0) + 1;
+                w.nextLoneGrowAt = now + 24000;
+                if (!w.genes) w.genes = { b: "#607d8b", s: "#cfd8dc", pt: 0, f1: 0, f2: 0, ey: "#ffab00", sz: 1.0, sp: 1.0 };
+                w.genes.sz = Number(Math.min(1.36, (w.genes.sz || 1.0) + 0.08).toFixed(2));
+                w.genes.sc = w.loneGrowLevel;
+                w.r = Math.min(27, Math.round(w.r + 1.5));
+                w.maxHp += 55;
+                w.hp = w.hpAnt = Math.min(w.maxHp, w.hp + 55);
+                w.speed *= 1.05;
+            }
+            // Se esta sozinho e encontra outra matilha viva, junta-se como veterano honrado
+            if (sozinho && w.mode === "patrol") {
+                for (let j = 0; j < wolves.length; j++) {
+                    const o = wolves[j];
+                    if (o === w || !o.alive || o.isPup || o.packId === w.packId) continue;
+                    const dx = o.x - w.x, dy = o.y - w.y;
+                    if (dx * dx + dy * dy < 1050 * 1050) {
+                        w.packId = o.packId;
+                        w.honored = true;
+                        w.isAlpha = false;
+                        if (w.genes) w.genes.hn = 1;
+                        break;
+                    }
+                }
+            }
+        }
+
+        const limFuga = w.loneSurvivor ? 0.06 : ((m && m.temFilhotes && m.alvo) ? 0.05 : 0.14);
         if (w.hp < w.maxHp * limFuga) {
             w.mode = "flee";
             cancelarBote(w);
         } else if (w.mode === "flee" && w.hp >= w.maxHp * 0.30) {
+            if (sozinho && !w.loneChecked) {
+                w.loneChecked = true;
+                if (rand() < 0.22) {
+                    w.loneSurvivor = true;
+                    w.loneGrowLevel = 0;
+                    w.nextLoneGrowAt = now + 20000;
+                    if (!w.genes) w.genes = { b: "#607d8b", s: "#cfd8dc", pt: 0, f1: 0, f2: 0, ey: "#ffd54f", sz: 1.0, sp: 1.0 };
+                    w.genes.sc = 1;
+                }
+            }
             w.mode = "patrol";
         }
     }

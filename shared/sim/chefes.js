@@ -6,6 +6,8 @@ const MS_POR_FRAME = 1000 / 60;
 const VEL_INVESTIDA = 11;
 const DUR_INVESTIDA = 34;
 
+const _estAreaBuf = [];
+
 export function criarChefesSim({ sim, emit, isInRiver, estruturasPerto, danoEstrutura, ESTRUTURAS_BLOQUEIO, invocar }) {
     let proxDanoFogo = 0;
 
@@ -33,11 +35,15 @@ export function criarChefesSim({ sim, emit, isInRiver, estruturasPerto, danoEstr
             if (fogo) payload.isFireHit = true;
             emit("take-damage", payload);
         }
-        const lista = estruturasPerto(x, y, r + 40).slice(); // copia: destruir pode mexer no mundo
-        for (let i = 0; i < lista.length; i++) {
-            const st = lista[i];
+        const perto = estruturasPerto(x, y, r + 40);
+        _estAreaBuf.length = 0;
+        for (let i = 0; i < perto.length; i++) _estAreaBuf.push(perto[i]);
+        const r2 = r * r;
+        for (let i = 0; i < _estAreaBuf.length; i++) {
+            const st = _estAreaBuf[i];
             if (ESTRUTURAS_BLOQUEIO.has(st.type) || st.type === "cabin" || st.type === "bed") {
-                if (Math.hypot(st.x - x, st.y - y) < r) danoEstrutura(st, danoEst);
+                const dx = st.x - x, dy = st.y - y;
+                if (dx * dx + dy * dy < r2) danoEstrutura(st, danoEst);
             }
         }
     }
@@ -50,7 +56,9 @@ export function criarChefesSim({ sim, emit, isInRiver, estruturasPerto, danoEstr
 
     function iniciarInvestida(z, alvo, frames) {
         const ang = Math.atan2(alvo.y - z.y, alvo.x - z.x);
-        z.cast = { kind: "charge", etapa: "aviso", t: frames, ang, acertados: new Set(), rastro: 0 };
+        if (!z._chargeSet) z._chargeSet = new Set();
+        else z._chargeSet.clear();
+        z.cast = { kind: "charge", etapa: "aviso", t: frames, ang, acertados: z._chargeSet, rastro: 0 };
         z.angle = ang;
         avisar(z, "charge", frames, { angle: ang, length: VEL_INVESTIDA * DUR_INVESTIDA, width: z.r * 2 });
     }
@@ -78,9 +86,10 @@ export function criarChefesSim({ sim, emit, isInRiver, estruturasPerto, danoEstr
         const perto = estruturasPerto(z.x, z.y, 120);
         for (let i = 0; i < perto.length; i++) {
             const st = perto[i];
-            if (!sim.structures[st.id] || !ESTRUTURAS_BLOQUEIO.has(st.type)) continue;
+            if (!sim.structures[st.id]) continue;
+            if (!ESTRUTURAS_BLOQUEIO.has(st.type) && st.type !== "cabin" && st.type !== "bed") continue;
             if (Math.hypot(st.x - z.x, st.y - z.y) < z.r + (st.r || 24)) {
-                danoEstrutura(st, 60); // a investida para na parede, mas arrebenta ela
+                danoEstrutura(st, 60);
                 c.t = 0;
                 break;
             }
@@ -136,9 +145,9 @@ export function criarChefesSim({ sim, emit, isInRiver, estruturasPerto, danoEstr
             return true;
         }
 
-        if (!veJogador || !alvoP || alvoP.inCabin) return false;
+        if (!veJogador || !alvoP) return false;
         const raioNova = fase === 3 ? 210 : 170;
-        if (fase >= 2 && !(z.cdNova > 0) && dist < raioNova - 20) {
+        if ((fase >= 2 || alvoP.inCabin) && !(z.cdNova > 0) && dist < raioNova - 10) {
             z.cast = { kind: "nova", t: 60, r: raioNova };
             avisar(z, "nova", 60, { r: raioNova });
             return true;
@@ -150,9 +159,15 @@ export function criarChefesSim({ sim, emit, isInRiver, estruturasPerto, danoEstr
         return false;
     }
 
-    // ── 🩸 GIGANTE DE SANGUE ───────────────────────────────────────────
+    // ── GIGANTE DE SANGUE ───────────────────────────────────────────
     function tickGigante(z, { dt, vivos, alvoP, dist, veJogador }) {
-        const furia = z.hp < z.maxHp * 0.5 ? 0.7 : 1; // abaixo de 50% usa as habilidades mais vezes
+        const emFuria = z.hp < z.maxHp * 0.5;
+        if (emFuria && (z.fase || 1) < 2) {
+            z.fase = 2;
+            z.speed *= 1.15;
+            emit("boss-phase", { id: z.id, fase: 2, x: Math.round(z.x), y: Math.round(z.y) });
+        }
+        const furia = emFuria ? 0.7 : 1;
         if (z.cdPisao > 0) z.cdPisao -= dt;
         if (z.cdPedra > 0) z.cdPedra -= dt;
 
@@ -200,15 +215,23 @@ export function criarChefesSim({ sim, emit, isInRiver, estruturasPerto, danoEstr
         return tickGigante(z, info);
     }
 
-    // Fogo deixado pelos chefes fere o jogador (no máximo 1 vez a cada 0,5 s, mesmo com zonas sobrepostas)
+    // Fogo deixado pelos chefes fere o jogador (no maximo 1 vez a cada 0,5 s, mesmo com zonas sobrepostas)
     function tickFogo(now, vivos) {
         if (now < proxDanoFogo || sim.fireZones.length === 0) return;
         proxDanoFogo = now + 500;
+        const fzs = sim.fireZones;
         for (let i = 0; i < vivos.length; i++) {
             const [pid, p] = vivos[i];
             if (p.inCabin) continue;
-            if (sim.fireZones.some(fz => fz.isBoss && Math.hypot(p.x - fz.x, p.y - fz.y) < fz.r + 14)) {
-                emit("take-damage", { targetId: pid, damage: 5, fromZombie: true, isFireHit: true });
+            for (let k = 0; k < fzs.length; k++) {
+                const fz = fzs[k];
+                if (!fz.isBoss) continue;
+                const lim = fz.r + 14;
+                const dx = p.x - fz.x, dy = p.y - fz.y;
+                if (Math.abs(dx) < lim && Math.abs(dy) < lim && dx * dx + dy * dy < lim * lim) {
+                    emit("take-damage", { targetId: pid, damage: 5, fromZombie: true, isFireHit: true });
+                    break;
+                }
             }
         }
     }

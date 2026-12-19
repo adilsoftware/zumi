@@ -36,6 +36,178 @@ const _navEntry = (typeof performance !== "undefined" && performance.getEntriesB
     ? performance.getEntriesByType("navigation")[0] : null;
 const _ehReloadPagina = Boolean(_navEntry && _navEntry.type === "reload");
 let _consumiuReloadPagina = false;
+let salaAtual = null;            // sala (serverId) a que as entidades em memória pertencem
+
+// ===================== QUALIDADE DA REDE (ping, perda, jitter) =====================
+// Tudo aqui usa estruturas fixas: nenhuma alocação por quadro (Pi 3 / celular).
+const PING_INTERVALO_MS = 3000;
+const PING_TIMEOUT_MS = 2500;
+const JANELA_PERDA = 20;                 // últimas 20 sondas (~60 s)
+const ESCALA_MIN = 1;
+const ESCALA_MAX = 3.5;
+
+const net = {
+    rtt: 0,                // última medição (ms)
+    rttSuave: 0,           // média móvel do RTT (ms)
+    rttJitter: 0,          // variação média do RTT (ms)
+    perda: 0,              // 0..1 nas últimas JANELA_PERDA sondas
+    temResposta: false,    // o servidor já respondeu alguma sonda? (servidor antigo não responde)
+    qualidade: "offline",  // "boa" | "media" | "ruim" | "offline"
+    snapMed: 50,           // intervalo médio entre snapshots de entidades (ms)
+    snapJitter: 0,         // variação desse intervalo (ms)
+    escalaAlvo: 1,         // quanto "esticar" a suavização (1 = rede perfeita)
+    escalaAtual: 1,
+    versao: 0              // sobe a cada mudança visível (cache do texto do placar)
+};
+const _janelaPerda = new Uint8Array(JANELA_PERDA);
+let _janelaIdx = 0;
+let _janelaN = 0;
+let _janelaPerdidos = 0;
+let _pingSeq = 0;
+let _pingTimer = null;
+let _ultimoSnapAt = 0;
+let _snapPendente = false;
+let _ruimConsecutivo = 0;
+let _ultimoAvisoRuimAt = 0;
+
+// t() devolve a própria chave quando falta tradução: usa o texto padrão (pt) nesse caso
+function tOr(key, fallback, params) {
+    const s = t(key, params);
+    if (s !== key) return s;
+    if (!params) return fallback;
+    let out = fallback;
+    for (const k in params) out = out.replace("{" + k + "}", params[k]);
+    return out;
+}
+
+function recalcularQualidadeRede() {
+    if (!net.temResposta) {
+        net.qualidade = online() ? "media" : "offline";
+    } else {
+        const r = net.rttSuave;
+        let q = r < 80 ? 0 : (r < 160 ? 1 : 2);
+        if (net.perda >= 0.25) q = 2;
+        else if (net.perda >= 0.1 && q < 1) q = 1;
+        net.qualidade = q === 0 ? "boa" : (q === 1 ? "media" : "ruim");
+    }
+    // quanto pior a rede, mais lenta (e suave) a aproximação das entidades
+    const jit = Math.max(net.snapJitter, net.rttJitter);
+    const efetivo = net.snapMed + 2 * jit + (net.temResposta ? Math.max(0, net.rttSuave - 100) * 0.25 : 0);
+    const alvo = efetivo / 60;
+    net.escalaAlvo = alvo < ESCALA_MIN ? ESCALA_MIN : (alvo > ESCALA_MAX ? ESCALA_MAX : alvo);
+    net.versao++;
+}
+
+function resetarStatsRede() {
+    net.rtt = 0; net.rttSuave = 0; net.rttJitter = 0; net.perda = 0;
+    net.temResposta = false;
+    net.snapMed = 50; net.snapJitter = 0;
+    net.escalaAlvo = 1; net.escalaAtual = 1;
+    _janelaPerda.fill(0);
+    _janelaIdx = 0; _janelaN = 0; _janelaPerdidos = 0;
+    _ultimoSnapAt = 0;
+    _ruimConsecutivo = 0;
+    net.qualidade = online() ? "media" : "offline";
+    net.versao++;
+}
+
+function registrarAmostraPerda(perdeu) {
+    const v = perdeu ? 1 : 0;
+    if (_janelaN === JANELA_PERDA) _janelaPerdidos -= _janelaPerda[_janelaIdx];
+    else _janelaN++;
+    _janelaPerda[_janelaIdx] = v;
+    _janelaPerdidos += v;
+    _janelaIdx = (_janelaIdx + 1) % JANELA_PERDA;
+    net.perda = _janelaPerdidos / _janelaN;
+}
+
+function avisarRedeInstavel() {
+    const agora = performance.now();
+    if (agora - _ultimoAvisoRuimAt < 60000) return;
+    _ultimoAvisoRuimAt = agora;
+    hintSystem.show(tOr("ui.alerts.unstableConnection", "Conexão instável: os movimentos podem parecer mais lentos."), "alert");
+}
+
+// Chamado a cada snapshot de entidades: mede o ritmo real da rede sem precisar do servidor
+function registrarSnapshotRede() {
+    const agora = performance.now();
+    if (_ultimoSnapAt > 0) {
+        const gap = agora - _ultimoSnapAt;
+        if (gap < 2000) {
+            const dev = Math.abs(gap - net.snapMed);
+            net.snapMed += (gap - net.snapMed) * 0.08;
+            net.snapJitter += (dev - net.snapJitter) * 0.08;
+            const jit = Math.max(net.snapJitter, net.rttJitter);
+            net.escalaAlvo = Math.min(ESCALA_MAX, Math.max(ESCALA_MIN, (net.snapMed + 2 * jit) / 60));
+        }
+    }
+    _ultimoSnapAt = agora;
+}
+
+function enviarPingRede() {
+    if (!online()) return;
+    if (typeof document !== "undefined" && document.hidden) return; // aba em segundo plano: timers do navegador atrasam e dariam perda falsa
+    const sock = socket;
+    const seq = ++_pingSeq;
+    const t0 = performance.now();
+    sock.timeout(PING_TIMEOUT_MS).emit("latency-ping", seq, (err) => {
+        if (socket !== sock || !sock.connected) return;
+        if (err) {
+            if (typeof document !== "undefined" && document.hidden) return;
+            registrarAmostraPerda(true);
+            if (net.temResposta) {
+                recalcularQualidadeRede();
+                if (net.qualidade === "ruim" && ++_ruimConsecutivo >= 2) avisarRedeInstavel();
+            }
+            return;
+        }
+        const rtt = performance.now() - t0;
+        net.rtt = rtt;
+        if (!net.temResposta) {
+            net.temResposta = true;
+            net.rttSuave = rtt;
+        } else {
+            net.rttJitter += (Math.abs(rtt - net.rttSuave) - net.rttJitter) * 0.25;
+            net.rttSuave += (rtt - net.rttSuave) * 0.3;
+        }
+        registrarAmostraPerda(false);
+        recalcularQualidadeRede();
+        if (net.qualidade !== "ruim") _ruimConsecutivo = 0;
+        else if (++_ruimConsecutivo >= 2) avisarRedeInstavel();
+    });
+}
+
+function iniciarPingRede() {
+    pararPingRede();
+    resetarStatsRede();
+    setTimeout(enviarPingRede, 400);
+    _pingTimer = setInterval(enviarPingRede, PING_INTERVALO_MS);
+}
+
+function pararPingRede() {
+    if (_pingTimer !== null) {
+        clearInterval(_pingTimer);
+        _pingTimer = null;
+    }
+}
+
+// Leitura para outros módulos (HUD, simEvents.js...). Não modificar o objeto retornado.
+export function getNetStats() {
+    return net;
+}
+export function getEscalaInterpolacaoRede() {
+    return net.escalaAtual;
+}
+
+if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) return;
+        // voltou para a aba: tudo que ficou parado deve "pular" para o estado real, sem deslizar
+        _snapPendente = true;
+        _ultimoSnapAt = 0;
+        if (online()) setTimeout(enviarPingRede, 300);
+    });
+}
 
 function online() {
     return Boolean(socket && socket.connected);
@@ -380,6 +552,7 @@ function aplicarCamposRede(item, s, lista) {
     if (s.st !== undefined) item.isSabertooth = Boolean(s.st);
     if (s.mb !== undefined) item.isBlackMiniBoss = Boolean(s.mb);
     if (s.fr !== undefined) item.furious = Boolean(s.fr);
+    if (s.uf !== undefined) item.ultraFurious = Boolean(s.uf);
     if (s.bv !== undefined) item.biomeVariant = s.bv;
     if (s.em !== undefined) item.em = s.em;
 }
@@ -421,6 +594,7 @@ const criarOnca = (s) => ({
     isSabertooth: Boolean(s.st),
     isBlackMiniBoss: Boolean(s.mb),
     furious: Boolean(s.fr),
+    ultraFurious: Boolean(s.uf),
     genes: s.gn ?? null
 });
 const criarAnimal = (s) => ({
@@ -473,11 +647,21 @@ export function sincronizarEntidadesRede(ent) {
     }
 }
 
-function lerpPos(e, fator) {
+// Constantes de tempo (em quadros de 60 FPS). Com rede perfeita equivalem aos antigos 0.28 / 0.36 por quadro.
+const TAU_ENTIDADES = 3.04;
+const TAU_JOGADORES = 2.26;
+const SNAP_DIST2 = 90000;      // 300 px: acima disso é teleporte legítimo (respawn, caverna...)
+
+// Fator independente de FPS: 1 - e^(-dt/tau). Com ping alto o tau cresce e o movimento fica mais suave.
+function fatorSuave(tau, dt) {
+    return 1 - Math.exp(-dt / tau);
+}
+
+function lerpPos(e, fator, snap2) {
     if (e.targetX === undefined) return;
     const dx = e.targetX - e.x;
     const dy = e.targetY - e.y;
-    if (dx * dx + dy * dy > 90000) {
+    if (dx * dx + dy * dy > snap2) {
         e.x = e.targetX;
         e.y = e.targetY;
     } else {
@@ -486,33 +670,97 @@ function lerpPos(e, fator) {
     }
 }
 
-function lerpLista(lista, fator) {
+function lerpAngulo(e, fator) {
+    if (e.targetAngle === undefined) return;
+    let diff = e.targetAngle - (e.angle || 0);
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    e.angle = (e.angle || 0) + diff * fator;
+}
+
+function lerpLista(lista, fator, fatorAng, snap2) {
     for (let i = 0; i < lista.length; i++) {
         const e = lista[i];
-        lerpPos(e, fator);
-        if (e.targetAngle !== undefined) {
-            let diff = e.targetAngle - (e.angle || 0);
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            e.angle = (e.angle || 0) + diff * Math.min(0.9, fator * 1.35);
+        lerpPos(e, fator, snap2);
+        lerpAngulo(e, fatorAng);
+    }
+}
+
+function snapLista(lista) {
+    for (let i = 0; i < lista.length; i++) {
+        const e = lista[i];
+        if (e.targetX === undefined) continue;
+        e.x = e.targetX;
+        e.y = e.targetY;
+        if (e.targetAngle !== undefined) e.angle = e.targetAngle;
+    }
+}
+
+// Leva tudo direto para o último estado conhecido (volta da aba, travada longa, reconexão)
+export function snapEntidadesRede() {
+    snapLista(state.zombies);
+    snapLista(state.wolves);
+    snapLista(jaguars);
+    snapLista(state.animals);
+    if (state.pocoes) {
+        for (let i = 0; i < state.pocoes.length; i++) {
+            const pc = state.pocoes[i];
+            if (pc.targetX !== undefined) { pc.x = pc.targetX; pc.y = pc.targetY; }
+            if (pc.targetH !== undefined) pc.h = pc.targetH;
+            if (pc.targetK !== undefined) pc.k = pc.targetK;
         }
     }
+    for (const id in otherPlayers) {
+        const op = otherPlayers[id];
+        if (op.targetX === undefined) continue;
+        op.x = op.targetX;
+        op.y = op.targetY;
+        if (op.targetAngle !== undefined) op.angle = op.targetAngle;
+    }
+}
+
+// Remove tudo o que a rede mantém na memória: evita "fantasmas" de outra sala ou de antes de uma queda
+export function limparEntidadesRede() {
+    state.zombies.length = 0;
+    state.wolves.length = 0;
+    jaguars.length = 0;
+    state.animals.length = 0;
+    if (state.pocoes) state.pocoes.length = 0;
+    for (let i = arrows.length - 1; i >= 0; i--) {
+        if (arrows[i].isRemote) arrows.splice(i, 1);
+    }
+    for (const id in otherPlayers) delete otherPlayers[id];
+    _syncPorId.clear();
+    _ultimoSnapAt = 0;
+}
+
+function limparEntidadesSeRede() {
+    if (state.isMultiplayer || state.isSpectatingMenu) limparEntidadesRede();
 }
 
 export function interpolarEntidadesRede(dt) {
     if (!state.isMultiplayer && !state.isSpectatingMenu) return;
+    // a escala muda devagar para a suavização nunca "pular" quando o Wi-Fi oscila
+    net.escalaAtual += (net.escalaAlvo - net.escalaAtual) * Math.min(1, 0.04 * dt);
+    if (_snapPendente || dt > 8) {
+        _snapPendente = false;
+        snapEntidadesRede();
+    }
     interpolarFauna(dt);
 
-    const f = Math.min(0.88, 0.28 * dt);
-    lerpLista(state.zombies, f);
-    lerpLista(state.wolves, f);
-    lerpLista(jaguars, f);
-    lerpLista(state.animals, f);
+    const esc = net.escalaAtual;
+    const snap2 = SNAP_DIST2 * esc * esc;
+    const f = fatorSuave(TAU_ENTIDADES * esc, dt);
+    const fAng = Math.min(0.9, f * 1.35);
+    lerpLista(state.zombies, f, fAng, snap2);
+    lerpLista(state.wolves, f, fAng, snap2);
+    lerpLista(jaguars, f, fAng, snap2);
+    lerpLista(state.animals, f, fAng, snap2);
     if (state.pocoes) {
         for (let i = 0; i < state.pocoes.length; i++) {
             const pc = state.pocoes[i];
             if (pc.fase === "voo") {
-                lerpPos(pc, f);
+                lerpPos(pc, f, snap2);
                 if (pc.targetH !== undefined) pc.h += (pc.targetH - (pc.h || 0)) * f;
             } else if (pc.targetK !== undefined) {
                 pc.k += (pc.targetK - (pc.k || 0)) * f;
@@ -520,18 +768,13 @@ export function interpolarEntidadesRede(dt) {
         }
     }
 
-    const fp = Math.min(0.95, 0.36 * dt);
+    const fp = fatorSuave(TAU_JOGADORES * esc, dt);
     for (const id in otherPlayers) {
         const op = otherPlayers[id];
         if (op.chatTimer > 0) op.chatTimer -= dt;
         if (op.hitTimer > 0) op.hitTimer = Math.max(0, op.hitTimer - dt);
-        lerpPos(op, fp);
-        if (op.targetAngle !== undefined) {
-            let diff = op.targetAngle - (op.angle || 0);
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            op.angle = (op.angle || 0) + diff * fp;
-        }
+        lerpPos(op, fp, snap2);
+        lerpAngulo(op, fp);
     }
 }
 
@@ -561,11 +804,18 @@ function soltarInterfaceDeRede() {
 
 // Desliga os ouvintes ANTES de desconectar: saída proposital não é "conexão perdida"
 function encerrarSocket() {
-    if (!socket) return;
+    pararPingRede();
+    if (!socket) {
+        net.qualidade = "offline";
+        net.versao++;
+        return;
+    }
     socket.off();
     socket.disconnect();
     socket = null;
     ultimoSocketId = null;
+    net.qualidade = "offline";
+    net.versao++;
 }
 
 function anexarOuvintesSocket(sock) {
@@ -587,6 +837,7 @@ function anexarOuvintesSocket(sock) {
     sock.on("connect", () => {
         ultimoSocketId = sock.id;
         console.log("🟢 CONECTADO AO MULTIPLAYER! ID:", sock.id);
+        iniciarPingRede();
         if (pendingJoin) {
             pendingJoin.sessionToken = getSessionToken(); // não reaproveita a sessão de quem já morreu
             sock.emit("join-server", pendingJoin);
@@ -597,7 +848,12 @@ function anexarOuvintesSocket(sock) {
 
     sock.on("disconnect", (reason) => {
         // Sem isso os outros jogadores ficam congelados e os pedidos de clã travam em "Pedido enviado"
+        // Sem servidor não há quem mova zumbis/animais: manter os últimos seriam fantasmas congelados
+        limparEntidadesSeRede();
         for (const id in otherPlayers) delete otherPlayers[id];
+        pararPingRede();
+        net.qualidade = "offline";
+        net.versao++;
         pendingClanRequests.clear();
         limparToastsCla();
 
@@ -643,6 +899,9 @@ function anexarOuvintesSocket(sock) {
         jaEntrouNoMundo = true;
         _consumiuReloadPagina = true;
         quedasPeloServidor = 0;
+        // Começa do zero: o servidor reenvia as entidades; nada da sala/sessão anterior pode sobrar
+        limparEntidadesRede();
+        _snapPendente = true;
         if (onWorldInitCallback) {
             onWorldInitCallback({ ...data, isReconnect: ehReconexao });
         }
@@ -698,7 +957,10 @@ function anexarOuvintesSocket(sock) {
     });
 
     sock.on("entities-update", (ent) => {
-        if (state.isMultiplayer || state.isSpectatingMenu) sincronizarEntidadesRede(ent);
+        if (state.isMultiplayer || state.isSpectatingMenu) {
+            registrarSnapshotRede();
+            sincronizarEntidadesRede(ent);
+        }
     });
 
     sock.on("arrow-shot", (a) => {
@@ -857,6 +1119,12 @@ export function conectarMultiplayer(joinInfo = {}, onWorldInit = null, onServerF
         estavaDesconectado = false;
         for (const id in otherPlayers) delete otherPlayers[id];
     }
+    // Trocou de sala (ou veio do modo espectador de outra sala): entidades antigas seriam fantasmas
+    if (salaAtual !== serverId) {
+        limparEntidadesSeRede();
+        _snapPendente = true;
+    }
+    salaAtual = serverId;
     quedasPeloServidor = 0;
     pendingJoin = {
         serverId,
@@ -1034,9 +1302,11 @@ export function limparSessaoSalva() {
 
 export function desconectarMultiplayer() {
     if (socket && state.isMultiplayer && state.isGameStarted && !player.dead) soltarInterfaceDeRede();
+    limparEntidadesSeRede(); // antes de zerar as flags: depende de isMultiplayer / isSpectatingMenu
     encerrarSocket();
     for (const id in otherPlayers) delete otherPlayers[id];
     state.pocoes = [];
+    salaAtual = null;
     pendingClanRequests.clear();
     limparToastsCla();
     state.clans = [];
@@ -1071,6 +1341,11 @@ export function conectarEspectadorMenu(serverId = "brasil", onSpectateInit = nul
     onSpectateInitCallback = onSpectateInit;
     state.spectateServerId = serverId;
     for (const id in otherPlayers) delete otherPlayers[id];
+    if (salaAtual !== serverId) {
+        limparEntidadesSeRede();
+        _snapPendente = true;
+    }
+    salaAtual = serverId;
 
     const url = getServerUrl(serverId);
     if (online() && url === urlAtual) {
@@ -1194,6 +1469,45 @@ export function desenharOutroJogador(ctx, camX, camY, p) {
         desenharBalaoFala(ctx, screenX, screenY - 54, balaoTxt);
     }
 }
+const COR_QUALIDADE = { boa: "#2ecc71", media: "#f1c40f", ruim: "#e74c3c", offline: "#7f8c8d" };
+const _pingUI = { versao: -1, lang: "", pingTxt: "-- ms", perdaTxt: "", barras: 0, cor: COR_QUALIDADE.offline, pingW: 0 };
+
+// Linha discreta no rodapé do placar: barras de sinal + "42 ms" e, se houver, "% de perda"
+function desenharPingNoPlacar(ctx, x, y, w, h, lang) {
+    if (_pingUI.versao !== net.versao || _pingUI.lang !== lang) {
+        _pingUI.versao = net.versao;
+        _pingUI.lang = lang;
+        const on = net.qualidade !== "offline" && net.temResposta;
+        _pingUI.pingTxt = on ? `${Math.round(net.rttSuave)} ms` : "-- ms";
+        _pingUI.perdaTxt = (on && net.perda > 0)
+            ? tOr("ui.scoreboard.packetLoss", "{pct}% perda", { pct: Math.round(net.perda * 100) })
+            : "";
+        _pingUI.cor = COR_QUALIDADE[net.qualidade] || COR_QUALIDADE.offline;
+        _pingUI.barras = !on ? 0 : (net.qualidade === "boa" ? 3 : (net.qualidade === "media" ? 2 : 1));
+    }
+    const cy = y + h / 2;
+    ctx.save();
+    ctx.globalAlpha *= 0.85;
+    // ícone de sinal desenhado (3 barras)
+    const bx = x + 12;
+    for (let i = 0; i < 3; i++) {
+        const bh = 3 + i * 2.5;
+        ctx.fillStyle = i < _pingUI.barras ? _pingUI.cor : "rgba(255, 255, 255, 0.18)";
+        ctx.fillRect(bx + i * 4, cy + 4.5 - bh, 3, bh);
+    }
+    ctx.font = "bold 10px Arial";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = _pingUI.cor;
+    ctx.fillText(_pingUI.pingTxt, x + 28, cy + 0.5);
+    if (_pingUI.perdaTxt) {
+        ctx.textAlign = "right";
+        ctx.fillStyle = net.perda >= 0.25 ? "#e74c3c" : "#f1c40f";
+        ctx.fillText(_pingUI.perdaTxt, x + w - 10, cy + 0.5);
+    }
+    ctx.restore();
+}
+
 export function desenharOutrosJogadores(ctx, camX, camY) {
     if (!canvas || !state.isGameStarted || player.dead) return;
 
@@ -1224,11 +1538,12 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
     const temCodigoPrivado = Boolean(state.roomCode);
     const boxW = 224;
     const boxX = canvas.width - boxW - (isMobile ? 15 : 6);
-    const boxY = isMobile ? (canvas.width < 1240 ? 236 : 172) : 165;
+    const boxY = isMobile ? (canvas.width < 1240 ? 286 : 212) : 165;
     const rowH = 22;
     const headerH = 28;
     const extraH = temCodigoPrivado ? 22 : 0;
-    const boxH = headerH + extraH + ranking.length * rowH + 8;
+    const pingH = 16;
+    const boxH = headerH + extraH + ranking.length * rowH + 8 + pingH;
 
     if (!state._scoreboardRect) state._scoreboardRect = { x: 0, y: 0, w: 0, h: 0 };
     state._scoreboardRect.x = boxX;
@@ -1374,6 +1689,8 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
         ctx.textAlign = "center";
         ctx.fillText(entry._diaTxt, dx + dw / 2, midY + 0.5);
     }
+    desenharPingNoPlacar(ctx, boxX, boxY + boxH - pingH, boxW, pingH, langAtual);
+
     ctx.textBaseline = "alphabetic";
     ctx.globalAlpha = 1;
     for (let i = state.chatMessages.length - 1; i >= 0; i--) {
@@ -1387,7 +1704,7 @@ export function desenharOutrosJogadores(ctx, camX, camY) {
         const hotbarLeft = (canvas.width - (7 * 75 + 6 * 12)) * 0.5;
         const maxChatW = isMobile ? Math.min(300, canvas.width - 40) : Math.max(220, Math.min(320, hotbarLeft - 36));
         const bottomY = canvas.height - (isMobile ? 105 : 36);
-        const topLimitY = isMobile ? 242 : 422;
+        const topLimitY = isMobile ? 254 : 422;
         const lineH = 18;
 
         ctx.font = "bold 12.5px Arial";

@@ -122,10 +122,13 @@ export function criarCoelhosSim(ctx) {
     }
 
     function tocaMaisPerto(x, y, max) {
-        let melhor = null, md = max;
-        for (const t of sim.tocas) {
-            const d = Math.hypot(t.x - x, t.y - y);
-            if (d < md) { md = d; melhor = t; }
+        let melhor = null, md2 = max * max;
+        for (let i = 0; i < sim.tocas.length; i++) {
+            const t = sim.tocas[i];
+            const dx = t.x - x, dy = t.y - y;
+            if (Math.abs(dx) >= max || Math.abs(dy) >= max) continue;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < md2) { md2 = d2; melhor = t; }
         }
         return melhor;
     }
@@ -212,17 +215,18 @@ export function criarCoelhosSim(ctx) {
 
     function acharLocalCavarPertoArbusto(ax, ay) {
         if (Math.random() >= 0.80 || sim.arbustos.length === 0) return null;
-        let candidatos = [];
+        let arb = null, vistos = 0;
         for (let i = 0; i < sim.arbustos.length; i++) {
             const b = sim.arbustos[i];
-            const d = Math.hypot(b.x - ax, b.y - ay);
-            if (d < 460 && !tocaMaisPerto(b.x, b.y, 320)) {
-                candidatos.push(b);
-                if (candidatos.length >= 8) break;
+            const dx = b.x - ax, dy = b.y - ay;
+            if (Math.abs(dx) >= 460 || Math.abs(dy) >= 460) continue;
+            if (dx * dx + dy * dy < 211600 && !tocaMaisPerto(b.x, b.y, 320)) {
+                vistos++;
+                if (Math.random() * vistos < 1) arb = b;
+                if (vistos >= 8) break;
             }
         }
-        if (candidatos.length === 0) return null;
-        const arb = candidatos[Math.floor(Math.random() * candidatos.length)];
+        if (!arb) return null;
         for (let t = 0; t < 6; t++) {
             const ang = Math.random() * Math.PI * 2;
             const dist = (arb.r || 40) + 22;

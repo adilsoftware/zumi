@@ -174,17 +174,19 @@ export function criarZumbisSim(ctx) {
         return null;
     }
 
-    const _diasBuf = [];
     function getDiaMaioria() {
-        _diasBuf.length = 0;
+        let soma = 0, n = 0, maxD = 1;
         for (const pid in sim.players) {
             const p = sim.players[pid];
-            if (p && !p.dead) _diasBuf.push(Math.max(1, Number(p.daysSurvived) || 1));
+            if (!p || p.dead) continue;
+            const d = Math.max(1, Number(p.daysSurvived) || 1);
+            soma += d;
+            n++;
+            if (d > maxD) maxD = d;
         }
-        if (_diasBuf.length === 0) return Math.max(1, sim.dayCount || 1);
-        _diasBuf.sort((a, b) => a - b);
-        const mid = (_diasBuf.length - 1) >> 1;
-        return Math.max(1, Math.min(sim.dayCount || 1, _diasBuf[mid]));
+        if (n === 0) return 1;
+        const media = soma / n;
+        return Math.max(1, Math.round(media * 0.7 + maxD * 0.3));
     }
 
     function calcMaxZumbis() {
@@ -324,6 +326,9 @@ export function criarZumbisSim(ctx) {
             else if (bv === "water") { z.hp = 220; z.maxHp = 220; z.speed = 2.45; }
             else if (bv === "desert") { z.hp = 210; z.maxHp = 210; z.speed = 2.85; }
             else { z.hp = 240; z.maxHp = 240; z.speed = 2.45; }
+        }
+        if (z.emergeUntil > 0) {
+            emit("fauna-event", { ev: "zumbi_emerge", x: Math.round(x), y: Math.round(y) });
         }
         if (forcedPos && forcedPos.summonerId) {
             z.summonerId = forcedPos.summonerId;
@@ -508,7 +513,12 @@ export function criarZumbisSim(ctx) {
                 const qtdLado = lado === 1 ? ladoPos++ : ladoNeg++;
                 off = lado * DESVIOS_FLANCO[qtdLado % DESVIOS_FLANCO.length];
             }
-            o.ordem = { pid, base, off, ate: now + 5000 };
+            if (!o._ordemObj) o._ordemObj = { pid: "", base: 0, off: 0, ate: 0 };
+            o._ordemObj.pid = pid;
+            o._ordemObj.base = base;
+            o._ordemObj.off = off;
+            o._ordemObj.ate = now + 5000;
+            o.ordem = o._ordemObj;
             o.ordemLivreEm = now + 8000;
         }
         if (_flancoNovosBuf.length > 0) {
@@ -584,9 +594,9 @@ export function criarZumbisSim(ctx) {
         }
     }
 
-    // 🔥 Raio pode invocar o Boss Zumbi de Fogo
+    // Raio pode invocar o Boss Zumbi de Fogo apenas apos 5 dias sobrevividos (igual a Lua de Sangue)
     function tentarBossDeRaio(rx, ry, vivos, jaPerto = null) {
-        // 🔥 Chance aumentada em raios perto de jogadores, respeitando o teto MAX_FIRE_BOSS
+        if (getDiaMaioria() < 5) return;
         const pertoDeJogador = jaPerto !== null
             ? jaPerto
             : vivos.some(([, p]) => Math.hypot(p.x - rx, p.y - ry) < 2200);
@@ -698,7 +708,7 @@ export function criarZumbisSim(ctx) {
                 z.bushIgnora = false;
             }
 
-            const veJogador = Boolean(alvoP && dist <= TWO_SCREENS && !(alvoP.inCabin && z.type !== "blood") && !ignoraPeloMato);
+            const veJogador = Boolean(alvoP && dist <= TWO_SCREENS && !(alvoP.inCabin && z.type !== "blood" && z.type !== "fire_boss") && !ignoraPeloMato);
 
             let presaFera = null, presaKind = null;
             if (z.alertJaguarId && now < z.alertUntil) {
@@ -795,7 +805,10 @@ export function criarZumbisSim(ctx) {
                     }
                     if (estPerto) { alvoX = estPerto.x; alvoY = estPerto.y; }
                 }
-                z.angle = Math.atan2(alvoY - z.y, alvoX - z.x);
+                const lequeZ = (!ordem && z.type !== "spitter" && z.type !== "blood" && z.type !== "fire_boss" && dist > 125 && dist < 320)
+                    ? (((zi % 3) - 1) * 0.14)
+                    : 0;
+                z.angle = Math.atan2(alvoY - z.y, alvoX - z.x) + lequeZ;
             } else {
                 vagando = true;
                 if (z.huntsAnimals) {
@@ -826,8 +839,14 @@ export function criarZumbisSim(ctx) {
             }
 
             const distAlvo = Math.hypot(alvoX - z.x, alvoY - z.y);
-            const spitterParado = (!vagando && z.type === "spitter" && distAlvo < 420 && !isBurning && spitterTemVisaoLivre(z.x, z.y, alvoX, alvoY));
-            const moveMult = (vagando && !perseguindoCoelho) ? 0.55 : 1.0;
+            let spitterParado = false;
+            if (!vagando && z.type === "spitter" && distAlvo < 420 && !isBurning) {
+                if (z.spitTimer <= 10 || ((zi + Math.floor(now * 0.02)) & 7) === 0) {
+                    z._spitVis = spitterTemVisaoLivre(z.x, z.y, alvoX, alvoY);
+                }
+                spitterParado = Boolean(z._spitVis);
+            }
+            const moveMult = (vagando && !perseguindoCoelho) ? 0.55 : ((z.type === "bomber" && z.fuse > 0) ? 1.18 : 1.0);
 
             let moveMultDash = 1.0;
             let moveAng = z.angle;
@@ -1090,6 +1109,13 @@ export function criarZumbisSim(ctx) {
         }
         sim.zombies.length = zw;
         atualizarPocoes(sim.pocoes, sim.zombies, now);
+        for (let pi = 0; pi < sim.pocoes.length; pi++) {
+            const pc = sim.pocoes[pi];
+            if (pc.recemEstourou) {
+                pc.recemEstourou = false;
+                emit("fauna-event", { ev: "pocao_quebra", x: Math.round(pc.x), y: Math.round(pc.y) });
+            }
+        }
     }
 
     // 🐆 Colisão e combate entre uma onça e os zumbis

@@ -325,7 +325,7 @@ export function alternarCasaco() {
     } else {
         player.coat = "winter_coat";
         hintSystem.show(t("ui.alerts.coatEquipped"), "tip");
-        tocarSom(SONS.compra);
+        tocarSom(SONS.casaco_vestir);
     }
     return true;
 }
@@ -502,6 +502,7 @@ export function colocarEstruturaBase(tipo, x, y, fromNetwork = false, netObj = n
 
     if (!fromNetwork) {
         createParticles(x, y, "#8d6e63", 8, 1.0);
+        if (SONS.construir_madeira) tocarSom(SONS.construir_madeira, { x, y });
         enviarEstrutura(obj);
     }
     return obj;
@@ -573,6 +574,9 @@ export function shootArrowCharged(charge) {
         x: player.x, y: player.y, angle: player.angle,
         vx, vy, maxDist, damage
     });
+    if (!state.isMultiplayer) {
+        enviarEvento("arrow-dodge", { x: player.x, y: player.y, vx, vy });
+    }
     gastarDoInventario("arrow", 1); // Gasta a flecha real da mochila!
     contarFlechas();
     tocarSom(SONS.arco);
@@ -637,11 +641,17 @@ function usarItem(index) {
 export function tentarComerFruta() {
     const item = player.slots[state.activeSlot];
     if (item && COMIDAS[item.id]) {
-        player.eatingItem = item.id;
+        const idComida = item.id;
+        player.eatingItem = idComida;
         player.isLastFruit = (item.count <= 1);
         player.eatAnim = 40;
         usarItem(state.activeSlot);
-        tocarSom(SONS.comer);
+        const somComer = (idComida === "blueberry" || idComida === "grape")
+            ? SONS.comer_mirtilo
+            : (idComida === "honeycomb"
+                ? SONS.comer_mel
+                : ((idComida === "apple" || idComida === "pepper" || idComida === "coconut") ? SONS.comer_crocante : SONS.comer));
+        tocarSom(somComer);
     }
 }
 export function gastarDoInventario(itemId, quantidade) {

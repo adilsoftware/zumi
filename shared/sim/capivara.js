@@ -37,7 +37,7 @@ export const CAP = {
 
 // Estados
 const PASTAR = 0, ANDAR = 1, VIGIAR = 2, ALERTA = 3, FUGIR = 4, MERGULHAR = 5,
-    BEBER = 6, BANHO = 7, DORMIR = 8, SEGUIR = 9, DEFENDER = 10, LUTO = 11, BRINCAR = 12, ESQUIVAR = 13;
+    BEBER = 6, BANHO = 7, DORMIR = 8, SEGUIR = 9, DEFENDER = 10, LUTO = 11, BRINCAR = 12, ESQUIVAR = 13, CABECADA = 14;
 
 const MEM = 4; // lembranças de perigo por capivara (anel fixo, nunca realoca)
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -107,7 +107,10 @@ export function criarCapivarasSim(ctx) {
         };
         lista.push(c);
         bando.n++;
-        if (!bando.lider && !filhote) bando.lider = c;
+        if (!bando.lider && !filhote) {
+            bando.lider = c;
+            c.genes.ld = 1;
+        }
         return c;
     }
 
@@ -230,19 +233,37 @@ export function criarCapivarasSim(ctx) {
     // Agressão de um jogador: o bando inteiro (e quem viu) passa a temer essa pessoa
     function panico(vitima, pid, p, now) {
         const b = vitima.bando;
+        const rPan2 = CAP.PANICO_RAIO * CAP.PANICO_RAIO;
+        const rTest2 = CAP.TESTEMUNHA_RAIO * CAP.TESTEMUNHA_RAIO;
         for (let i = 0; i < lista.length; i++) {
             const o = lista[i];
             if (!o.alive) continue;
-            const d = Math.hypot(o.x - vitima.x, o.y - vitima.y);
-            if (d > (o.bando === b ? CAP.PANICO_RAIO : CAP.TESTEMUNHA_RAIO)) continue;
+            const dxo = o.x - vitima.x, dyo = o.y - vitima.y;
+            const lim2 = o.bando === b ? rPan2 : rTest2;
+            if (dxo * dxo + dyo * dyo > lim2) continue;
             o.traumaPid = pid;
             o.traumaAte = now + CAP.TRAUMA_MS * rand(0.85, 1.2);
             if (o.confiaEm === pid) { o.confianca = 0; o.confiaEm = null; }
             o.ameacaX = p.x; o.ameacaY = p.y; o.ameacaTipo = 5;
             o.medo = 1;
             lembrar(o, p.x, p.y, 0.8);
-            if (o === vitima || o.agarrada || o.estado === FUGIR || o.estado === MERGULHAR) continue;
-            mudar(o, FUGIR, now, rand(4500, 7000));
+            if (o === vitima || o.agarrada || o.estado === FUGIR || o.estado === MERGULHAR || o.estado === CABECADA) continue;
+            if (o === b.lider && !o.isBaby && now >= (o.cabCdAt || 0) && dxo * dxo + dyo * dyo < 320 * 320) {
+                o.cabCdAt = now + 11000;
+                o.cabPid = pid;
+                o.cabFase = "embalo";
+                o.cabFaseAte = now + 420;
+                mudar(o, CABECADA, now, 2800);
+            } else {
+                mudar(o, FUGIR, now, rand(4500, 7000));
+            }
+        }
+        if (vitima === b.lider && !vitima.isBaby && !vitima.agarrada && now >= (vitima.cabCdAt || 0)) {
+            vitima.cabCdAt = now + 11000;
+            vitima.cabPid = pid;
+            vitima.cabFase = "embalo";
+            vitima.cabFaseAte = now + 420;
+            mudar(vitima, CABECADA, now, 2800);
         }
         if (now - b.alarmeAt >= 900) {
             b.alarmeAt = now; b.alarmeX = p.x; b.alarmeY = p.y;
@@ -351,6 +372,7 @@ export function criarCapivarasSim(ctx) {
             }
         }
 
+        if (c.estado === CABECADA) return;
         const limiteFuga = 0.5 + c.coragem * 0.28;
         if (c.medo > limiteFuga && c.estado !== FUGIR && c.estado !== MERGULHAR && c.estado !== DEFENDER) {
             alarmar(c, now);
@@ -574,6 +596,41 @@ export function criarCapivarasSim(ctx) {
                 c.y += Math.sin(c.angle) * CAP.VEL * 1.35 * dt;
                 break;
             }
+            case CABECADA: {
+                const ag = c.cabPid ? sim.players[c.cabPid] : null;
+                if (!ag || ag.dead || ag.inCabin || now >= c.ate) {
+                    mudar(c, FUGIR, now, rand(4200, 6200));
+                    break;
+                }
+                c.run = true;
+                if (c.cabFase === "embalo") {
+                    const aFuga = Math.atan2(c.y - ag.y, c.x - ag.x);
+                    girarPara(c, aFuga, 0.25, dt);
+                    c.x += Math.cos(c.angle) * CAP.VEL_FUGA * 0.85 * dt;
+                    c.y += Math.sin(c.angle) * CAP.VEL_FUGA * 0.85 * dt;
+                    if (now >= c.cabFaseAte) {
+                        c.cabFase = "investida";
+                        c.cabFaseAte = now + 1500;
+                        emit("fauna-event", { id: c.id, x: c.x, y: c.y, ev: "capivara_alarme" });
+                    }
+                } else {
+                    const dx = ag.x - c.x, dy = ag.y - c.y;
+                    const ang = Math.atan2(dy, dx);
+                    girarPara(c, ang, 0.28, dt);
+                    c.x += Math.cos(c.angle) * CAP.VEL_FUGA * 1.18 * dt;
+                    c.y += Math.sin(c.angle) * CAP.VEL_FUGA * 1.18 * dt;
+                    const alc = c.r + (ag.r || 20) + 12;
+                    if (dx * dx + dy * dy <= alc * alc) {
+                        emit("take-damage", { targetId: c.cabPid, damage: 11, knockAngle: ang, knockForce: 9, fromCapybara: true });
+                        c.ameacaX = ag.x; c.ameacaY = ag.y; c.ameacaTipo = 5;
+                        mudar(c, FUGIR, now, rand(4800, 6800));
+                    } else if (now >= c.cabFaseAte) {
+                        c.ameacaX = ag.x; c.ameacaY = ag.y; c.ameacaTipo = 5;
+                        mudar(c, FUGIR, now, rand(4500, 6500));
+                    }
+                }
+                break;
+            }
             case LUTO:
                 irAte(c, c.alvoX, c.alvoY, CAP.VEL * 0.6, dt, 38);
                 break;
@@ -660,7 +717,7 @@ export function criarCapivarasSim(ctx) {
             ameaca.x = c.ameacaX; ameaca.y = c.ameacaY; ameaca.tipo = c.ameacaTipo;
             alarmar(c, now);
         }
-        mudar(c, FUGIR, now, 4200);
+        if (c.estado !== CABECADA) mudar(c, FUGIR, now, 4200);
         return true;
     }
 
@@ -672,7 +729,8 @@ export function criarCapivarasSim(ctx) {
             if (!c.alive || c.bando !== b) continue;
             sx += c.x; sy += c.y; n++;
             if (c.isBaby) continue;
-            if (!b.lider) b.lider = c;
+            if (!b.lider) { b.lider = c; c.genes.ld = 1; }
+            else if (c !== b.lider && c.genes.ld) c.genes.ld = 0;
             const nota = c.folego + c.coragem - c.sono - c.fome + Math.random() * 0.6;
             if (nota > melhor) { melhor = nota; candidato = c; }
         }

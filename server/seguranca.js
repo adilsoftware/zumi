@@ -27,11 +27,112 @@ export function armaDoJogador(p) {
     return weapons[idx] || weapons[0];
 }
 
+// ───────────────────────── Parâmetros de movimento / latência (ajuste aqui) ─────────────────────────
+const MOV_RATE_NORMAL = 720;        // px/s sustentados (sprint 432, pimenta 540, gelo, jitter)
+const MOV_RATE_EXAUSTO = 470;       // px/s sustentados quando a stamina do servidor zerou
+const MOV_CAP_NORMAL = 1300;        // "banco" máx. de distância (≈1,8 s de folga p/ pico de lag)
+const MOV_CAP_EXAUSTO = 850;
+const MOV_TOLERANCIA_PX = 40;       // quantização/arredondamento do cliente
+const MOV_BONUS_KNOCKBACK = 260;    // crédito extra de distância ao tomar dano (knockback)
+const KNOCKBACK_MS = 850;           // janela base de knockback (+ latência estimada)
+const STAMINA_LIMIAR = 420;         // px/s médios acima disso = sprint (drena stamina do servidor)
+const STAMINA_DRENO = 30;           // por segundo
+const STAMINA_REGEN = 28;
+const STAMINA_RECUPERA_EM = 60;     // histerese p/ sair de "exausto" (antes 95)
+const STAMINA_JANELA_S = 0.5;       // mede velocidade média em janelas, não por pacote
+
+const INTERVALO_NOMINAL_MS = 60;    // intervalo normal entre pacotes de movimento do cliente
+const LAG_MAX_COMP_MS = 250;        // teto de compensação de latência (limita abuso)
+const FOLGA_HIT_MAX_PX = 100;       // teto da tolerância extra de alcance por latência
+const HIST_N = 16;
+const HIST_DT_MIN_MS = 40;
+const HIST_ATRASO_INTERP_MS = 50;   // atraso de interpolação do cliente (entidades "no passado")
+
 export function registrarDanoServidor(p, damage, agora = Date.now()) {
     if (!p || p.dead || !(damage > 0)) return;
     const cur = Number.isFinite(p._serverHp) ? p._serverHp : (p.hp || 100);
     p._serverHp = Math.max(0, cur - damage);
     p._lastDmgAt = agora;
+    // Knockback: crédito extra de distância (o cliente pode ser empurrado antes do servidor saber)
+    p._moveBudget = Math.min(MOV_CAP_NORMAL + MOV_BONUS_KNOCKBACK, (p._moveBudget ?? MOV_CAP_NORMAL) + MOV_BONUS_KNOCKBACK);
+}
+
+// ───────────────────────── Latência estimada + histórico de posições ─────────────────────────
+// Estimativa sem depender do cliente: pacotes de movimento chegando "atrasados/agrupados" indicam lag.
+// Se você medir RTT (socket.io ping), grave em p._rttMs e ele passa a valer também.
+export function latenciaEstimadaMs(p) {
+    if (!p) return 0;
+    const rtt = Number.isFinite(p._rttMs) ? p._rttMs * 0.5 : 0;
+    return Math.min(LAG_MAX_COMP_MS, Math.max(p._lagMs || 0, rtt));
+}
+
+// Tolerância extra de alcance (px) por latência: atacante e alvo andam durante o atraso.
+export function folgaLatencia(p, velRelativa = 500) {
+    return Math.min(FOLGA_HIT_MAX_PX, (latenciaEstimadaMs(p) / 1000) * velRelativa);
+}
+
+// Anel de amostras (x, y, t) por objeto com x/y — usar para jogadores E entidades da sim
+// (para zumbis/animais: chame registrarHistoricoPos(ent, agora) uma vez por tick da simulação).
+export function registrarHistoricoPos(o, agora, reset = false) {
+    if (!o) return;
+    if (!o._ht) {
+        o._ht = new Float64Array(HIST_N);
+        o._hx = new Float64Array(HIST_N);
+        o._hy = new Float64Array(HIST_N);
+        o._hi = 0;
+        o._hn = 0;
+    }
+    if (reset) { o._hn = 0; return; }
+    if (o._hn > 0) {
+        const last = (o._hi + HIST_N - 1) % HIST_N;
+        if (agora - o._ht[last] < HIST_DT_MIN_MS) return;
+    }
+    const i = o._hi;
+    o._ht[i] = agora; o._hx[i] = o.x; o._hy[i] = o.y;
+    o._hi = (i + 1) % HIST_N;
+    if (o._hn < HIST_N) o._hn++;
+}
+
+// Posição interpolada (lerp) do objeto no instante t (ms). Sem histórico → posição atual.
+export function posicaoNoTempo(o, t, agora, out) {
+    if (!o._hn || t >= agora) { out.x = o.x; out.y = o.y; return out; }
+    let nx = o.x, ny = o.y, nt = agora;
+    for (let k = 0; k < o._hn; k++) {
+        const idx = (o._hi - 1 - k + HIST_N * 2) % HIST_N;
+        const st = o._ht[idx];
+        if (st <= t) {
+            const span = nt - st;
+            const f = span > 0 ? (t - st) / span : 0;
+            out.x = o._hx[idx] + (nx - o._hx[idx]) * f;
+            out.y = o._hy[idx] + (ny - o._hy[idx]) * f;
+            return out;
+        }
+        nx = o._hx[idx]; ny = o._hy[idx]; nt = st;
+    }
+    out.x = nx; out.y = ny; // mais antigo que o histórico: usa a amostra mais velha
+    return out;
+}
+
+const _posTmp = { x: 0, y: 0 };
+
+// Distância (borda a borda) do atacante até um jogador, aceitando o MENOR valor entre
+// "posição atual" e "posição rebobinada" do alvo (rewind limitado + lerp). Nunca piora a validação.
+export function distanciaAlvoJogador(atacante, alvo, agora = Date.now()) {
+    if (!atacante || !alvo) return Infinity;
+    const r = alvo.r || 20;
+    const dAgora = Math.hypot(atacante.x - alvo.x, atacante.y - alvo.y) - r;
+    const lag = latenciaEstimadaMs(atacante);
+    if (lag < 15 || !alvo._hn) return dAgora;
+    const t = agora - lag - HIST_ATRASO_INTERP_MS;
+    posicaoNoTempo(alvo, t, agora, _posTmp);
+    const dPassado = Math.hypot(atacante.x - _posTmp.x, atacante.y - _posTmp.y) - r;
+    return Math.min(dAgora, dPassado);
+}
+
+// PvP: o golpe/tiro é justo se o alvo estava ao alcance agora OU no instante visto pelo atacante.
+export function validarHitJogador(atacante, alvo, agora = Date.now(), tiroRecente = false) {
+    if (!atacante || !alvo || alvo.dead) return false;
+    return distanciaAlvoJogador(atacante, alvo, agora) <= alcanceMaxPorArma(atacante, tiroRecente);
 }
 
 function extrairIpHeaders(headers, fallback) {
@@ -152,7 +253,16 @@ function jogadorRealmenteNoArbusto(p, sim) {
 
 // Anti-cheat de movimento (teleporte/speedhack) + trava de atributos (HP, stamina, cabana, arbusto, dias)
 export function atualizarMovimentoSeguro(p, data, dayCount, agora, sanitizarNomeFn, sim = null) {
-    if (agora - (p._lastMovePacketAt || 0) < 20) return false;
+    // Não descarta o último pacote de uma rajada pós-lag se ele muda estado (parou / atacou)
+    const mudouEstado = Boolean(data.moving) !== Boolean(p.moving) || Boolean(data.attacking) !== Boolean(p.attacking);
+    if (agora - (p._lastMovePacketAt || 0) < 20 && !mudouEstado) return false;
+
+    // Estimativa de lag: gap acima do intervalo nominal = atraso/agrupamento de rede
+    const gapPacoteMs = p._lastMovePacketAt ? agora - p._lastMovePacketAt : 0;
+    p._lagMs = Math.max(
+        Math.min(LAG_MAX_COMP_MS, Math.max(0, gapPacoteMs - INTERVALO_NOMINAL_MS) * 0.5),
+        (p._lagMs || 0) * 0.95
+    );
     p._lastMovePacketAt = agora;
 
     const estavaNoMato = Boolean(p.hidden && !p.inCabin);
@@ -169,36 +279,71 @@ export function atualizarMovimentoSeguro(p, data, dayCount, agora, sanitizarNome
             p._allowTeleportUntil = 0;
             p._serverStamina = 100;
             p._serverExhausted = false;
+            p._moveBudget = MOV_CAP_NORMAL;
+            p._winDist = 0; p._winT = 0; p._speedViol = 0; p._desync = 0;
+            registrarHistoricoPos(p, agora, true); // não interpolar através de teleporte/respawn
         } else {
-            const elapsedSec = Math.min(4.0, Math.max(0.02, (agora - (p._lastMoveAt || agora)) / 1000));
+            const dt = Math.min(4.0, Math.max(0.001, (agora - (p._lastMoveAt || agora)) / 1000));
             const movedDist = Math.hypot(nx - p.x, ny - p.y);
-            const speedPxSec = movedDist / elapsedSec;
-            const emKnockback = agora <= ((p._lastDmgAt || 0) + 850);
+            const lagMs = latenciaEstimadaMs(p);
+            // Knockback/boost: a janela estica com a latência (o servidor vê o dano antes do cliente reagir)
+            const emKnockback = agora <= ((p._lastDmgAt || 0) + KNOCKBACK_MS + lagMs);
+            const emBoost = Boolean(p._speedBoostUntil && agora <= p._speedBoostUntil); // opcional: pimenta/gelo aplicados pelo servidor
+            const exausto = p._serverExhausted && !emKnockback && !emBoost;
 
-            if (!emKnockback) {
-                if (speedPxSec > 420) {
-                    p._serverStamina = Math.max(0, (p._serverStamina ?? 100) - 40 * elapsedSec);
-                    if (p._serverStamina <= 0) p._serverExhausted = true;
-                } else {
-                    p._serverStamina = Math.min(100, (p._serverStamina ?? 100) + 28 * elapsedSec);
-                    if (p._serverExhausted && p._serverStamina >= 95) p._serverExhausted = false;
-                }
-            }
+            // ── Orçamento de distância (token bucket): média sustentada limitada, rajadas pós-lag permitidas.
+            // Antes o teto era recalculado por pacote com elapsed mínimo de 20 ms, então uma rajada de pacotes
+            // atrasados (cada um com ~0 ms) estourava o teto e puxava o jogador para trás.
+            const rate = exausto ? MOV_RATE_EXAUSTO : MOV_RATE_NORMAL;
+            const cap = exausto ? MOV_CAP_EXAUSTO : MOV_CAP_NORMAL;
+            let budget = p._moveBudget ?? cap;
+            if (budget < cap) budget = Math.min(cap, budget + rate * dt); // acima do cap = bônus de knockback, só gasta
+            // A tolerância é uma DÍVIDA (saldo pode ir até -MOV_TOLERANCIA_PX e é paga pelo refill).
+            // Se fosse grátis por pacote, valeria +tol × pacotes/s de velocidade extra (exploit).
+            const permitido = budget + MOV_TOLERANCIA_PX;
 
-            const baseMax = p._serverExhausted && !emKnockback
-                ? (elapsedSec * 460 + 160)   // exausto: limita velocidade sem congelar por lag
-                : (elapsedSec * 720 + 180);  // comporta sprint (432) + pimenta (540) + gelo + knockback + jitter
-            if (movedDist <= baseMax) {
+            let aceito;
+            if (movedDist <= permitido) {
                 p.x = nx;
                 p.y = ny;
-            } else if (movedDist > 0) {
-                // Avança até o teto permitido na direção do cliente para nunca travar em dessincronia permanente
-                const ratio = baseMax / movedDist;
+                aceito = movedDist;
+                budget -= movedDist;
+                p._speedViol = Math.max(0, (p._speedViol || 0) - 0.25);
+            } else {
+                // Avança só até o limite, na direção do cliente (sem travar em dessincronia permanente)
+                const ratio = permitido / movedDist;
                 p.x += (nx - p.x) * ratio;
                 p.y += (ny - p.y) * ratio;
+                aceito = permitido;
+                budget = -MOV_TOLERANCIA_PX;
+                p._speedViol = (p._speedViol || 0) + 1;
+                // Violação sustentada (vários pacotes seguidos acima do orçamento) = speedhack provável.
+                // O chamador pode usar isso com registrarStrikeCheat(socket, ...).
+                if (p._speedViol >= 30) p._speedhackFlagAt = agora;
+            }
+            p._moveBudget = budget;
+            p._desync = Math.hypot(nx - p.x, ny - p.y); // gap cliente↔servidor (corrija o cliente só se for grande, ex. > 300)
+
+            // ── Stamina do servidor: velocidade MÉDIA numa janela (um pacote isolado após lag parece sprint falso)
+            p._winDist = (p._winDist || 0) + aceito;
+            p._winT = (p._winT || 0) + dt;
+            if (p._winT >= STAMINA_JANELA_S) {
+                if (!emKnockback && !emBoost) {
+                    const vMedia = p._winDist / p._winT;
+                    if (vMedia > STAMINA_LIMIAR) {
+                        p._serverStamina = Math.max(0, (p._serverStamina ?? 100) - STAMINA_DRENO * p._winT);
+                        if (p._serverStamina <= 0) p._serverExhausted = true;
+                    } else {
+                        p._serverStamina = Math.min(100, (p._serverStamina ?? 100) + STAMINA_REGEN * p._winT);
+                        if (p._serverExhausted && p._serverStamina >= STAMINA_RECUPERA_EM) p._serverExhausted = false;
+                    }
+                }
+                p._winDist = 0;
+                p._winT = 0;
             }
             p._lastMoveAt = agora;
         }
+        registrarHistoricoPos(p, agora);
     }
 
     if (Number.isFinite(data.angle)) p.angle = data.angle;
@@ -323,29 +468,34 @@ export function validarCooldownMelee(p, alvoKey, agora) {
     const w = armaDoJogador(p);
     const cdMin = w.style === "bow" ? 160 : Math.max(130, Math.round((w.speed || 18) * 9.5));
 
+    // Após pico de lag, golpes legítimos chegam agrupados. A janela global tolera mais golpes conforme a latência.
+    const lagMs = latenciaEstimadaMs(p);
     if (!p._swingWinStart || agora - p._swingWinStart > 220) {
         p._swingWinStart = agora;
         p._swingHits = 0;
     }
-    if (++p._swingHits > 6) return false;
+    if (++p._swingHits > 6 + Math.min(6, Math.floor(lagMs / 60))) return false;
 
+    // Por alvo: GCRA (taxa média = cdMin, rajada limitada pela latência). Um autoclick/macro continua
+    // limitado à mesma taxa média, mas golpes atrasados/agrupados pela rede não são rejeitados.
     if (!p._meleeTargetAt) p._meleeTargetAt = new Map();
-    const ultimo = p._meleeTargetAt.get(alvoKey) || 0;
-    if (agora - ultimo < cdMin) return false;
+    const tat = p._meleeTargetAt.get(alvoKey) || 0;               // próximo instante "teórico" permitido
+    const folgaRajada = Math.min(cdMin * 2, lagMs);                // 0 ms sem lag → comportamento antigo
+    if (agora < tat - folgaRajada) return false;
 
     if (p._meleeTargetAt.size > 40) {
-        for (const [k, ts] of p._meleeTargetAt) {
-            if (agora - ts > 1500) p._meleeTargetAt.delete(k);
+        for (const [k, t] of p._meleeTargetAt) {
+            if (agora - t > 1500) p._meleeTargetAt.delete(k);
         }
     }
-    p._meleeTargetAt.set(alvoKey, agora);
+    p._meleeTargetAt.set(alvoKey, Math.max(tat, agora) + cdMin);
     return true;
 }
 
 export function alcanceMaxPorArma(p, tiroRecente = false, baseMargin = 75) {
     if (tiroRecente) return 900;
     const w = armaDoJogador(p);
-    return (w.range || 30) + baseMargin;
+    return (w.range || 30) + baseMargin + folgaLatencia(p);
 }
 
 export function limitarDanoPorArma(p, dmg, isZombie = false, tiroRecente = false) {
@@ -374,11 +524,18 @@ export function acharEntidadeSim(sim, kind, id) {
     return null;
 }
 
-export function distanciaEntidadeSim(sim, kind, id, p) {
+// Com histórico da entidade (registrarHistoricoPos no tick da sim) usa o menor entre "agora" e "no passado
+// visto pelo atacante" (lerp). Sem histórico, cai no cálculo antigo — a folga de latência já entra em alcanceMaxPorArma.
+export function distanciaEntidadeSim(sim, kind, id, p, agora = Date.now()) {
     if (!p) return Infinity;
     const ent = acharEntidadeSim(sim, kind, id);
     if (!ent) return Infinity;
-    return Math.hypot(p.x - ent.x, p.y - ent.y) - (ent.r || 24);
+    const r = ent.r || 24;
+    const dAgora = Math.hypot(p.x - ent.x, p.y - ent.y) - r;
+    const lag = latenciaEstimadaMs(p);
+    if (lag < 15 || !ent._hn) return dAgora;
+    posicaoNoTempo(ent, agora - lag - HIST_ATRASO_INTERP_MS, agora, _posTmp);
+    return Math.min(dAgora, Math.hypot(p.x - _posTmp.x, p.y - _posTmp.y) - r);
 }
 
 const ESTRUTURAS_PAREDE_TIRO = new Set(["wall_wood", "gate_wood", "chest"]);
@@ -429,7 +586,7 @@ export function validarDanoEstrutura(st, p, socketId, novoHp, agora) {
     if (!st || !p || !Number.isFinite(novoHp)) return null;
     const w = armaDoJogador(p);
     const tiroRecente = p.weapon === 8 || (agora - (p._lastShotAt || 0) <= 2500);
-    const maxAlc = (st.r || 24) + (tiroRecente ? 840 : (w.range || 30) + 90);
+    const maxAlc = (st.r || 24) + (tiroRecente ? 840 : (w.range || 30) + 90 + folgaLatencia(p));
     if (Math.hypot(p.x - st.x, p.y - st.y) > maxAlc) return null;
 
     const maxHp = st.maxHp || 1000;
@@ -488,7 +645,7 @@ export function validarDanoRecurso(res, p, novoHp, agora) {
     if (!res || !p || !Number.isFinite(novoHp) || novoHp < 0) return null;
     if (!podeMinerarRecurso(res, p)) return null;
     const w = armaDoJogador(p);
-    if (Math.hypot(p.x - res.x, p.y - res.y) > (res.origR || res.r || 40) + (w.range || 30) + 150) return null;
+    if (Math.hypot(p.x - res.x, p.y - res.y) > (res.origR || res.r || 40) + (w.range || 30) + 150 + folgaLatencia(p)) return null;
     if (!validarCooldownMelee(p, "res:" + res.mapIdx, agora)) return null;
     const maxDmg = (w.damage || 3) + 2;
     return Math.max(0, Math.max(novoHp, (res.hp || 0) - maxDmg));

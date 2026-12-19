@@ -29,7 +29,8 @@ export default {
         argentina: "🇦🇷 Argentina (South America)",
         eua: "🇺🇸 United States (North America)",
         europa: "🇪🇺 Europe (Germany)",
-        japao: "🇯🇵 Japan (Asia)"
+        japao: "🇯🇵 Japan (Asia)",
+        private: "Private Room with Friends"
       },
       news: {
         newBadge: "NEW",
@@ -323,46 +324,46 @@ export default {
       clanTagReserved: "That tag is reserved! Choose another."
     },
     manual: {
-      mobileControlsTitle: "📱 TOUCH CONTROLS",
+      mobileControlsTitle: "TOUCH CONTROLS",
       mobileControls: [
-        "<b>Walk:</b> Left-side stick (use <b>WALK/RUN</b> to the right of the bar to run).",
-        "<b>Aim, Attack & Fish:</b> Right-side stick. To fish, tap the water with the Rod and click to the rhythm when a fish bites!",
+        "<b>Walk:</b> Left stick (use <b>WALK/RUN</b> beside the bar to sprint).",
+        "<b>Aim, Attack & Fish:</b> Right stick. Use the <b>Fishing Rod</b> near water and tap to the rhythm when a fish bites.",
         "<b>Quick Buttons:</b> <b>DROP</b> throws items on the ground; <b>TORCH</b> and <b>COAT</b> equip on your body, freeing your hand.",
-        "<b>Build:</b> Select the structure in the bottom bar and give a quick tap. Use 🔄 to rotate fences and gates."
+        "<b>Build:</b> Select a structure in the bottom bar and tap to place it. Use the rotate button for fences and gates."
       ],
-      mobileSurvivalTitle: "🌳 SURVIVAL & WHAT'S NEW",
+      mobileSurvivalTitle: "SURVIVAL",
       mobileSurvival: [
-        "<b>Clans (🛡️):</b> Create a group or ask to join. Allies show on the minimap, share base markers and walk through gates!",
-        "<b>Gravestone:</b> When you die, your items are kept in the gravestone for 4 minutes.",
-        "<b>Winter & Snow:</b> Use a <b>Coal Campfire</b> and a <b>Jaguar Coat</b> in the cold biome; mine <b>Diamonds</b> for top gear.",
-        "<b>Night & Storms:</b> Watch out for <b>Healer Zombies</b>, mutations, lightning and the rare <b>Fire Zombie (Boss)</b>."
+        "<b>First Steps:</b> Gather sticks, wood and berries, and make a campfire or torch before nightfall.",
+        "<b>Fishing & Farming:</b> Fish dodge arrows! Craft a <b>Fishing Rod</b> to catch fish and use the <b>Hoe</b> to plant seeds.",
+        "<b>Base, Clans & Gravestone:</b> Form or join a Clan, build a <b>Cabin</b>, <b>Bed</b> and <b>Chest</b>; your gravestone keeps items for 4 min.",
+        "<b>Biomes & Night:</b> Craft warm gear and stronger campfires before exploring snow, swamps and the dark."
       ],
-      keyboardTitle: "⌨️ KEYBOARD & MOUSE",
+      keyboardTitle: "KEYBOARD & MOUSE",
       keys: {
         move: "Movement", run: "Run (uses stamina)", craftInv: "Open Crafting / Inventory",
         hotbar: "Switch hotbar item", use: "Eat food / wear coat",
         drop: "Drop 1 or the whole slot", equip: "Equip Torch / Jaguar Coat",
-        rotate: "Rotate Fence / Gate", clanChat: "Clans / Quick chat",
+        rotate: "Rotate Fence / Gate", clanChat: "Clans / Chat · [T] Tactical Radio",
         arrows: "Arrows", rightClick: "Right Click"
       },
-      tipsTitle: "💡 SURVIVAL TIPS",
+      tipsTitle: "SURVIVAL TIPS",
       tips: [
-        "<b>Clans & Base:</b> Allies show on the minimap, take no friendly fire, see your <b>Base Markers</b> and open your <b>Gates</b>.",
-        "<b>Shelter & Gravestone:</b> A <b>Cabin</b> protects from zombies and cold; a <b>Bed</b> saves your respawn; a <b>Gravestone</b> holds your loot for 4 min after death.",
-        "<b>Fishing & Farming:</b> Fish in the tension minigame (beware of predator fish!) and use the <b>Hoe</b> with fruit to plant.",
-        "<b>Stealth:</b> Bushes hide your name and throw off jaguars and zombies."
+        "<b>Clans & Base:</b> Allies show on the minimap, take no friendly fire, see your markers and open your gates.",
+        "<b>Shelter & Gravestone:</b> A <b>Cabin</b> shields from rain and cold; a <b>Bed</b> saves respawn; a <b>Gravestone</b> holds loot for 4 min.",
+        "<b>Fishing & Farming:</b> Use the <b>Fishing Rod</b> (fish dodge arrows!) and plant fruit seeds using the <b>Hoe</b>.",
+        "<b>Stealth:</b> Bushes hide your name and help throw off threats."
       ],
-      toolsTitle: "🛠️ TOOLS & WINTER",
+      toolsTitle: "TOOLS & PROGRESSION",
       tools: [
-        "Wood → <b style=\"color:#9e9e9e\">Stone</b> → <b style=\"color:#cfd8dc\">Iron</b> → <b style=\"color:#f1c40f\">Gold</b> → <b style=\"color:#00e5ff\">Diamond</b>.",
-        "<b>4 Repair Hammers:</b> Rebuild damaged fences, gates and cabins.",
-        "<b>Snow Biome:</b> Craft a <b>Jaguar Coat</b> and a <b>Coal Campfire</b> to withstand the bitter cold and wolf packs."
+        "Upgrade: Wood → <b style=\"color:#9e9e9e\">Stone</b> → <b style=\"color:#cfd8dc\">Iron</b> → <b style=\"color:#f1c40f\">Gold</b> → <b style=\"color:#00e5ff\">Diamond</b>.",
+        "<b>Repair Hammers:</b> Rebuild damaged fences, gates and cabins.",
+        "<b>Cold & Swamp:</b> Craft a <b>Jaguar Coat</b> and <b>Coal Campfire</b> for the North; watch your step in the swamp."
       ],
-      dangersTitle: "🌙 NIGHT, STORMS & DANGERS",
+      dangersTitle: "NIGHT, WEATHER & DANGERS",
       dangers: [
-        "Each night has a <b>moon phase</b>; a giant boss appears on the Blood Moon.",
-        "<b>Special Zombies:</b> Exploders, Brutes, Runners, Spitters, Leaders and <b>Healers</b> (they throw healing potions).",
-        "<b>Storms:</b> Lightning sets trees/bushes on fire and may summon the <b>Fire Zombie (Boss)</b>."
+        "Each night brings a different <b>moon phase</b>; keep light and warmth nearby.",
+        "<b>Night Hordes:</b> Zombies vary in speed, toughness and tactics — watch how each one behaves.",
+        "<b>Living Wildlife:</b> Wild animals react to your presence and defend their pack or territory. Discover the rest by exploring!"
       ]
     }
   },
@@ -475,11 +476,17 @@ export default {
     fire: "You burned to death.",
     radiation: "You succumbed to radiation.",
     jaguar: "You were devoured by a jaguar.",
+    sabertooth: "You were torn apart by a Sabertooth.",
     black_miniboss: "You were torn apart by the Black Panther.",
     caiman: "You were devoured by a caiman.",
+    albino_caiman: "You were torn apart by the Giant Albino Caiman.",
+    capybara: "You were knocked down by the leader capybara.",
+    poison_frog: "You succumbed to the toxic swamp frog's poison.",
     wolf: "You were taken down by a wolf pack.",
+    lone_wolf: "You were hunted down by the Scarred Veteran Wolf.",
     fish: "A predator fish got you.",
     bee: "You were stung to death by bees.",
+    wasp: "You succumbed to a venomous wasp swarm.",
     toxic: "You succumbed to toxic poison.",
     zombie: "You were devoured by zombies.",
     zombie_explosive: "An exploding zombie blew you sky-high.",

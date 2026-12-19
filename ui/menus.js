@@ -610,7 +610,21 @@ export function drawSeletorCorMarker() {
     ctx.restore();
 }
 // ---------- Morte com cama + telas exclusivas em Canvas 2D puro ----------
-const _DEATH_THEMES = new Set(["black_miniboss", "fire_boss", "blood_boss", "lightning"]);
+const _DEATH_THEMES = new Set([
+    "black_miniboss", "fire_boss", "blood_boss", "lightning",
+    "sabertooth", "wolf_pack", "lone_wolf", "caiman", "albino_caiman", "venom_swarm", "freezing"
+]);
+const _wolfEyesPos = [
+    [0.18, 0.22], [0.82, 0.24], [0.12, 0.68], [0.88, 0.72], [0.28, 0.86], [0.72, 0.85]
+];
+const _beeSwarmDots = Array.from({ length: 18 }, (_, i) => ({
+    ax: 0.1 + ((i * 53) % 80) / 100,
+    ay: 0.12 + ((i * 37) % 76) / 100,
+    rx: 28 + (i % 4) * 14,
+    ry: 16 + (i % 3) * 10,
+    spd: 2.2 + (i % 5) * 0.6,
+    ph: i * 0.9
+}));
 const _deathDrops = Array.from({ length: 24 }, (_, i) => ({
     rx: ((i * 73 + 17) % 94) / 100 + 0.03,
     ry0: ((i * 37) % 45) / 100 + 0.08,
@@ -635,7 +649,11 @@ function pararFxMorte() {
     const cv = document.getElementById("deathFxCanvas");
     if (cv) cv.style.display = "none";
     const goEl = document.getElementById("gameOver");
-    if (goEl) goEl.classList.remove("theme-black_miniboss", "theme-fire_boss", "theme-blood_boss", "theme-lightning");
+    if (goEl) goEl.classList.remove(
+        "theme-black_miniboss", "theme-fire_boss", "theme-blood_boss", "theme-lightning",
+        "theme-sabertooth", "theme-wolf_pack", "theme-lone_wolf", "theme-caiman", "theme-albino_caiman",
+        "theme-venom_swarm", "theme-freezing"
+    );
 }
 
 function desenharGarraPantera(g, x0, y0, x1, y1, prog, larg) {
@@ -808,6 +826,174 @@ function renderFxMorte(now) {
             }
             g.stroke();
         }
+    } else if (_deathFxTheme === "sabertooth") {
+        // Nevoa gelada + presas gigantes descendo das quinas + rastro de corte
+        g.fillStyle = "rgba(8, 22, 36, 0.45)";
+        g.fillRect(0, 0, w, h);
+        const snap = Math.min(1, sec / 0.32);
+        const dropY = (1 - Math.pow(1 - snap, 3)) * Math.min(h * 0.32, 220);
+        for (let side = -1; side <= 1; side += 2) {
+            const bx = w * 0.5 + side * Math.min(w * 0.18, 170);
+            g.fillStyle = "#fff9e6";
+            g.strokeStyle = "#4e342e";
+            g.lineWidth = 3;
+            g.beginPath();
+            g.moveTo(bx - side * 24, -10);
+            g.quadraticCurveTo(bx - side * 12, dropY * 0.6, bx, dropY);
+            g.quadraticCurveTo(bx + side * 16, dropY * 0.55, bx + side * 16, -10);
+            g.closePath();
+            g.fill(); g.stroke();
+        }
+        // Gotas na base das presas
+        if (sec > 0.25) {
+            g.fillStyle = "rgba(183, 28, 28, 0.78)";
+            const maxG = isLowPerf ? 10 : 18;
+            g.beginPath();
+            for (let i = 0; i < maxG; i++) {
+                const d = _deathDrops[i];
+                const gx = d.rx * w;
+                const gy = ((d.ry0 + (sec - 0.25) * d.spd) % 1.05) * h;
+                g.moveTo(gx, gy - d.len); g.lineTo(gx + d.r, gy); g.arc(gx, gy, d.r, 0, Math.PI); g.closePath();
+            }
+            g.fill();
+        }
+    } else if (_deathFxTheme === "wolf_pack") {
+        // Olhos de matilha surgindo na escuridao fria + dois cortes de mordida
+        g.fillStyle = "rgba(8, 12, 20, 0.55)";
+        g.fillRect(0, 0, w, h);
+        const fadeO = Math.min(0.95, sec * 1.1);
+        g.save();
+        g.globalAlpha = fadeO;
+        for (let i = 0; i < _wolfEyesPos.length; i++) {
+            const cx = _wolfEyesPos[i][0] * w;
+            const cy = _wolfEyesPos[i][1] * h;
+            const pulso = 0.75 + 0.25 * Math.sin(sec * 3 + i);
+            g.fillStyle = i === 0 ? "#ff3d00" : "#ffd54f";
+            g.beginPath();
+            g.ellipse(cx - 10, cy, 5.5, 3 * pulso, 0.2, 0, Math.PI * 2);
+            g.ellipse(cx + 10, cy, 5.5, 3 * pulso, -0.2, 0, Math.PI * 2);
+            g.fill();
+        }
+        g.restore();
+        const pW = (sec - 0.08) / 0.24;
+        desenharGarraPantera(g, w * 0.26, h * 0.2, w * 0.72, h * 0.76, pW, 11);
+        desenharGarraPantera(g, w * 0.74, h * 0.2, w * 0.28, h * 0.76, pW - 0.14, 11);
+    } else if (_deathFxTheme === "caiman") {
+        // Agua turva do pantano + mandibula serrilhada fechando em cima e embaixo
+        g.fillStyle = "rgba(12, 28, 16, 0.52)";
+        g.fillRect(0, 0, w, h);
+        const bite = Math.min(1, sec / 0.28);
+        const jawH = bite * Math.min(h * 0.14, 90);
+        g.fillStyle = "#e8e3d5";
+        g.strokeStyle = "#1b3a1a";
+        g.lineWidth = 2;
+        const teeth = isLowPerf ? 8 : 14;
+        const step = w / teeth;
+        g.beginPath();
+        for (let i = 0; i < teeth; i++) {
+            const tx = i * step + step * 0.5;
+            g.moveTo(tx - step * 0.25, 0); g.lineTo(tx, jawH); g.lineTo(tx + step * 0.25, 0);
+            g.moveTo(tx - step * 0.25, h); g.lineTo(tx, h - jawH); g.lineTo(tx + step * 0.25, h);
+        }
+        g.fill(); g.stroke();
+    } else if (_deathFxTheme === "venom_swarm") {
+        // Vinheta toxico-ambar + enxame zumbindo
+        const pulso = 0.75 + 0.25 * Math.sin(sec * 4.5);
+        g.fillStyle = `rgba(62, 74, 12, ${(0.28 * pulso).toFixed(3)})`;
+        g.fillRect(0, 0, w, h);
+        const maxB = isLowPerf ? 10 : _beeSwarmDots.length;
+        for (let i = 0; i < maxB; i++) {
+            const b = _beeSwarmDots[i];
+            const bx = b.ax * w + Math.cos(sec * b.spd + b.ph) * b.rx;
+            const by = b.ay * h + Math.sin(sec * b.spd * 1.4 + b.ph) * b.ry;
+            g.fillStyle = i % 3 === 0 ? "#ff8f00" : "#ffd54f";
+            g.beginPath(); g.arc(bx, by, 3.2, 0, Math.PI * 2); g.fill();
+            g.fillStyle = "rgba(220, 245, 255, 0.5)";
+            g.beginPath(); g.ellipse(bx, by - 4, 4, 2, 0.3, 0, Math.PI * 2); g.fill();
+        }
+    } else if (_deathFxTheme === "albino_caiman") {
+        // Agua profunda do pantano + olhos carmesim submersos + mandibula marfim gigante serrilhada
+        g.fillStyle = "rgba(8, 22, 14, 0.56)";
+        g.fillRect(0, 0, w, h);
+        const pulseA = 0.65 + 0.35 * Math.sin(sec * 3.5);
+        g.strokeStyle = "rgba(235, 242, 220, 0.22)";
+        g.lineWidth = 2;
+        for (let r = 0; r < 3; r++) {
+            const pR = (sec * 0.45 + r * 0.33) % 1;
+            g.beginPath();
+            g.ellipse(w * 0.5, h * 0.5, w * (0.18 + pR * 0.35), h * (0.10 + pR * 0.20), 0, 0, Math.PI * 2);
+            g.stroke();
+        }
+        g.fillStyle = `rgba(255, 23, 68, ${(0.85 * pulseA).toFixed(2)})`;
+        g.beginPath();
+        g.ellipse(w * 0.5 - 56, h * 0.14, 14, 6, 0.12, 0, Math.PI * 2);
+        g.ellipse(w * 0.5 + 56, h * 0.14, 14, 6, -0.12, 0, Math.PI * 2);
+        g.fill();
+        const biteA = Math.min(1, sec / 0.25);
+        const jawH = biteA * Math.min(h * 0.17, 115);
+        g.fillStyle = "#f7f5eb";
+        g.strokeStyle = "#4a1c1c";
+        g.lineWidth = 2.4;
+        const teeth = isLowPerf ? 8 : 14;
+        const step = w / teeth;
+        g.beginPath();
+        for (let i = 0; i < teeth; i++) {
+            const tx = i * step + step * 0.5;
+            g.moveTo(tx - step * 0.26, 0); g.lineTo(tx, jawH); g.lineTo(tx + step * 0.26, 0);
+            g.moveTo(tx - step * 0.26, h); g.lineTo(tx, h - jawH); g.lineTo(tx + step * 0.26, h);
+        }
+        g.fill(); g.stroke();
+    } else if (_deathFxTheme === "lone_wolf") {
+        // Nevasca solitaria + unico par de olhos ambar + 3 cicatrizes prateadas cruzando a tela
+        g.fillStyle = "rgba(8, 12, 22, 0.58)";
+        g.fillRect(0, 0, w, h);
+        const eyeA = Math.min(0.95, sec * 1.4);
+        const cyW = Math.max(66, h * 0.14);
+        g.save();
+        g.globalAlpha = eyeA;
+        g.fillStyle = "#ffb300";
+        g.beginPath();
+        g.ellipse(w * 0.5 - 32, cyW, 13, 5.5, -0.22, 0, Math.PI * 2);
+        g.ellipse(w * 0.5 + 32, cyW, 13, 5.5, 0.22, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+        const pL = (sec - 0.05) / 0.24;
+        for (let i = -1; i <= 1; i++) {
+            const off = i * Math.min(w, h) * 0.055;
+            desenharGarraPantera(g, w * 0.16 + off, h * 0.18 - off * 0.35, w * 0.84 + off, h * 0.82 - off * 0.35, pL - (i + 1) * 0.1, 10);
+        }
+        g.fillStyle = "rgba(232, 246, 255, 0.65)";
+        const maxSnow = isLowPerf ? 12 : 24;
+        g.beginPath();
+        for (let i = 0; i < maxSnow; i++) {
+            const d = _deathDrops[i];
+            const sx = ((d.rx + sec * 0.12) % 1) * w;
+            const sy = ((d.ry0 + sec * d.spd * 2) % 1) * h;
+            g.moveTo(sx + 2.2, sy); g.arc(sx, sy, 2.2, 0, Math.PI * 2);
+        }
+        g.fill();
+    } else if (_deathFxTheme === "freezing") {
+        // Cristais de gelo crescendo das bordas + neblina fria
+        const k = Math.min(1, sec / 1.4);
+        g.fillStyle = `rgba(116, 185, 255, ${(0.18 * k).toFixed(3)})`;
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = `rgba(224, 247, 250, ${(0.55 * k).toFixed(3)})`;
+        g.lineWidth = 2;
+        const tam = Math.min(w, h) * 0.26 * k;
+        g.beginPath();
+        // 4 cantos com agulhas de gelo
+        for (let c = 0; c < 4; c++) {
+            const cx = (c & 1) ? w : 0;
+            const cy = (c & 2) ? h : 0;
+            const sx = (c & 1) ? -1 : 1;
+            const sy = (c & 2) ? -1 : 1;
+            for (let r = 0; r < 4; r++) {
+                const ang = 0.22 + r * 0.34;
+                g.moveTo(cx, cy);
+                g.lineTo(cx + sx * Math.cos(ang) * tam, cy + sy * Math.sin(ang) * tam);
+            }
+        }
+        g.stroke();
     }
 
     _deathFxRaf = requestAnimationFrame(renderFxMorte);
@@ -840,6 +1026,9 @@ export function prepararTelaDeMorte() {
         }
     }
     iniciarFxMorte(player.lastDeathTheme || null);
+    if (player.lastDeathTheme && SONS.morte_rara_stinger) {
+        tocarSom(SONS.morte_rara_stinger);
+    }
     if (camaAtiva()) {
         state.bedRespawnDisponivel = true;
         if (titulo) titulo.textContent = t("death.title");
@@ -1497,7 +1686,15 @@ function desenharCaixaSlot(x, y, size, index) {
 }
 export function getCraftItemPos(index) {
     const isWindowed = canvas.height < 750;
-    const scale = isWindowed && !isMobile ? 0.85 : 1.0; // Nunca encolhe no Mobile!
+    const startY = isMobile ? 82 : (isWindowed ? 102 : 122);
+    const total = getDisplayRecipes().length;
+    const rows = Math.max(1, Math.ceil(total / UI_CRAFT.cols));
+    const folgaBaixo = isMobile ? 112 : 152;
+    const alturaDisp = Math.max(240, canvas.height - startY - folgaBaixo);
+    const alturaBase = rows * UI_CRAFT.cardH + (rows - 1) * UI_CRAFT.gap;
+    let scale = Math.min(isMobile ? 1.06 : 1.05, alturaDisp / Math.max(1, alturaBase));
+    if (isWindowed && !isMobile) scale = Math.min(scale, 0.90);
+    scale = Math.max(0.68, scale);
 
     const cardW = UI_CRAFT.cardW * scale;
     const cardH = UI_CRAFT.cardH * scale;
@@ -1505,7 +1702,6 @@ export function getCraftItemPos(index) {
 
     const totalMenuWidth = (UI_CRAFT.cols * (cardW + gap)) - gap;
     const dynamicStartX = (canvas.width - totalMenuWidth) / 2;
-    const startY = isMobile ? 85 : (isWindowed ? 100 : 125);
 
     const col = index % UI_CRAFT.cols;
     const row = Math.floor(index / UI_CRAFT.cols);
