@@ -353,7 +353,13 @@ export function getPrimaryServerUrl() {
     if (ENV_SERVER_URL) return ENV_SERVER_URL;
     if (typeof window !== "undefined") {
         const host = window.location.hostname || "localhost";
-        if (host.endsWith(".pages.dev") || host === "zumi.dpdns.org") return "https://srv.zumi.dpdns.org";
+        if (
+            host.endsWith(".pages.dev") ||
+            host === "zumi.dpdns.org" ||
+            host.endsWith(".crazygames.com") ||
+            host.endsWith(".poki-gdn.com") ||
+            host.endsWith(".poki.com")
+        ) return "https://srv.zumi.dpdns.org";
         if (window.location.protocol === "https:") return window.location.origin;
         return `http://${host}:3001`;
     }
