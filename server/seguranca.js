@@ -173,7 +173,7 @@ export function aplicarHeadersSeguranca(app) {
             "script-src 'self' 'unsafe-inline' https://cdn.socket.io https://sdk.crazygames.com https://game-cdn.poki.com https://static.cloudflareinsights.com; " +
             "style-src 'self' 'unsafe-inline'; " +
             "img-src 'self' data: blob:; " +
-            "connect-src 'self' ws: wss: https://zumi.dpdns.org https://*.onrender.com https://cdn.socket.io https://*.crazygames.com https://*.poki.com https://cloudflareinsights.com; " +
+            "connect-src 'self' ws: wss: https://zumi.dpdns.org https://srv.zumi.dpdns.org https://*.onrender.com https://cdn.socket.io https://*.crazygames.com https://*.poki.com https://cloudflareinsights.com; " +
             "frame-ancestors 'self' https://*.crazygames.com https://*.poki.com https://*.poki-gdn.com;"
         );
         next();
