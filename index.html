@@ -1032,7 +1032,15 @@
           if (s && s.querySelector('option[value="' + code + '"]')) s.value = code;
         });
       };
-      var savedLang = localStorage.getItem("zumi_language") || ((navigator.language || "").slice(0, 2).toLowerCase() === "es" ? "es" : (navigator.language || "").slice(0, 2).toLowerCase() === "en" ? "en" : "pt");
+      var isPortalEnv = false;
+      try {
+        var h = (window.location && window.location.hostname) || "";
+        isPortalEnv = !!(window.CrazyGames || window.PokiSDK || h.indexOf("crazygames.com") !== -1 || h.indexOf("poki") !== -1 || window.self !== window.top);
+      } catch (e) { isPortalEnv = true; }
+      var navLang = (navigator.language || "").slice(0, 2).toLowerCase();
+      var detectedLang = isPortalEnv ? "en" : (navLang === "pt" || navLang === "es" ? navLang : "en");
+      var rawSavedLang = localStorage.getItem("zumi_language");
+      var savedLang = (rawSavedLang === "pt" || rawSavedLang === "en" || rawSavedLang === "es") ? rawSavedLang : detectedLang;
       syncLangSelects(savedLang);
 
       var aplicarMudancaIdioma = function (val) {

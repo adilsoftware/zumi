@@ -26,7 +26,7 @@ if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D
 }
 
 const STORAGE_KEY = "zumi_language";
-export const DEFAULT_LANGUAGE = "pt";
+export const DEFAULT_LANGUAGE = "en";
 
 /** Para montar o <select> de idioma. */
 export const LANGUAGES = Object.freeze([
@@ -59,10 +59,24 @@ const tables = {
 
 const isSupported = (code) => LANGUAGES.some((l) => l.code === code);
 
+function ehAmbientePortal() {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.CrazyGames || window.PokiSDK) return true;
+    const host = (window.location && window.location.hostname) || "";
+    if (host.endsWith(".crazygames.com") || host.endsWith(".poki-gdn.com") || host.endsWith(".poki.com")) return true;
+    if (window.self !== window.top) return true;
+  } catch (e) {
+    return true;
+  }
+  return false;
+}
+
 function loadLanguage() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (isSupported(saved)) return saved;
+    if (ehAmbientePortal()) return DEFAULT_LANGUAGE;
     const nav = (typeof navigator !== "undefined" && (navigator.language || navigator.userLanguage) || "").slice(0, 2).toLowerCase();
     if (isSupported(nav)) return nav;
   } catch (e) {} // modo privado, storage bloqueado ou ambiente sem window
