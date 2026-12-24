@@ -389,7 +389,7 @@ let _quadro = -1, _contagem = 0, _detalhado = true;
 let _congelado = false; // true só ao pré-renderizar sprites: olhos abertos, sem animação dependente do tempo
 function contarZumbi(now) {
   if (now !== _quadro) {
-    const limite = isLowPerf ? 14 : 35;
+    const limite = isLowPerf ? 8 : 30;
     _detalhado = _contagem <= limite;
     _quadro = now;
     _contagem = 0;
