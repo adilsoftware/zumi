@@ -367,7 +367,7 @@ function renderDecorItem(item, cLeft, cTop, cWidth, cHeight, wind, cosW, sinW) {
       const s = item.size;
 
       // Sombra suave da flor
-      if (!isLowPerf) {
+      if (!isLowPerf && !isMobile) {
         ctx.fillStyle = "rgba(0,0,0,0.12)";
         ctx.beginPath();
         ctx.arc(rx + 1, ry + 1.5, s * 1.4, 0, Math.PI * 2);
@@ -508,33 +508,53 @@ function renderDecorItem(item, cLeft, cTop, cWidth, cHeight, wind, cosW, sinW) {
       ctx.stroke();
 
     } else {
-      // Grama com folhas curvadas e sombra na base
-      const sz = item.size;
-      if (!isLowPerf) {
-        ctx.fillStyle = "rgba(0,0,0,0.12)";
-        ctx.beginPath();
-        ctx.ellipse(rx, ry + 1, sz * 0.55, sz * 0.22, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Grama acumulada para desenhar em lote unico por cor (sem centenas de stroke() por frame)
+      _grassBatch.push(item);
+    }
+}
 
-      ctx.strokeStyle = item.color;
-      ctx.lineWidth = 1.9;
-      ctx.lineCap = "round";
-      ctx.beginPath();
+const _grassBatch = [];
+const _decorCellCache = new Map();
+let _decorGridRef = null, _decorGridSize = -1;
 
-      // Lâmina central curvada
+function desenharLoteGrama(cLeft, cTop, cosW, sinW) {
+  if (_grassBatch.length === 0) return;
+  if (!isLowPerf && !isMobile) {
+    ctx.fillStyle = "rgba(0,0,0,0.12)";
+    ctx.beginPath();
+    for (let i = 0; i < _grassBatch.length; i++) {
+      const item = _grassBatch[i];
+      const rx = item.x - cLeft, ry = item.y - cTop, sz = item.size;
+      const sx = sz * 0.55, sy = sz * 0.22;
+      ctx.moveTo(rx + sx, ry + 1);
+      ctx.ellipse(rx, ry + 1, sx, sy, 0, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+  ctx.lineWidth = 1.9;
+  ctx.lineCap = "round";
+  for (let pass = 0; pass < 2; pass++) {
+    const corPass = pass === 0 ? "#2d7239" : "#24602f";
+    let temCor = false;
+    ctx.beginPath();
+    for (let i = 0; i < _grassBatch.length; i++) {
+      const item = _grassBatch[i];
+      if ((item.color === "#2d7239" ? 0 : 1) !== pass) continue;
+      temCor = true;
+      const rx = item.x - cLeft, ry = item.y - cTop, sz = item.size;
       ctx.moveTo(rx, ry);
       ctx.quadraticCurveTo(rx - sinW * sz * 0.3, ry - sz * 0.55, rx - sinW * sz * 1.1, ry - cosW * sz * 1.05);
-
-      // Lâmina esquerda curvada
       ctx.moveTo(rx - 1, ry);
       ctx.quadraticCurveTo(rx - sz * 0.35, ry - sz * 0.45, rx + (-0.65 * cosW + 0.75 * sinW) * sz, ry + (-0.55 * sinW - 0.8 * cosW) * sz);
-
-      // Lâmina direita curvada
       ctx.moveTo(rx + 1, ry);
       ctx.quadraticCurveTo(rx + sz * 0.35, ry - sz * 0.45, rx + (0.65 * cosW + 0.75 * sinW) * sz, ry + (0.55 * sinW - 0.8 * cosW) * sz);
+    }
+    if (temCor) {
+      ctx.strokeStyle = corPass;
       ctx.stroke();
     }
+  }
+  _grassBatch.length = 0;
 }
 
 export function desenharDecoracaoChao(now, cLeft, cTop, cWidth, cHeight) {
@@ -542,23 +562,35 @@ export function desenharDecoracaoChao(now, cLeft, cTop, cWidth, cHeight) {
   const wind = Math.sin(now * 0.0025) * 0.25;
   const cosW = Math.cos(wind);
   const sinW = Math.sin(wind);
+  _grassBatch.length = 0;
 
   if (state.decorGrid && state.decorGrid.size > 0) {
+    if (_decorGridRef !== state.decorGrid || _decorGridSize !== state.decorGrid.size) {
+      _decorGridRef = state.decorGrid;
+      _decorGridSize = state.decorGrid.size;
+      _decorCellCache.clear();
+    }
     const cx0 = Math.floor((cLeft - 50) / 500);
     const cx1 = Math.floor((cLeft + cWidth + 50) / 500);
     const cy0 = Math.floor((cTop - 50) / 500);
     const cy1 = Math.floor((cTop + cHeight + 50) / 500);
     for (let cx = cx0; cx <= cx1; cx++) {
       for (let cy = cy0; cy <= cy1; cy++) {
-        const cell = state.decorGrid.get(cx + "," + cy);
+        const k = (cx + 2048) * 4096 + (cy + 2048);
+        let cell = _decorCellCache.get(k);
+        if (cell === undefined) {
+          cell = state.decorGrid.get(cx + "," + cy) || null;
+          _decorCellCache.set(k, cell);
+        }
         if (!cell) continue;
-        for (let k = 0; k < cell.length; k++) renderDecorItem(cell[k], cLeft, cTop, cWidth, cHeight, wind, cosW, sinW);
+        for (let k2 = 0; k2 < cell.length; k2++) renderDecorItem(cell[k2], cLeft, cTop, cWidth, cHeight, wind, cosW, sinW);
       }
     }
   } else {
     for (let i = 0; i < groundDetails.length; i++) renderDecorItem(groundDetails[i], cLeft, cTop, cWidth, cHeight, wind, cosW, sinW);
     for (let i = 0; i < flowers.length; i++) renderDecorItem(flowers[i], cLeft, cTop, cWidth, cHeight, wind, cosW, sinW);
   }
+  desenharLoteGrama(cLeft, cTop, cosW, sinW);
 }
 
 const _aVisiveis = [];

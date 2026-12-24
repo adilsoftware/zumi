@@ -1,4 +1,5 @@
 import { DAY_DURATION, NIGHT_DURATION } from '../core/constants.js';
+import { SNOW_BIOME_Y } from '../../shared/constants.js';
 import { tocarSomTrovao } from '../audio/sounds.js';
 import { SpatialGrid } from './spatialGrid.js';
 import { isInColdBiome, isInRiver } from './map.js';
@@ -255,7 +256,8 @@ export function updateWeather(dt, passouUmSegundo, dayCount, player, hintSystem,
 export function drawWeather(ctx, canvas, camX, camY) {
     if (weatherState.cloudCoverage > 0.05) {
         ctx.save();
-        ctx.fillStyle = `rgba(25, 30, 40, ${weatherState.cloudCoverage * 0.42})`;
+        ctx.globalAlpha = weatherState.cloudCoverage * 0.42;
+        ctx.fillStyle = "#191e28";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
     }
@@ -278,11 +280,12 @@ export function drawWeather(ctx, canvas, camX, camY) {
         const dtClima = Math.min(2.5, Math.max(0.25, (weatherState._lastDrawT ? (performance.now() - weatherState._lastDrawT) / 16.67 : 1)));
         weatherState._lastDrawT = performance.now();
 
+        const pertoDaNeve = camY < SNOW_BIOME_Y + 1200;
         _snowFlakes.length = 0;
         ctx.beginPath();
         for (let i = 0; i < numDrops; i++) {
             const d = _rainDrops[i];
-            const naNeveGota = isInColdBiome(d.rx * cw + camX, d.ry * ch + camY);
+            const naNeveGota = pertoDaNeve ? isInColdBiome(d.rx * cw + camX, d.ry * ch + camY) : false;
             const velQueda = naNeveGota ? (isStorm ? 4.2 : 2.2) : d.spd;
             const velVento = naNeveGota ? (isStorm ? 2.4 : 0.7) : windTilt * 0.55;
             d.rx = (d.rx + (velVento * dtClima) / cw) % 1;
@@ -397,7 +400,8 @@ export function drawWeather(ctx, canvas, camX, camY) {
 
     if (weatherState.lightningFlash > 0) {
         ctx.save();
-        ctx.fillStyle = `rgba(255, 255, 255, ${weatherState.lightningFlash * 0.85})`;
+        ctx.globalAlpha = weatherState.lightningFlash * 0.85;
+        ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
     }
@@ -434,7 +438,8 @@ export function drawAtmosphereEffects(ctx, canvas, dt, isGameStarted, player, is
 
         ctx.save();
         if (isBloodMoon) {
-            ctx.fillStyle = `rgba(139, 0, 0, ${factorNoite * 0.18})`;
+            ctx.globalAlpha = factorNoite * 0.18;
+            ctx.fillStyle = "#8b0000";
         } else {
             ctx.globalAlpha = factorNoite;
             ctx.fillStyle = currentMoon.tint;
@@ -447,17 +452,15 @@ export function drawAtmosphereEffects(ctx, canvas, dt, isGameStarted, player, is
         ctx.save();
         const limitDusk = DAY_DURATION - 20;
         if (worldTime >= limitDusk) {
-            let factor = (worldTime - limitDusk) / 20;
-            ctx.fillStyle = `rgba(0, 0, 0, ${factor * 0.45})`;
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.fillStyle = `rgba(243, 156, 18, ${factor * 0.22})`;
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.fillStyle = `rgba(155, 89, 182, ${factor * 0.12})`;
+            const factor = (worldTime - limitDusk) / 20;
+            ctx.globalAlpha = factor * 0.56;
+            ctx.fillStyle = "#482a1e";
             ctx.fillRect(0, 0, canvas.width, canvas.height);
         } else if (worldTime <= 20) {
             if (dayCount > 1) {
-                let factor = 1 - (worldTime / 20);
-                ctx.fillStyle = `rgba(0, 0, 0, ${factor * 0.45})`;
+                const factor = 1 - (worldTime / 20);
+                ctx.globalAlpha = factor * 0.45;
+                ctx.fillStyle = "#000000";
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
             }
         }

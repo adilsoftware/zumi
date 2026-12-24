@@ -38,6 +38,7 @@ export function getCachedCanvasRect() {
 window.addEventListener("resize", invalidarRectCache);
 window.addEventListener("orientationchange", invalidarRectCache);
 window.addEventListener("focus", invalidarRectCache);
+window.addEventListener("zumi_canvas_resized", invalidarRectCache);
 
 export function selecionarSlotHotbar(novoSlot) {
     const slotAntigo = state.activeSlot;
@@ -696,12 +697,47 @@ onkeydown = e => {
 
 window.addEventListener("contextmenu", e => {
     e.preventDefault();
-    if (!state.isGameStarted || player.dead || state.chatOpen) return;
-    const itemAtivo = player.slots[state.activeSlot];
-    if (!state.inventoryOpen && !state.craftingOpen && itemAtivo) {
-        if (itemAtivo.id === "winter_coat") alternarCasaco();
-        else if (CONSUMIVEIS.includes(itemAtivo.id)) tentarComerFruta();
+    if (!state.isGameStarted || player.dead || state.chatOpen || state.craftingOpen || corPicker.ativo) return;
+    const rect = getCachedCanvasRect();
+    const mx = (e.clientX - rect.left) * rect.sx;
+    const my = (e.clientY - rect.top) * rect.sy;
+
+    if (state.inventoryOpen) {
+        if (player.draggingItem) return;
+        const centerX = canvas.width / 2;
+        const Linv = getInvLayout();
+        const slotSize = Linv.S, gap = Linv.g, gridStartY = Linv.backY;
+        const startX_M = centerX - (5 * (slotSize + gap)) / 2;
+        for (let i = 0; i < 20; i++) {
+            const sx = startX_M + (i % 5) * (slotSize + gap);
+            const sy = gridStartY + Math.floor(i / 5) * (slotSize + gap);
+            if (mx >= sx && mx <= sx + slotSize && my >= sy && my <= sy + slotSize) {
+                usarOuComerNoSlot(i + 7);
+                return;
+            }
+        }
+        const hbInv = getHotbarLayout();
+        for (let i = 0; i < hbInv.count; i++) {
+            const sx = hbInv.startX + i * (hbInv.slotSize + hbInv.gap);
+            if (mx >= sx && mx <= sx + hbInv.slotSize && my >= hbInv.y && my <= hbInv.y + hbInv.slotSize) {
+                usarOuComerNoSlot(i);
+                return;
+            }
+        }
+        return;
     }
+
+    const hb = getHotbarLayout();
+    if (my >= hb.y && my <= hb.y + hb.slotSize) {
+        for (let i = 0; i < hb.count; i++) {
+            const sx = hb.startX + i * (hb.slotSize + hb.gap);
+            if (mx >= sx && mx <= sx + hb.slotSize) {
+                usarOuComerNoSlot(i);
+                return;
+            }
+        }
+    }
+    usarOuComerNoSlot(state.activeSlot);
 });
 
 onkeyup = e => {

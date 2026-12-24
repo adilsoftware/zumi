@@ -118,6 +118,7 @@ export function update() {
             atualizarProjeteis(false);
             enviarPosicaoEspectador((state.menuCamX || 0) + canvas.width * 0.5, (state.menuCamY || 0) + canvas.height * 0.5);
         }
+        if (state.screenShake > 0) state.screenShake = Math.max(0, state.screenShake - 0.4 * dtSafe);
         return;
     }
     const hpAntesFrame = player.hp;

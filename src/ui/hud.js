@@ -63,6 +63,7 @@ function resize() {
   if (breuCanvas.width !== lightW) breuCanvas.width = lightW;
   if (breuCanvas.height !== lightH) breuCanvas.height = lightH;
   document.body.style.background = "#0b1220";
+  window.dispatchEvent(new Event("zumi_canvas_resized"));
 }
 window.addEventListener("resize", () => { resize(); _agendarResize([120, 350]); });
 window.addEventListener("orientationchange", () => _agendarResize([60, 180, 420, 750]));
@@ -117,9 +118,14 @@ export function getHotbarLayout() {
   return { count: HOTBAR_SIZE, slotSize, gap, totalW, startX, y };
 }
 
+let _mobHudCache = null;
+let _mobHudW = 0;
+let _mobHudH = 0;
+
 export function getMobileHudLayout() {
   const w = canvas.width;
   const h = canvas.height;
+  if (_mobHudCache && _mobHudW === w && _mobHudH === h) return _mobHudCache;
   const hb = getHotbarLayout();
   const sz = 184;
   const p = 14;
@@ -175,7 +181,10 @@ export function getMobileHudLayout() {
   const rotY = Math.min(h - 310, sprint.y - rotSize - 36);
   const rotate = { x: w - 245, y: rotY, size: rotSize, cx: w - 245 + rotSize / 2, cy: rotY + rotSize / 2, r: rotSize / 2 };
 
-  return { minimap, craft, inv, topBtns, drop, eat, rotate, sprint, torch, coat, hotbar: hb };
+  _mobHudW = w;
+  _mobHudH = h;
+  _mobHudCache = { minimap, craft, inv, topBtns, drop, eat, rotate, sprint, torch, coat, hotbar: hb };
+  return _mobHudCache;
 }
 
 export function drawMinigamePesca() {

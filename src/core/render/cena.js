@@ -15,6 +15,20 @@ import { t } from '../../lang/i18n.js';
 const depthSortList = [];
 export const visibleCampfires = [];
 const _cmpY = (a, b) => a.y - b.y;
+const _resCellCache = new Map();
+const _bushCellCache = new Map();
+let _resGridRef = null, _resGridSize = -1;
+let _bushGridRef = null, _bushGridSize = -1;
+
+function obterCelulaGrid(grid, cache, cx, cy) {
+  const k = (cx + 2048) * 4096 + (cy + 2048);
+  let cell = cache.get(k);
+  if (cell === undefined) {
+    cell = grid.get(cx + "," + cy) || null;
+    cache.set(k, cell);
+  }
+  return cell;
+}
 const TIPOS_ORDENADOS = new Set([
   "tree", "palm", "campfire", "campfire_coal",
   "wall_wood", "gate_wood", "cabin", "bed", "chest", "gravestone"
@@ -142,11 +156,16 @@ export function desenharCena(now, cLeft, cTop, cWidth, cHeight) {
   const isNight = !state.isDay;
 
   if (state.mapResGrid && state.mapResGrid.size > 0 && state._staticResCount !== undefined) {
+    if (_resGridRef !== state.mapResGrid || _resGridSize !== state.mapResGrid.size) {
+      _resGridRef = state.mapResGrid;
+      _resGridSize = state.mapResGrid.size;
+      _resCellCache.clear();
+    }
     const rx0 = Math.floor(minX / 500), rx1 = Math.floor(maxX / 500);
     const ry0 = Math.floor(minY / 500), ry1 = Math.floor(maxY / 500);
     for (let cx = rx0; cx <= rx1; cx++) {
       for (let cy = ry0; cy <= ry1; cy++) {
-        const cell = state.mapResGrid.get(cx + "," + cy);
+        const cell = obterCelulaGrid(state.mapResGrid, _resCellCache, cx, cy);
         if (!cell) continue;
         for (let k = 0; k < cell.length; k++) processarRecursoCena(cell[k], cLeft, cTop, cRight, cBottom, isNight, now);
       }
@@ -162,11 +181,16 @@ export function desenharCena(now, cLeft, cTop, cWidth, cHeight) {
 
   // 6. POPULA E ORDENA O depthSortList POR Y (Árvores, Arbustos, Estruturas, Jogadores, Zumbis, Coelhos, Onças)
   if (state.bushGrid && state.bushGrid.size > 0) {
+    if (_bushGridRef !== state.bushGrid || _bushGridSize !== state.bushGrid.size) {
+      _bushGridRef = state.bushGrid;
+      _bushGridSize = state.bushGrid.size;
+      _bushCellCache.clear();
+    }
     const bx0 = Math.floor(minX / 500), bx1 = Math.floor(maxX / 500);
     const by0 = Math.floor(minY / 500), by1 = Math.floor(maxY / 500);
     for (let cx = bx0; cx <= bx1; cx++) {
       for (let cy = by0; cy <= by1; cy++) {
-        const cell = state.bushGrid.get(cx + "," + cy);
+        const cell = obterCelulaGrid(state.bushGrid, _bushCellCache, cx, cy);
         if (!cell) continue;
         for (let k = 0; k < cell.length; k++) {
           const b = cell[k];
