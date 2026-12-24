@@ -12,7 +12,7 @@ import { createParticles, updateParticles } from '../entities/particles.js';
 import { marcadoresBase, player, resetPesca } from '../entities/player.js';
 import { atualizarVagalumes } from '../entities/wildlife.js';
 import { hintSystem } from '../ui/hud.js';
-import { lerGamepad } from '../ui/input.js';
+import { lerGamepad, touchAim } from '../ui/input.js';
 import { renascerNaCama } from '../ui/menus.js';
 import { enviarPosicaoEspectador, estaOfflineMultiplayer, interpolarEntidadesRede } from '../net/multiplayer.js';
 
@@ -184,38 +184,56 @@ export function update() {
     moverJogador(movimento, dtSafe);
     resolverColisoes();
 
-    // 📋 Progressão das 6 missões iniciais guiadas + banner SOBREVIVA! (sem alocações por frame)
+    // Progressao das 8 missoes iniciais guiadas + banner SOBREVIVA! (sem alocacoes por frame)
     if (!state.starterMissionDone) {
         let step = state.starterMissionStep || 0;
         let avancou = false;
 
-        // 1. Andar pelo mapa
+        // 1. Andar nas 4 direcoes (W/S/A/D, setas ou stick)
         if (step === 0) {
-            if (isMoving) state._starterMoveFrames = (state._starterMoveFrames || 0) + dtSafe;
-            if ((state._starterMoveFrames || 0) >= 35 || (player.sticks || 0) > 0 || (player.wood || 0) > 0) {
+            if (isMoving) {
+                state._starterMoveFrames = (state._starterMoveFrames || 0) + dtSafe;
+                const mx = movimento.vx || movimento.gpMoveX || 0;
+                const my = movimento.vy || movimento.gpMoveY || 0;
+                let mask = state._movedDirMask || 0;
+                if (my < -0.25) mask |= 1;
+                if (my > 0.25) mask |= 2;
+                if (mx < -0.25) mask |= 4;
+                if (mx > 0.25) mask |= 8;
+                state._movedDirMask = mask;
+            }
+            if ((state._movedDirMask === 15 && (state._starterMoveFrames || 0) >= 24) ||
+                (state._starterMoveFrames || 0) >= 75 || (player.sticks || 0) > 0 || (player.wood || 0) > 0) {
                 step = 1; avancou = true;
             }
         }
-        // 2. Pegar gravetos (passando por cima) e madeira (quebrando árvore ou no craft)
+        // 2. Correr usando Shift / ANDAR-CORRER / L3
         if (step === 1) {
-            if (((player.sticks || 0) >= 1 && (player.wood || 0) >= 1) || (state._craftCount || 0) >= 1) {
+            if (isSprinting) state._sprintedFrames = (state._sprintedFrames || 0) + dtSafe;
+            if ((state._sprintedFrames || 0) >= 12 || (state._craftCount || 0) >= 1) {
                 step = 2; avancou = true;
             }
         }
-        // 3. Abrir o Craft e fabricar qualquer item
+        // 3. Pegar gravetos e madeira
         if (step === 2) {
-            if ((state._craftCount || 0) >= 1) {
+            if (((player.sticks || 0) >= 1 && (player.wood || 0) >= 1) || (state._craftCount || 0) >= 1) {
                 step = 3; avancou = true;
             }
         }
-        // 4. Abrir o Inventário e mover um item para outro slot
+        // 4. Abrir o Craft e fabricar um item
         if (step === 3) {
-            if (state._movedInvItem) {
+            if ((state._craftCount || 0) >= 1) {
                 step = 4; avancou = true;
             }
         }
-        // 5. Fabricar uma Fogueira ou uma Tocha
+        // 5. Abrir o Inventario e mover um item para outro slot
         if (step === 4) {
+            if (state._movedInvItem) {
+                step = 5; avancou = true;
+            }
+        }
+        // 6. Fabricar uma Fogueira ou uma Tocha
+        if (step === 5) {
             if (!state._starterLightChoice) {
                 for (let si = 0; si < player.slots.length; si++) {
                     const sl = player.slots[si];
@@ -226,16 +244,16 @@ export function update() {
                 if (!state._starterLightChoice && state._placedCampfire) state._starterLightChoice = "campfire";
             }
             if (state._starterLightChoice) {
-                step = 5; avancou = true;
+                step = 6; avancou = true;
             }
         }
-        // 6. Colocar a Fogueira no chão OU equipar/segurar a Tocha
-        if (step === 5) {
+        // 7. Colocar a Fogueira no chao OU equipar/segurar a Tocha
+        if (step === 6) {
             const escolha = state._starterLightChoice || "campfire";
-            let concluiu6 = false;
+            let concluiu7 = false;
             if (escolha === "torch") {
                 const segurandoTocha = player.slots[state.activeSlot]?.id === "torch";
-                if (player.accessory === "torch" || segurandoTocha) concluiu6 = true;
+                if (player.accessory === "torch" || segurandoTocha) concluiu7 = true;
             } else {
                 if (!state._placedCampfire && passouUmSegundo) {
                     for (let ri = state._staticResCount || 0; ri < state.resources.length; ri++) {
@@ -247,22 +265,27 @@ export function update() {
                         }
                     }
                 }
-                if (state._placedCampfire) concluiu6 = true;
+                if (state._placedCampfire) concluiu7 = true;
             }
-            if (concluiu6) {
-                step = 6;
-                state.starterMissionStep = 6;
+            if (concluiu7) {
+                step = 7; avancou = true;
+            }
+        }
+        // 8. Comer uma fruta ou fabricar arma/cerca
+        if (step === 7) {
+            if (player.eatAnim > 0 || player.foodCooldown > 0 || (state._craftCount || 0) >= 2) {
+                step = 8;
+                state.starterMissionStep = 8;
                 state._surviveBannerUntil = agora + 5000;
                 state._missionFlashAt = agora;
-                try { localStorage.setItem("zumi_starter_step", "done"); } catch (e) {}
                 tocarSom(SONS.compra);
                 avancou = false;
             }
         }
-        // 7. Exibe SOBREVIVA! por 5 segundos no mesmo espaço e depois some
-        if (step === 6) {
+        // 9. Exibe SOBREVIVA! por 5 segundos e depois some
+        if (step === 8) {
             if (agora >= (state._surviveBannerUntil || 0)) {
-                state.starterMissionStep = 7;
+                state.starterMissionStep = 9;
                 state.starterMissionDone = true;
             }
         }
@@ -270,9 +293,13 @@ export function update() {
         if (avancou) {
             state.starterMissionStep = step;
             state._missionFlashAt = agora;
-            try { localStorage.setItem("zumi_starter_step", String(step)); } catch (e) {}
             tocarSom(SONS.selecionar);
         }
+    }
+
+    if (!touchAim.active && touchAim.tapUntil && agora >= touchAim.tapUntil) {
+        state.touchAttack = false;
+        touchAim.tapUntil = 0;
     }
 
     const offlineNet = estaOfflineMultiplayer();

@@ -88,7 +88,7 @@ export default {
       online_other: "{count} online",
       privateRoom: "SALA PRIVADA: {code}",
       dayBadge: "Dia {days}",
-      shortcuts: "[ENTER] Chat · [T] Rádio · [K] Clãs"
+      shortcuts: "[C] Craft · [E] Inventário · [ENTER] Chat · [T] Rádio · [K] Clãs"
     },
     firstTips: {
       firstIron: "⛏️ Primeiro Ferro! Use na Bancada [C] para forjar ferramentas resistentes e portões!",
@@ -288,19 +288,32 @@ export default {
       title: "MISSÃO INICIAL",
       survive: "SOBREVIVA!",
       steps: {
-        walk: "Ande e explore o mapa ao redor",
-        gather: "Pegue Gravetos (passe por cima) e Madeira (quebre árvore ou crie no Craft)",
-        craft: "Abra o Craft [C] e fabrique qualquer item",
-        craftMobile: "Toque em CRIAR e fabrique qualquer item",
-        craftGamepad: "Abra o Craft [Start] e fabrique qualquer item",
-        invMove: "Abra o Inventário [E] e mova um item para outro slot",
-        invMoveMobile: "Abra MOCHILA e mova um item para outro slot",
-        invMoveGamepad: "Abra a Mochila [Y/△] e mova um item para outro slot",
+        walk: "Aperte [W] cima, [S] baixo, [A] esq., [D] dir. (ou Setas) para andar",
+        walkAzerty: "Aperte [Z] cima, [S] baixo, [Q] esq., [D] dir. (ou Setas) para andar",
+        walkMobile: "Arraste o stick esquerdo na tela para andar em todas as direções",
+        walkGamepad: "Mova o analógico esquerdo para andar em todas as direções",
+        sprint: "Segure [Shift] enquanto anda para correr (usa stamina)",
+        sprintMobile: "Toque no botão ANDAR/CORRER ao lado da barra para correr",
+        sprintGamepad: "Segure [L3] (analógico esq.) enquanto anda para correr",
+        gather: "Pegue Gravetos (passe em cima) e corte Madeira (Clique Esq. na árvore)",
+        gatherMobile: "Pegue Gravetos e use o stick direito para cortar Madeira na árvore",
+        gatherGamepad: "Pegue Gravetos e aperte [R2/A] perto de uma árvore para cortar Madeira",
+        craft: "Aperte [C] para abrir o Craft e fabrique uma ferramenta ou item",
+        craftMobile: "Toque em CRIAR e fabrique uma ferramenta ou item",
+        craftGamepad: "Aperte [Start] para abrir o Craft e fabrique um item",
+        invMove: "Aperte [E] para abrir o Inventário e mova um item para outro slot",
+        invMoveMobile: "Toque em MOCHILA e mova um item para outro slot",
+        invMoveGamepad: "Aperte [Y/△] para abrir a Mochila e mova um item para outro slot",
         makeLight: "Fabrique uma Fogueira ou uma Tocha no Craft",
-        placeCampfire: "Coloque a Fogueira no chão",
-        equipTorch: "Equipe a Tocha com [F] ou segure ela na barra",
+        placeCampfire: "Selecione a Fogueira (1-7) e clique no chão para posicioná-la",
+        placeCampfireMobile: "Selecione a Fogueira na barra e toque no chão para posicioná-la",
+        placeCampfireGamepad: "Selecione a Fogueira (L1/R1) e aperte [R2/A] para posicioná-la",
+        equipTorch: "Aperte [F] para equipar a Tocha no corpo ou segure na barra",
         equipTorchMobile: "Equipe a Tocha no botão TOCHA ou segure na barra",
-        equipTorchGamepad: "Equipe a Tocha [L2] ou segure ela na barra"
+        equipTorchGamepad: "Aperte [L2] para equipar a Tocha ou segure na barra",
+        foodOrGear: "Coma uma fruta (Botão Dir.) ou fabrique uma Lança / Cerca no Craft [C]",
+        foodOrGearMobile: "Coma uma fruta (COMER) ou fabrique uma Lança / Cerca em CRIAR",
+        foodOrGearGamepad: "Coma uma fruta [X] ou fabrique uma Lança / Cerca em [Start]"
       }
     },
     msg: {

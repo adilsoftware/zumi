@@ -106,16 +106,16 @@ setInterval(() => {
     const progDiaBg = Math.max(0, Math.min(1, (state.worldTime || 0) / durDiaBg));
     let momentoFomeBg = 1.0;
     if (state.isDay) {
-      if (progDiaBg < 0.25) momentoFomeBg = 0.82;
-      else if (progDiaBg >= 0.40 && progDiaBg <= 0.68) momentoFomeBg = 1.12;
+      if (progDiaBg < 0.25) momentoFomeBg = 0.85;
+      else if (progDiaBg >= 0.40 && progDiaBg <= 0.68) momentoFomeBg = 1.04;
       else if (progDiaBg > 0.82) momentoFomeBg = 0.88;
     } else {
-      if (progDiaBg < 0.28) momentoFomeBg = 0.84;
+      if (progDiaBg < 0.28) momentoFomeBg = 0.85;
       else if (progDiaBg >= 0.35 && progDiaBg <= 0.75) {
-        momentoFomeBg = (state.nightTempProfile === "cold" || (player.temp || 0) < 30) ? 1.24 : 1.14;
+        momentoFomeBg = (state.nightTempProfile === "cold" || (player.temp || 0) < 30) ? 1.08 : 1.04;
       } else if (progDiaBg > 0.80) momentoFomeBg = 0.90;
     }
-    player.food = Math.max(0, player.food - 0.0055 * extraFoodMult * momentoFomeBg * dtFrames);
+    player.food = Math.max(0, player.food - 0.0038 * extraFoodMult * momentoFomeBg * dtFrames);
   }
 
   // Atualiza temperatura também em aba minimizada (usando segundos reais)
@@ -385,28 +385,19 @@ function iniciarPartida(worldData = null) {
     player.spawnProtectUntil = Date.now() + 3200;
   }
 
-  // Carrega progresso das missões iniciais uma única vez no início da partida
-  try {
-    const savedMission = localStorage.getItem("zumi_starter_step");
-    if (savedMission === "done") {
-      state.starterMissionDone = true;
-      state.starterMissionStep = 7;
-    } else {
-      const stepNum = Number(savedMission) || 0;
-      state.starterMissionDone = stepNum >= 6;
-      state.starterMissionStep = Math.max(0, Math.min(5, stepNum));
-    }
-  } catch (e) {
-    state.starterMissionDone = false;
-    state.starterMissionStep = 0;
-  }
+  // Reinicia sempre a lista de missões iniciais a cada nova partida ou recarregamento
+  state.starterMissionDone = false;
+  state.starterMissionStep = 0;
   state._starterMoveFrames = 0;
+  state._sprintedFrames = 0;
+  state._movedDirMask = 0;
   state._craftCount = 0;
   state._movedInvItem = false;
   state._starterLightChoice = null;
   state._placedCampfire = false;
   state._surviveBannerUntil = 0;
   state._missionFlashAt = 0;
+  state._missionIntroStart = Date.now();
 
   if (!isMobile) preAquecerMinimapa();
   preAquecerVegetacao(player.x, player.y);

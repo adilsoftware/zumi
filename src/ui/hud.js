@@ -7,7 +7,7 @@ import { joystick, touchAim, touchMove } from './input.js';
 import { breuCanvas, canvas, ctx, isLowPerf, isMobile, isTV, lightCanvas, state } from '../core/state.js';
 import { recipes } from '../data/recipes.js';
 import { desenharRetanguloArredondado } from '../core/render/utils.js';
-import { ICONES_BARRA, desenharBarraHUDCustom, desenharHUDRecursos } from '../core/render/hudStatus.js';
+import { ICONES_BARRA, desenharBarraHUDCustom, desenharHUDRecursosMobile } from '../core/render/hudStatus.js';
 import { desenharMinimapa } from '../core/render/minimapa.js';
 import { corDoTier } from './menus.js';
 import { t, getLanguage, getRandomHint, onLanguageChange } from '../lang/i18n.js';
@@ -335,7 +335,7 @@ export function drawLuaIndicador() {
     ctx.font = isMobile ? "bold 13px 'Segoe UI', Arial" : "bold 17px 'Segoe UI', Arial";
     const w = ctx.measureText(txt).width + 44;
     const x = canvas.width / 2 - w / 2;
-    const y = isMobile ? ((!state.starterMissionDone) ? 168 : 94) : 10;
+    const y = isMobile ? ((!state.starterMissionDone) ? 190 : 94) : 10;
     ctx.fillStyle = "rgba(0,0,0,0.58)";
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x, y, w, 28, 14); else ctx.rect(x, y, w, 28);
@@ -618,8 +618,8 @@ export function drawMobileHUD() {
     }
 
     ctx.save();
-    if (sPX < 305 && sPY > 250 && sPY < 360) ctx.globalAlpha = 0.25;
-    desenharHUDRecursos(nowMob, 10, 258, 2);
+    if (sPX < 385 && sPY > 250 && sPY < 308) ctx.globalAlpha = 0.25;
+    desenharHUDRecursosMobile(nowMob, 12, 264);
     ctx.restore();
 
     desenharMinimapa(sPX, sPY, canvas.width, 14, false, mobLayout.minimap.size);
@@ -627,38 +627,56 @@ export function drawMobileHUD() {
     ctx.restore();
 }
 
-const _missionCache = { lang: null, step: -1, mode: null, choice: null, title: "", text: "", lines: null, survive: "" };
-const _MISSION_KEYS = ["walk", "gather", "craft", "invMove", "makeLight"];
+const _missionCache = { lang: null, step: -1, mode: null, choice: null, layout: null, title: "", text: "", lines: null, survive: "" };
+const _MISSION_KEYS = ["walk", "sprint", "gather", "craft", "invMove", "makeLight", "placeCampfire", "foodOrGear"];
 
 export function drawStarterMissions() {
     if (!state.isGameStarted || player.dead || state.starterMissionDone) return;
     if (state.craftingOpen || state.inventoryOpen) return;
 
-    const step = Math.max(0, Math.min(6, state.starterMissionStep || 0));
+    const step = Math.max(0, Math.min(8, state.starterMissionStep || 0));
     const lang = getLanguage();
     const mode = state.gpState ? "gp" : (isMobile ? "mob" : "pc");
     const choice = state._starterLightChoice || "campfire";
-    const w = 276;
+    const kbdLayout = state.keyboardLayout || "QWERTY";
+    const w = 290;
 
-    if (_missionCache.lang !== lang || _missionCache.step !== step || _missionCache.mode !== mode || _missionCache.choice !== choice) {
+    if (_missionCache.lang !== lang || _missionCache.step !== step || _missionCache.mode !== mode || _missionCache.choice !== choice || _missionCache.layout !== kbdLayout) {
         _missionCache.lang = lang;
         _missionCache.step = step;
         _missionCache.mode = mode;
         _missionCache.choice = choice;
+        _missionCache.layout = kbdLayout;
         _missionCache.title = t("ui.missions.title");
         _missionCache.survive = t("ui.missions.survive");
 
-        if (step < 6) {
-            let k = step < 5 ? _MISSION_KEYS[step] : (choice === "torch" ? "equipTorch" : "placeCampfire");
-            if (step === 2) {
+        if (step < 8) {
+            let k = _MISSION_KEYS[step];
+            if (step === 0) {
+                if (mode === "mob") k = "walkMobile";
+                else if (mode === "gp") k = "walkGamepad";
+                else if (kbdLayout === "AZERTY") k = "walkAzerty";
+            } else if (step === 1) {
+                if (mode === "mob") k = "sprintMobile";
+                else if (mode === "gp") k = "sprintGamepad";
+            } else if (step === 2) {
+                if (mode === "mob") k = "gatherMobile";
+                else if (mode === "gp") k = "gatherGamepad";
+            } else if (step === 3) {
                 if (mode === "mob") k = "craftMobile";
                 else if (mode === "gp") k = "craftGamepad";
-            } else if (step === 3) {
+            } else if (step === 4) {
                 if (mode === "mob") k = "invMoveMobile";
                 else if (mode === "gp") k = "invMoveGamepad";
-            } else if (step === 5 && choice === "torch") {
-                if (mode === "mob") k = "equipTorchMobile";
-                else if (mode === "gp") k = "equipTorchGamepad";
+            } else if (step === 6) {
+                if (choice === "torch") {
+                    k = mode === "mob" ? "equipTorchMobile" : (mode === "gp" ? "equipTorchGamepad" : "equipTorch");
+                } else {
+                    k = mode === "mob" ? "placeCampfireMobile" : (mode === "gp" ? "placeCampfireGamepad" : "placeCampfire");
+                }
+            } else if (step === 7) {
+                if (mode === "mob") k = "foodOrGearMobile";
+                else if (mode === "gp") k = "foodOrGearGamepad";
             }
             const txt = t("ui.missions.steps." + k);
             _missionCache.text = txt;
@@ -671,18 +689,18 @@ export function drawStarterMissions() {
 
     const agora = Date.now();
     const lines = _missionCache.lines;
-    const h = step === 6 ? 48 : (44 + (lines ? lines.length * 15 : 15));
+    const h = step === 8 ? 48 : (44 + (lines ? lines.length * 15 : 15));
     const x = isMobile ? Math.round(canvas.width / 2 - w / 2) : canvas.width - w - 18;
     const y = isMobile ? 104 : canvas.height - h - 18;
 
     if (!state._missionIntroStart) state._missionIntroStart = agora;
-    const emIntro = (agora - state._missionIntroStart) < 10000 && step < 6;
+    const emIntro = (agora - state._missionIntroStart) < 10000 && step < 8;
     const introPulso = emIntro ? (0.5 + 0.5 * Math.sin(agora * 0.012)) : 0;
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-    if (step === 6) {
+    if (step === 8) {
         const rest = Math.max(0, (state._surviveBannerUntil || 0) - agora);
         if (rest < 900) ctx.globalAlpha *= (rest / 900);
     }
@@ -694,12 +712,12 @@ export function drawStarterMissions() {
     const flash = state._missionFlashAt ? Math.max(0, 1 - (agora - state._missionFlashAt) / 700) : 0;
     ctx.fillStyle = emIntro && introPulso > 0.55 ? "rgba(22, 42, 30, 0.86)" : "rgba(8, 14, 24, 0.70)";
     _rr(x, y, w, h, 10); ctx.fill();
-    ctx.strokeStyle = step === 6 ? "#f1c40f"
+    ctx.strokeStyle = step === 8 ? "#f1c40f"
         : (emIntro ? (introPulso > 0.5 ? "#f1c40f" : "#2ecc71") : (flash > 0 ? "#2ecc71" : "rgba(46, 204, 113, 0.42)"));
-    ctx.lineWidth = (step === 6 || flash > 0 || emIntro) ? (1.8 + introPulso * 1.4) : 1.2;
+    ctx.lineWidth = (step === 8 || flash > 0 || emIntro) ? (1.8 + introPulso * 1.4) : 1.2;
     ctx.stroke();
 
-    if (step === 6) {
+    if (step === 8) {
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.font = "bold 19px 'Arial Black', Arial";
@@ -721,7 +739,7 @@ export function drawStarterMissions() {
 
     ctx.textAlign = "right";
     ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
-    ctx.fillText(`${step + 1}/6`, x + w - 10, y + 16);
+    ctx.fillText(`${step + 1}/8`, x + w - 10, y + 16);
 
     ctx.textAlign = "left";
     ctx.fillStyle = "#eef3f7";
@@ -732,9 +750,9 @@ export function drawStarterMissions() {
         }
     }
 
-    // 6 pontinhos de progresso no rodapé do cartão
+    // 8 pontinhos de progresso no rodapé do cartão
     const py = y + h - 9;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
         ctx.fillStyle = i < step ? "#2ecc71" : (i === step ? "#f1c40f" : "rgba(255,255,255,0.22)");
         ctx.beginPath();
         ctx.arc(x + 15 + i * 11, py, i === step ? 3.2 : 2.3, 0, Math.PI * 2);

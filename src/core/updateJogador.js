@@ -94,17 +94,32 @@ export function lerMovimento(agora) {
     }
 
     let vx = 0, vy = 0;
+    let gpMoveX = 0, gpMoveY = 0;
     if (moveUp) vy -= 1;
     if (moveDown) vy += 1;
     if (moveLeft) vx -= 1;
     if (moveRight) vx += 1;
 
+    if (state.gpState && (state.gpState.moveX !== 0 || state.gpState.moveY !== 0)) {
+        const temTeclado = Boolean(
+            keys.w || keys.a || keys.s || keys.d || keys.z || keys.q ||
+            keys.arrowup || keys.arrowdown || keys.arrowleft || keys.arrowright
+        );
+        if (!temTeclado) {
+            vx = 0;
+            vy = 0;
+            gpMoveX = state.gpState.moveX;
+            gpMoveY = state.gpState.moveY;
+        }
+    }
+
     const preso = Boolean(player.pinnedUntil) && agora < player.pinnedUntil + 1500;
     if (!preso) player.pinnedUntil = 0;
-    if (preso) { vx = 0; vy = 0; }
+    if (preso) { vx = 0; vy = 0; gpMoveX = 0; gpMoveY = 0; }
 
     const inWater = isInRiver(player.x, player.y);
-    const isMoving = !preso && (vx !== 0 || vy !== 0 || (isMobile && touchMove.active));
+    const hasGpMove = gpMoveX !== 0 || gpMoveY !== 0;
+    const isMoving = !preso && (vx !== 0 || vy !== 0 || hasGpMove || (isMobile && touchMove.active));
     player.isMoving = isMoving;
 
     if (inWater && isMoving && Math.random() < 0.22) {
@@ -117,7 +132,7 @@ export function lerMovimento(agora) {
         (isMobile && Boolean(state.mobileSprint))
     );
 
-    return { vx, vy, preso, inWater, isMoving, isSprinting };
+    return { vx, vy, gpMoveX, gpMoveY, preso, inWater, isMoving, isSprinting };
 }
 
 // ❤️ Fome, frio, fogo, radiação, regeneração e morte
@@ -138,19 +153,19 @@ export function atualizarSobrevivencia({ agora, dtSafe, passouUmSegundo, naNeveA
         if (player.foodCooldown > 0) {
             player.foodCooldown -= dtSafe;
         } else {
-            const baseDrain = isSprinting ? 0.0100 : 0.0055;
+            const baseDrain = isSprinting ? 0.0072 : 0.0038;
             const extraFoodMult = player.food > (player.maxFood || 100) ? 1.10 : 1.0;
             const durDia = state.isDay ? (DAY_DURATION || 300) : (NIGHT_DURATION || 240);
             const progDia = Math.max(0, Math.min(1, (state.worldTime || 0) / durDia));
             let momentoFomeMult = 1.0;
             if (state.isDay) {
-                if (progDia < 0.25) momentoFomeMult = 0.82;
-                else if (progDia >= 0.40 && progDia <= 0.68) momentoFomeMult = 1.12;
+                if (progDia < 0.25) momentoFomeMult = 0.85;
+                else if (progDia >= 0.40 && progDia <= 0.68) momentoFomeMult = 1.04;
                 else if (progDia > 0.82) momentoFomeMult = 0.88;
             } else {
-                if (progDia < 0.28) momentoFomeMult = 0.84;
+                if (progDia < 0.28) momentoFomeMult = 0.85;
                 else if (progDia >= 0.35 && progDia <= 0.75) {
-                    momentoFomeMult = (state.nightTempProfile === "cold" || (player.temp || 0) < 30) ? 1.24 : 1.14;
+                    momentoFomeMult = (state.nightTempProfile === "cold" || (player.temp || 0) < 30) ? 1.08 : 1.04;
                 } else if (progDia > 0.80) momentoFomeMult = 0.90;
             }
             player.food -= baseDrain * extraFoodMult * momentoFomeMult * dtSafe;
@@ -359,7 +374,7 @@ export function atualizarSobrevivencia({ agora, dtSafe, passouUmSegundo, naNeveA
 }
 
 // 🏃 Stamina, velocidade, knockback e sons de passos
-export function moverJogador({ vx, vy, preso, inWater, isMoving, isSprinting }, dtSafe = Math.min(Math.max(state.dt || 0, 0), 4)) {
+export function moverJogador({ vx, vy, gpMoveX = 0, gpMoveY = 0, preso, inWater, isMoving, isSprinting }, dtSafe = Math.min(Math.max(state.dt || 0, 0), 4)) {
     if (player.stamina <= 0) { player.stamina = 0; player.exhausted = true; }
     if (player.exhausted && player.stamina >= player.maxStamina - 0.1) { player.stamina = player.maxStamina; player.exhausted = false; }
     if (isSprinting) player.stamina -= 0.8 * dtSafe;
@@ -393,6 +408,11 @@ export function moverJogador({ vx, vy, preso, inWater, isMoving, isSprinting }, 
         const dist = Math.hypot(vx, vy);
         desX = (vx / dist) * moveSpeed;
         desY = (vy / dist) * moveSpeed;
+    } else if ((gpMoveX !== 0 || gpMoveY !== 0) && !preso) {
+        const gLen = Math.hypot(gpMoveX, gpMoveY);
+        const gScale = gLen > 1 ? (1 / gLen) : 1;
+        desX = gpMoveX * gScale * moveSpeed;
+        desY = gpMoveY * gScale * moveSpeed;
     } else if (isMobile && touchMove.active && !preso) {
         const len = Math.hypot(touchMove.dx, touchMove.dy) || 1;
         const speedFactor = Math.min(len / joystick.radius, 1);

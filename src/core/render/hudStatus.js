@@ -317,6 +317,68 @@ export function desenharHUDRecursos(now, startX = 20, startY = 72, cols = 1) {
   ctx.textBaseline = "top";
 }
 
+const _mobPillBg = {};
+function obterPillRecursoMobile(label, cor) {
+  if (_mobPillBg[label]) return _mobPillBg[label];
+  const pw = 48, ph = 28;
+  const cv = criarCanvas(pw * 2, ph * 2);
+  const g = cv.getContext('2d');
+  g.scale(2, 2);
+  const grad = g.createLinearGradient(0, 0, 0, ph);
+  grad.addColorStop(0, "rgba(38,45,58,0.88)");
+  grad.addColorStop(1, "rgba(14,17,24,0.90)");
+  g.fillStyle = grad;
+  g.beginPath(); g.roundRect(0.5, 0.5, pw - 1, ph - 1, 8); g.fill();
+  g.strokeStyle = "rgba(255,255,255,0.18)"; g.lineWidth = 1; g.stroke();
+  g.fillStyle = cor;
+  g.beginPath(); g.roundRect(0.5, 5, 2.5, ph - 10, 1.5); g.fill();
+  g.drawImage(ICONES_RECURSO[label], 5, 4, 20, 20);
+  _mobPillBg[label] = cv;
+  return cv;
+}
+
+export function desenharHUDRecursosMobile(now, startX = 12, startY = 264) {
+  const base = ctx.globalAlpha;
+  const pw = 48, ph = 28, gap = 4;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "right";
+  ctx.font = "bold 13px Arial";
+
+  for (let i = 0; i < LISTA_RECURSOS_HUD.length; i++) {
+    const it = LISTA_RECURSOS_HUD[i];
+    const x = startX + i * (pw + gap);
+    const y = startY;
+    const v = player[it.prop] || 0;
+    let an = hudRecursoAnim[it.label];
+    if (!an) an = hudRecursoAnim[it.label] = { ult: v, txt: String(v), t: -9999, perda: -9999 };
+    if (v !== an.ult) {
+      if (v > an.ult) an.t = now;
+      else an.perda = now;
+      an.ult = v;
+      an.txt = String(v);
+    }
+    const flash = now - an.t < 500 ? 1 - (now - an.t) / 500 : 0;
+    const perda = now - an.perda < 400 ? 1 - (now - an.perda) / 400 : 0;
+
+    ctx.drawImage(obterPillRecursoMobile(it.label, it.cor), x, y, pw, ph);
+    if (flash > 0 || perda > 0) {
+      ctx.globalAlpha = base * (flash > 0 ? flash : perda) * 0.85;
+      ctx.strokeStyle = flash > 0 ? it.cor : "#ff5252";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(x + 1, y + 1, pw - 2, ph - 2, 8); ctx.stroke();
+      ctx.globalAlpha = base;
+    }
+
+    const tx = x + pw - 5, ty = y + ph * 0.5 + 0.5;
+    ctx.fillStyle = "rgba(0,0,0,0.65)";
+    ctx.fillText(an.txt, tx + 1, ty + 1);
+    ctx.fillStyle = flash > 0 ? "#ffffff" : (v > 0 ? "#f4f6f8" : "#8f9aa6");
+    ctx.fillText(an.txt, tx, ty);
+  }
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+}
+
 function pintarBarraBase(g, x, y, w, h, frac, ghost, cor, extraFrac) {
   const base = g.globalAlpha;
   const r = h / 2;

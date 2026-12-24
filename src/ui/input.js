@@ -14,7 +14,7 @@ import { alternarRadioTatico, confirmarSelecaoRadio, enviarAcaoRadioPorIndice, e
 import { t } from '../lang/i18n.js';
 
 export let touchMove = { active:false, id:null, startX:0, startY:0, dx:0, dy:0 };
-export let touchAim  = { active:false, id:null, startX:0, startY:0, dx:0, dy:0 };
+export let touchAim  = { active:false, id:null, startX:0, startY:0, dx:0, dy:0, tapUntil:0 };
 export let joystick = { radius: 55, knobRadius: 22 };
 let touchBuildTap = { startX: 0, startY: 0, time: 0, ativo: false };
 const _gpBtns = [];
@@ -400,12 +400,13 @@ if(isMobile){
               touchMove.startX = tx; touchMove.startY = ty;
               touchMove.dx = 0; touchMove.dy = 0;
           }
-      } else {
+      } else if (!touchAim.active) {
           touchAim.active = true; touchAim.id = toque.identifier;
           touchAim.startX = tx; touchAim.startY = ty;
           touchAim.dx = 0; touchAim.dy = 0;
           touchAim.touchStartTime = Date.now();
-          state.touchAttack = true;
+          touchAim.tapUntil = 0;
+          if (!state.placingStructure) state.touchAttack = true;
           if (ehVaraEquipada()) {
               touchAim.fishingTargetX = tx;
               touchAim.fishingTargetY = ty;
@@ -435,7 +436,7 @@ if(isMobile){
             if (Math.hypot(touchAim.dx, touchAim.dy) > 4) {
                 player.angle = Math.atan2(touchAim.dy, touchAim.dx);
             }
-            state.touchAttack = true;
+            if (!state.placingStructure) state.touchAttack = true;
         }
     }
   }, { passive: false });
@@ -472,10 +473,11 @@ canvas.addEventListener("touchend", e => {
                 }
             }
             touchAim.active = false; touchAim.id = null; touchAim.dx = 0; touchAim.dy = 0;
-            if (arrastou || duracaoToque >= 90) {
+            if (arrastou || duracaoToque >= 90 || state.placingStructure) {
                 state.touchAttack = false;
+                touchAim.tapUntil = 0;
             } else {
-                setTimeout(() => { if (!touchAim.active) state.touchAttack = false; }, 60);
+                touchAim.tapUntil = Date.now() + 60;
             }
         }
     }
@@ -802,6 +804,7 @@ window.addEventListener("keydown", (e) => {
         e.preventDefault();
     }
 });
+const _navDir = { dx: 0, dy: 0 };
 function lerDirecaoNavegacaoGP(gp) {
     let dx = 0, dy = 0;
     if (gp.segEsquerda || gp.moveX < -0.52 || gp.aimX < -0.52) dx = -1;
@@ -817,19 +820,21 @@ function lerDirecaoNavegacaoGP(gp) {
     }
 
     if (dx === 0 && dy === 0) {
-        gpFocus._navKey = null;
+        gpFocus._navKey = -1;
         return null;
     }
     const agora = performance.now();
-    const key = dx + "," + dy;
+    const key = (dx + 1) * 3 + (dy + 1);
+    _navDir.dx = dx;
+    _navDir.dy = dy;
     if (gpFocus._navKey !== key) {
         gpFocus._navKey = key;
         gpFocus._nextAt = agora + 280;
-        return { dx, dy };
+        return _navDir;
     }
     if (agora >= gpFocus._nextAt) {
         gpFocus._nextAt = agora + 135;
-        return { dx, dy };
+        return _navDir;
     }
     return null;
 }
@@ -1080,7 +1085,9 @@ export function atualizarControleMenusEAcoes(gp, dt) {
         rotacionarEstruturaAtual(true);
     }
     if (gp.voltar) {
-        if (!rotacionarEstruturaAtual(true) && player.slots.some(s => s && s.id === "winter_coat")) {
+        if (state.isFishing || pescaGame.ativa) {
+            cancelarPescaria();
+        } else if (!rotacionarEstruturaAtual(true) && player.slots.some(s => s && s.id === "winter_coat")) {
             alternarCasaco();
         }
     }

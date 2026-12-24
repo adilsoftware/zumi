@@ -88,7 +88,7 @@ export default {
       online_other: "{count} en línea",
       privateRoom: "SALA PRIVADA: {code}",
       dayBadge: "Día {days}",
-      shortcuts: "[ENTER] Chat · [T] Radio · [K] Clanes"
+      shortcuts: "[C] Crear · [E] Mochila · [ENTER] Chat · [T] Radio · [K] Clanes"
     },
     firstTips: {
       firstIron: "⛏️ ¡Primer Hierro! ¡Usa la Mesa [C] para forjar herramientas resistentes!",
@@ -288,19 +288,32 @@ export default {
       title: "GUÍA INICIAL",
       survive: "¡SOBREVIVE!",
       steps: {
-        walk: "Camina y explora el mapa alrededor",
-        gather: "Recoge Ramas (pasa encima) y Madera (tala árbol o crea)",
-        craft: "Abre Creación [C] y fabrica cualquier objeto",
-        craftMobile: "Toca CREAR y fabrica cualquier objeto",
-        craftGamepad: "Abre Creación [Start] y fabrica cualquier objeto",
-        invMove: "Abre la Mochila [E] y mueve un objeto a otro espacio",
-        invMoveMobile: "Abre MOCHILA y mueve un objeto a otro espacio",
-        invMoveGamepad: "Abre la Mochila [Y/△] y mueve un objeto a otro espacio",
+        walk: "Pulsa [W] arriba, [S] abajo, [A] izq., [D] der. (o Flechas) para andar",
+        walkAzerty: "Pulsa [Z] arriba, [S] abajo, [Q] izq., [D] der. (o Flechas) para andar",
+        walkMobile: "Arrastra el stick izquierdo en pantalla para andar en todas direcciones",
+        walkGamepad: "Mueve el stick izquierdo para andar en todas direcciones",
+        sprint: "Mantén [Shift] al caminar para correr (gasta energía)",
+        sprintMobile: "Toca el botón ANDAR/CORRER junto a la barra para correr",
+        sprintGamepad: "Mantén [L3] (stick izq.) al caminar para correr",
+        gather: "Recoge Ramas (pasa encima) y tala Madera (Clic Izq. en un árbol)",
+        gatherMobile: "Recoge Ramas y usa el stick derecho para talar Madera",
+        gatherGamepad: "Recoge Ramas y pulsa [R2/A] junto a un árbol para talar Madera",
+        craft: "Pulsa [C] para abrir Creación y fabrica una herramienta u objeto",
+        craftMobile: "Toca CREAR y fabrica una herramienta u objeto",
+        craftGamepad: "Pulsa [Start] para abrir Creación y fabrica un objeto",
+        invMove: "Pulsa [E] para abrir la Mochila y mueve un objeto a otro espacio",
+        invMoveMobile: "Toca MOCHILA y mueve un objeto a otro espacio",
+        invMoveGamepad: "Pulsa [Y/△] para abrir la Mochila y mueve un objeto a otro espacio",
         makeLight: "Fabrica una Fogata o una Antorcha",
-        placeCampfire: "Coloca la Fogata en el suelo",
-        equipTorch: "Equipa la Antorcha con [F] o sostenla en la barra",
+        placeCampfire: "Elige la Fogata (1-7) y haz clic en el suelo para colocarla",
+        placeCampfireMobile: "Elige la Fogata en la barra y toca el suelo para colocarla",
+        placeCampfireGamepad: "Elige la Fogata (L1/R1) y pulsa [R2/A] para colocarla",
+        equipTorch: "Pulsa [F] para equipar la Antorcha en el cuerpo o sostenla en la barra",
         equipTorchMobile: "Equipa Antorcha (botón) o sostenla en la barra",
-        equipTorchGamepad: "Equipa Antorcha [L2] o sostenla en la barra"
+        equipTorchGamepad: "Pulsa [L2] para equipar la Antorcha o sostenla en la barra",
+        foodOrGear: "Come una fruta (Clic Der.) o fabrica Lanza / Cerca en Creación [C]",
+        foodOrGearMobile: "Come una fruta (COMER) o fabrica Lanza / Cerca en CREAR",
+        foodOrGearGamepad: "Come una fruta [X] o fabrica Lanza / Cerca en [Start]"
       }
     },
     msg: {

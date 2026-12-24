@@ -88,7 +88,7 @@ export default {
       online_other: "{count} online",
       privateRoom: "PRIVATE ROOM: {code}",
       dayBadge: "Day {days}",
-      shortcuts: "[ENTER] Chat · [T] Radio · [K] Clans"
+      shortcuts: "[C] Craft · [E] Inventory · [ENTER] Chat · [T] Radio · [K] Clans"
     },
     firstTips: {
       firstIron: "⛏️ First Iron! Use the Crafting Bench [C] to forge sturdy tools!",
@@ -288,19 +288,32 @@ export default {
       title: "STARTER GUIDE",
       survive: "SURVIVE!",
       steps: {
-        walk: "Walk around and explore the map",
-        gather: "Grab Sticks (walk over them) & Wood (chop a tree or craft)",
-        craft: "Open Craft [C] and craft any item",
-        craftMobile: "Tap CRAFT and craft any item",
-        craftGamepad: "Open Craft [Start] and craft any item",
-        invMove: "Open Bag [E] and move an item to another slot",
-        invMoveMobile: "Open BAG and move an item to another slot",
-        invMoveGamepad: "Open Bag [Y/△] and move an item to another slot",
+        walk: "Press [W] up, [S] down, [A] left, [D] right (or Arrows) to walk",
+        walkAzerty: "Press [Z] up, [S] down, [Q] left, [D] right (or Arrows) to walk",
+        walkMobile: "Drag the left stick on screen to walk in all directions",
+        walkGamepad: "Move the left stick to walk in all directions",
+        sprint: "Hold [Shift] while walking to sprint (uses stamina)",
+        sprintMobile: "Tap WALK/RUN next to the hotbar to toggle sprinting",
+        sprintGamepad: "Hold [L3] (left stick) while walking to sprint",
+        gather: "Grab Sticks (walk over) & chop Wood (Left Click a tree)",
+        gatherMobile: "Grab Sticks and use the right stick to chop Wood from a tree",
+        gatherGamepad: "Grab Sticks and press [R2/A] near a tree to chop Wood",
+        craft: "Press [C] to open Craft and craft a tool or item",
+        craftMobile: "Tap CRAFT and craft a tool or item",
+        craftGamepad: "Press [Start] to open Craft and craft an item",
+        invMove: "Press [E] to open Bag and move an item to another slot",
+        invMoveMobile: "Tap BAG and move an item to another slot",
+        invMoveGamepad: "Press [Y/△] to open Bag and move an item to another slot",
         makeLight: "Craft a Campfire or a Torch",
-        placeCampfire: "Place the Campfire on the ground",
-        equipTorch: "Equip the Torch with [F] or hold it in hotbar",
+        placeCampfire: "Select the Campfire (1-7) and click the ground to place it",
+        placeCampfireMobile: "Select the Campfire on hotbar and tap the ground to place it",
+        placeCampfireGamepad: "Select the Campfire (L1/R1) and press [R2/A] to place it",
+        equipTorch: "Press [F] to equip the Torch on your body or hold in hotbar",
         equipTorchMobile: "Equip Torch with TORCH button or hold in bar",
-        equipTorchGamepad: "Equip Torch [L2] or hold it in hotbar"
+        equipTorchGamepad: "Press [L2] to equip the Torch or hold in hotbar",
+        foodOrGear: "Eat fruit (Right Click) or craft a Spear / Fence in Craft [C]",
+        foodOrGearMobile: "Eat fruit (EAT) or craft a Spear / Fence in CRAFT",
+        foodOrGearGamepad: "Eat fruit [X] or craft a Spear / Fence in [Start]"
       }
     },
     msg: {
