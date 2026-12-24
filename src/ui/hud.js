@@ -28,13 +28,8 @@ function resize() {
 
   let targetW, targetH;
   if (!isMobile && !isTV) {
-    if (!isLowPerf) {
-      targetW = screenW;
-      targetH = screenH;
-    } else {
-      targetH = Math.min(GAME_HEIGHT, screenH);
-      targetW = Math.max(1, Math.round(targetH * (screenW / screenH)));
-    }
+    targetH = GAME_HEIGHT;
+    targetW = Math.max(1, Math.round(targetH * (screenW / screenH)));
   } else {
     const aspect = Math.max(0.45, Math.min(2.6, screenW / screenH));
     if (screenW >= screenH) {
