@@ -432,10 +432,10 @@ export function desenharNoite(now, cLeft, cTop, cWidth, cHeight, visibleCampfire
   ctx.restore();
 }
 
-export function desenharVagalumes(cLeft, cTop) {
-  // 10. VAGA-LUMES (sprite de brilho pré-renderizado)
-  const w = ctx.canvas ? ctx.canvas.width : 0;
-  const h = ctx.canvas ? ctx.canvas.height : 0;
+export function desenharVagalumes(cLeft, cTop, vW = 0, vH = 0) {
+  // 10. VAGA-LUMES (sprite de brilho pre-renderizado)
+  const w = vW || (ctx.canvas ? ctx.canvas.width : 0);
+  const h = vH || (ctx.canvas ? ctx.canvas.height : 0);
   // margem generosa: funciona com ou sem escala de DPR no canvas principal
   const limX = w ? w + 120 : Infinity, limY = h ? h + 120 : Infinity;
   for (let i = 0; i < fireflies.length; i++) {

@@ -2,6 +2,7 @@
 
 import { SONS, atualizarSomFogueira, atualizarSomPassos, tocarSom, atualizarSomRio } from '../audio/sounds.js';
 import { MAP, NIGHT_DURATION } from './constants.js';
+import { getWorldZoom } from './camera.js';
 import { DAY_DURATION } from '../../shared/constants.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
 import { isInFrozenRiver, isInMud, isInRiver, isInSand } from '../world/map.js';
@@ -604,8 +605,9 @@ export function atualizarMira() {
         const t = getCanvasTransform(canvas);
         const mx = (mouse.x - t.left) * t.sx;
         const my = (mouse.y - t.top) * t.sy;
-        const screenPlayerX = player.x - camX();
-        const screenPlayerY = player.y - camY();
+        const zoom = getWorldZoom(canvas.width, canvas.height);
+        const screenPlayerX = (player.x - camX()) * zoom;
+        const screenPlayerY = (player.y - camY()) * zoom;
         player.angle = Math.atan2(my - screenPlayerY, mx - screenPlayerX);
     }
 }

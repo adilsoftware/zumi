@@ -5,6 +5,7 @@ import { desenharHUDBarras, desenharHUDRecursos } from './hudStatus.js';
 import { desenharMinimapa } from './minimapa.js';
 import { mouse } from '../../ui/input.js';
 import { player } from '../../entities/player.js';
+import { getWorldZoom } from '../camera.js';
 import { t, getLanguage } from '../../lang/i18n.js';
 
 function criarBotaoHUD(w, h, cor, tipo) {
@@ -149,8 +150,9 @@ export function desenharHUDPC(now, cLeft, cTop, cWidth, cHeight) {
       }
     }
 
-    const sPX = player.x - cLeft;
-    const sPY = player.y - cTop;
+    const zoom = getWorldZoom(cWidth, cHeight);
+    const sPX = (player.x - cLeft) * zoom;
+    const sPY = (player.y - cTop) * zoom;
     ctx.save();
     if (sPX < 250 && sPY < 350) {
       ctx.globalAlpha = 0.25;

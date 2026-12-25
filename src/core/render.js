@@ -1,5 +1,6 @@
 // 🎨 RENDERIZAÇÃO (um frame) — só coordena; os desenhos ficam em ./render/
 import { camX, camY, player } from '../entities/player.js';
+import { getWorldZoom } from './camera.js';
 import { canvas, ctx, isMobile, state } from './state.js';
 import { desenharAbelhas, desenharPassaros, desenharPeixes } from './render/animais.js';
 import { desenharAguas, desenharDecoracaoChao, desenharSolo } from './render/terreno.js';
@@ -19,65 +20,80 @@ import { drawAtmosphereEffects, drawWeather } from '../world/weather.js';
 import { drawCraftingMenu, drawFullscreenInventory, drawSeletorCorMarker } from '../ui/menus.js';
 import { drawExplosoes, drawGroundEffects, drawParticles } from '../entities/particles.js';
 
+const _worldView = { width: 1280, height: 720 };
+
 export function draw() {
   const now = Date.now();
   const cLeft = camX();
   const cTop = camY();
   const cWidth = canvas.width;
   const cHeight = canvas.height;
+  const zoom = getWorldZoom(cWidth, cHeight);
+  const vW = cWidth / zoom;
+  const vH = cHeight / zoom;
 
   ctx.save(); // Salva o estado da tela antes de tremer
 
-  // Se houver tremor ativo, desloca a renderização do Canvas de forma caótica
   if (state.screenShake > 0) {
     const dx = (Math.random() - 0.5) * state.screenShake;
     const dy = (Math.random() - 0.5) * state.screenShake;
     ctx.translate(dx, dy);
   }
 
- ctx.clearRect(0, 0, cWidth, cHeight);
-  // A ordem abaixo é a ordem das camadas: o que vem depois fica por cima
-  desenharSolo(cLeft, cTop, cWidth, cHeight);
-  desenharDecoracaoChao(now, cLeft, cTop, cWidth, cHeight);
-  desenharMontanhasBase(cLeft, cTop, cWidth, cHeight);
-  desenharAguas(now, cLeft, cTop, cWidth, cHeight);
-  desenharPeixes(now, cLeft, cTop, cWidth, cHeight);
-  desenharMinerios(cLeft, cTop, cWidth, cHeight, now);
-  desenharTocas(now, cLeft, cTop, cWidth, cHeight);
-  desenharNinhos(false, cLeft, cTop, cWidth, cHeight);
+  ctx.clearRect(0, 0, cWidth, cHeight);
+
+  // Camadas do mundo com zoom proporcional a area da tela
+  ctx.save();
+  if (zoom !== 1) ctx.scale(zoom, zoom);
+
+  desenharSolo(cLeft, cTop, vW, vH);
+  desenharDecoracaoChao(now, cLeft, cTop, vW, vH);
+  desenharMontanhasBase(cLeft, cTop, vW, vH);
+  desenharAguas(now, cLeft, cTop, vW, vH);
+  desenharPeixes(now, cLeft, cTop, vW, vH);
+  desenharMinerios(cLeft, cTop, vW, vH, now);
+  desenharTocas(now, cLeft, cTop, vW, vH);
+  desenharNinhos(false, cLeft, cTop, vW, vH);
   drawGroundEffects();
   ctx.save();
   ctx.translate(-cLeft, -cTop);
   drawBossFx(ctx);
   ctx.restore();
 
-  desenharCena(now, cLeft, cTop, cWidth, cHeight);
-  desenharNinhos(true, cLeft, cTop, cWidth, cHeight);
-  desenharSombrasNuvens(now, cLeft, cTop, cWidth, cHeight);
-  desenharPassaros(now, cLeft, cTop, cWidth, cHeight);
-  desenharAbelhas(now, cLeft, cTop, cWidth, cHeight);
-  desenharProjeteis(cLeft, cTop, cWidth, cHeight);
+  desenharCena(now, cLeft, cTop, vW, vH);
+  desenharNinhos(true, cLeft, cTop, vW, vH);
+  desenharSombrasNuvens(now, cLeft, cTop, vW, vH);
+  desenharPassaros(now, cLeft, cTop, vW, vH);
+  desenharAbelhas(now, cLeft, cTop, vW, vH);
+  desenharProjeteis(cLeft, cTop, vW, vH);
   drawParticles();
-  desenharTextosFlutuantes(now, cLeft, cTop, cWidth, cHeight);
-  desenharFantasmaConstrucao(now, cLeft, cTop, cWidth, cHeight);
+  desenharTextosFlutuantes(now, cLeft, cTop, vW, vH);
+  desenharFantasmaConstrucao(now, cLeft, cTop, vW, vH);
 
   if (!state.isGameStarted) {
     ctx.save();
-    ctx.globalAlpha = 0.45; // no menu a escuridão fica suave e transparente para ver o mapa ao vivo!
-    desenharNoite(now, cLeft, cTop, cWidth, cHeight, visibleCampfires);
+    ctx.globalAlpha = 0.45;
+    desenharNoite(now, cLeft, cTop, vW, vH, visibleCampfires);
     ctx.restore();
   } else {
-    desenharNoite(now, cLeft, cTop, cWidth, cHeight, visibleCampfires);
+    desenharNoite(now, cLeft, cTop, vW, vH, visibleCampfires);
   }
-  desenharVagalumes(cLeft, cTop);
+  desenharVagalumes(cLeft, cTop, vW, vH);
 
   drawExplosoes();
+  if (state.isGameStarted && !player.dead && !state.craftingOpen && !state.inventoryOpen) {
+    desenharIndicadorDanoDirecional(now, cLeft, cTop);
+  }
+  _worldView.width = vW;
+  _worldView.height = vH;
+  drawWeather(ctx, _worldView, cLeft, cTop);
+  ctx.restore(); // Fim do zoom de mundo: HUD fica 1:1 nitida na resolucao da tela
+
   drawMinigamePesca();
   drawLuaIndicador();
   drawLuaBanner();
   drawBloodMoonText();
   desenharAvisosTopo(cWidth);
-  drawWeather(ctx, canvas, cLeft, cTop);
   drawAtmosphereEffects(ctx, canvas, state.dt, state.isGameStarted || state.isSpectatingMenu, player, state.isBloodMoon, state.isDay, state.worldTime, state.dayCount, state.currentMoon);
   desenharVinhetaVidaBaixa(now, cWidth, cHeight);
   desenharHUDPC(now, cLeft, cTop, cWidth, cHeight);
@@ -105,7 +121,6 @@ export function draw() {
   if (state.isGameStarted) {
     if (!player.dead && !state.craftingOpen && !state.inventoryOpen) {
       desenharSetasMarcadoresBase(cLeft, cTop, cWidth, cHeight);
-      desenharIndicadorDanoDirecional(now, cLeft, cTop);
     }
     drawHotbar();
     drawSeletorCorMarker();

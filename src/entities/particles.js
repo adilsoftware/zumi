@@ -2,6 +2,7 @@
 
 import { ctx, isLowPerf, particles, state } from '../core/state.js';
 import { camX, camY } from './player.js';
+import { getWorldZoom } from '../core/camera.js';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -482,7 +483,8 @@ export function clearParticles() {
 
 // --- DESENHO NO CHAO (chamar ANTES de desenhar jogadores e zumbis) ---
 export function drawGroundEffects() {
-  const cx = camX(), cy = camY(), cw = ctx.canvas.width, ch = ctx.canvas.height;
+  const zoom = getWorldZoom(ctx.canvas.width, ctx.canvas.height);
+  const cx = camX(), cy = camY(), cw = ctx.canvas.width / zoom, ch = ctx.canvas.height / zoom;
   ctx.save();
 
   // Pegadas ficam por baixo das outras marcas
@@ -543,7 +545,8 @@ export function drawGroundEffects() {
 // --- DESENHO DAS PARTICULAS ---
 export function drawParticles() {
   drawerActive = true;
-  const cx = camX(), cy = camY(), cw = ctx.canvas.width, ch = ctx.canvas.height;
+  const zoom = getWorldZoom(ctx.canvas.width, ctx.canvas.height);
+  const cx = camX(), cy = camY(), cw = ctx.canvas.width / zoom, ch = ctx.canvas.height / zoom;
   _glowing.length = 0;
   ctx.save();
 
@@ -687,10 +690,11 @@ function onNewExplosion(e) {
 }
 
 export function drawExplosoes() {
+  const zoom = getWorldZoom(ctx.canvas.width, ctx.canvas.height);
   const cx = camX();
   const cy = camY();
-  const cw = ctx.canvas.width;
-  const ch = ctx.canvas.height;
+  const cw = ctx.canvas.width / zoom;
+  const ch = ctx.canvas.height / zoom;
   const now = Date.now();
 
   for (let i = 0; i < state.explosions.length; i++) {

@@ -5,6 +5,7 @@ import { drawItemPreview } from './drawings.js';
 import { CONSUMIVEIS, camX, camY, pescaGame, player } from '../entities/player.js';
 import { joystick, touchAim, touchMove } from './input.js';
 import { breuCanvas, canvas, ctx, isLowPerf, isMobile, isTV, lightCanvas, state } from '../core/state.js';
+import { getWorldZoom } from '../core/camera.js';
 import { recipes } from '../data/recipes.js';
 import { desenharRetanguloArredondado } from '../core/render/utils.js';
 import { ICONES_BARRA, desenharBarraHUDCustom, desenharHUDRecursosMobile } from '../core/render/hudStatus.js';
@@ -191,8 +192,9 @@ export function drawMinigamePesca() {
     const g = pescaGame;
     if (!g.ativa || !state.isFishing || player.anzolDestX == null || player.dead) return;
 
-    const sx = player.anzolDestX - camX();
-    const sy = player.anzolDestY - camY();
+    const zoom = getWorldZoom(canvas.width, canvas.height);
+    const sx = (player.anzolDestX - camX()) * zoom;
+    const sy = (player.anzolDestY - camY()) * zoom;
     const bw = 22, bh = 140;
     let bx = sx + 40, by = sy - bh / 2 - 10;
     bx = Math.max(16, Math.min(canvas.width - bw - 60, bx));
@@ -440,7 +442,8 @@ export function drawMobileHUD() {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-    const sPX = player.x - camX(), sPY = player.y - camY();
+    const zoomMob = getWorldZoom(canvas.width, canvas.height);
+    const sPX = (player.x - camX()) * zoomMob, sPY = (player.y - camY()) * zoomMob;
 
     const mobLayout = getMobileHudLayout();
     ctx.save();
@@ -713,7 +716,8 @@ export function drawStarterMissions() {
         const rest = Math.max(0, (state._surviveBannerUntil || 0) - agora);
         if (rest < 900) ctx.globalAlpha *= (rest / 900);
     }
-    const sPX = player.x - camX(), sPY = player.y - camY();
+    const zoomMis = getWorldZoom(canvas.width, canvas.height);
+    const sPX = (player.x - camX()) * zoomMis, sPY = (player.y - camY()) * zoomMis;
     if (sPX > x - 24 && sPX < x + w + 24 && sPY > y - 24 && sPY < y + h + 24) {
         ctx.globalAlpha *= 0.25;
     }
@@ -967,7 +971,8 @@ export function drawTemperatureUI() {
     else                   { estado = t("ui.temperature.hot");      cor = "#ff7675"; }
 
     ctx.save();
-    const sPX = player.x - camX(), sPY = player.y - camY();
+    const zoomTemp = getWorldZoom(canvas.width, canvas.height);
+    const sPX = (player.x - camX()) * zoomTemp, sPY = (player.y - camY()) * zoomTemp;
     if (sPX < (x + w + 30) && sPY > y - 34 && sPY < y + h + 20) ctx.globalAlpha = 0.25;
 
     // cartão de fundo

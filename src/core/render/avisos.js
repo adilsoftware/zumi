@@ -1,5 +1,6 @@
 // 🎨 Barra do boss de fogo e selo da Lua de Sangue
-import { ctx, isMobile, state } from '../state.js';
+import { canvas, ctx, isMobile, state } from '../state.js';
+import { getWorldZoom } from '../camera.js';
 import { marcadoresBase, player } from '../../entities/player.js';
 import { ehMeuOuDoCla } from '../../net/multiplayer.js';
 import { t } from '../../lang/i18n.js';
@@ -266,12 +267,13 @@ export function desenharSetasMarcadoresBase(cLeft, cTop, cWidth, cHeight) {
   ctx.textBaseline = "middle";
   ctx.font = "bold 11px 'Segoe UI', Arial";
 
+  const zoom = getWorldZoom(canvas.width, canvas.height);
   for (let i = 0; i < marcadoresBase.length; i++) {
     const m = marcadoresBase[i];
     if (!m || !m.alive || !m.color || !ehMeuOuDoCla(m)) continue;
 
-    const sx = m.x - cLeft;
-    const sy = m.y - cTop;
+    const sx = (m.x - cLeft) * zoom;
+    const sy = (m.y - cTop) * zoom;
     if (sx >= 24 && sx <= cWidth - 24 && sy >= 24 && sy <= cHeight - 24) continue;
 
     const dx = sx - cx, dy = sy - cy;

@@ -1,7 +1,7 @@
 // 🧍 JOGADOR: dados, inventário, uso de itens, pesca, construções de base e desenho
 
 import { SONS, tocarInventarioCheio, tocarSom, tocarSomFlechaAcerto, tocarSomMolinete } from '../audio/sounds.js';
-import { getCamX, getCamY } from '../core/camera.js';
+import { getCamX, getCamY, getWorldZoom } from '../core/camera.js';
 import { MAP } from '../core/constants.js';
 import { getLimiteItem } from '../data/recipes.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
@@ -590,12 +590,14 @@ export function contarFlechas() {
     player.arrows = total;
     return total;
 }
-// --- CÂMERA INTELIGENTE ---
+// --- CAMERA INTELIGENTE (area de visao justa entre telas) ---
 export function camX() {
-    return getCamX(player.x, canvas.width, state.isGameStarted, state.menuCamX);
+    const z = getWorldZoom(canvas.width, canvas.height);
+    return getCamX(player.x, canvas.width / z, state.isGameStarted, state.menuCamX);
 }
 export function camY() {
-    return getCamY(player.y, canvas.height, state.isGameStarted, state.menuCamY);
+    const z = getWorldZoom(canvas.width, canvas.height);
+    return getCamY(player.y, canvas.height / z, state.isGameStarted, state.menuCamY);
 }
 const COMIDAS = {
     apple:      { f: 8,   h: 7,           cd: 150 }, // fruta de árvore: cura bem mais vida que frutas de arbusto

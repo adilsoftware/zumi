@@ -2,6 +2,7 @@
 
 import { SONS, getAudioContext, tocarSom } from '../audio/sounds.js';
 import { HOTBAR_SIZE } from '../core/constants.js';
+import { getWorldZoom } from '../core/camera.js';
 import { getWeaponIndexFromKey, weapons } from '../data/weapons.js';
 import { isInRiver } from '../world/map.js';
 import { SpatialGrid } from '../world/spatialGrid.js';
@@ -388,7 +389,8 @@ if(isMobile){
           }
       }
 
-      if (tentarAbrirBau(tx + camX(), ty + camY())) continue;
+      const zoomT = getWorldZoom(canvas.width, canvas.height);
+      if (tentarAbrirBau(tx / zoomT + camX(), ty / zoomT + camY())) continue;
 
       touchBuildTap.startX = tx;
       touchBuildTap.startY = ty;
@@ -470,7 +472,8 @@ canvas.addEventListener("touchend", e => {
             const arrastou = Math.hypot(touchAim.dx, touchAim.dy) > 10;
             if (ehVaraEquipada() && !state.isFishing && touchAim.fishingTargetX !== undefined) {
                 if (duracaoToque < 350 && !estaOfflineMultiplayer()) {
-                    lancarAnzolEm(touchAim.fishingTargetX + camX(), touchAim.fishingTargetY + camY(), 220);
+                    const zoomEnd = getWorldZoom(canvas.width, canvas.height);
+                    lancarAnzolEm(touchAim.fishingTargetX / zoomEnd + camX(), touchAim.fishingTargetY / zoomEnd + camY(), 220);
                 }
             }
             touchAim.active = false; touchAim.id = null; touchAim.dx = 0; touchAim.dy = 0;
@@ -807,10 +810,14 @@ canvas.addEventListener("mousedown", e => {
         return;
     }
 
-    if (tentarAbrirBau(mx + camX(), my + camY())) return;
+    const zoomM = getWorldZoom(canvas.width, canvas.height);
+    const wxM = mx / zoomM + camX();
+    const wyM = my / zoomM + camY();
+
+    if (tentarAbrirBau(wxM, wyM)) return;
 
     if (state.placingStructure && !state.inventoryOpen && !state.craftingOpen) {
-        if (tentarConstruirEstrutura(mx + camX(), my + camY(), 220)) return;
+        if (tentarConstruirEstrutura(wxM, wyM, 220)) return;
     } else {
         if (ehVaraEquipada()) {
             mouse.down = false;
@@ -821,7 +828,7 @@ canvas.addEventListener("mousedown", e => {
             }
             if (pescaGame.ativa) { pescaPuxar(); return; }
             if (state.isFishing || player.attacking) return;
-            if (!lancarAnzolEm(mx + camX(), my + camY(), 250)) {
+            if (!lancarAnzolEm(wxM, wyM, 250)) {
                 resetPesca(true);
             }
             return;
