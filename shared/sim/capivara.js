@@ -3,7 +3,8 @@
 // Flags reaproveitadas do snapshot de coelho: run = correndo, digging = comendo, crippled = nadando.
 import { MAP } from "../constants.js";
 import { pontoEmPantano, raioPantano } from "../world.js";
-import { RACAS_CAPIVARA, sortearGenes, herdarGenes } from "./genetica.js";
+import { empurrarDeEstruturas, girarPara } from "./colisaoObstaculos.js";
+import { RACAS_CAPIVARA, fatorDanoGenes, sortearGenes, herdarGenes } from "./genetica.js";
 
 export const CAP = {
     MAX: 18,
@@ -42,13 +43,6 @@ const PASTAR = 0, ANDAR = 1, VIGIAR = 2, ALERTA = 3, FUGIR = 4, MERGULHAR = 5,
 const MEM = 4; // lembranças de perigo por capivara (anel fixo, nunca realoca)
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
-
-function girarPara(c, alvo, taxa, dt) {
-    let d = alvo - c.angle;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    c.angle += d * Math.min(1, taxa * dt);
-}
 
 export function criarCapivarasSim(ctx) {
     const { sim, emit, isInRiver, inMountain, acharSpawnLivre, empurrarDeObstaculos, estruturasPerto, ESTRUTURAS_BLOQUEIO } = ctx;
@@ -621,7 +615,8 @@ export function criarCapivarasSim(ctx) {
                     c.y += Math.sin(c.angle) * CAP.VEL_FUGA * 1.18 * dt;
                     const alc = c.r + (ag.r || 20) + 12;
                     if (dx * dx + dy * dy <= alc * alc) {
-                        emit("take-damage", { targetId: c.cabPid, damage: 11, knockAngle: ang, knockForce: 9, fromCapybara: true });
+                        const danoCab = Math.max(7, Math.round(11 * fatorDanoGenes(c.genes, 0.6)));
+                        emit("take-damage", { targetId: c.cabPid, damage: danoCab, knockAngle: ang, knockForce: 9, fromCapybara: true });
                         c.ameacaX = ag.x; c.ameacaY = ag.y; c.ameacaTipo = 5;
                         mudar(c, FUGIR, now, rand(4800, 6800));
                     } else if (now >= c.cabFaseAte) {
@@ -658,16 +653,7 @@ export function criarCapivarasSim(ctx) {
         }
         if (c.estado !== DORMIR || ((frame + c.fase) & 3) === 0) {
             empurrarDeObstaculos(c, c.r);
-            const est = estruturasPerto(c.x, c.y, 170);
-            for (let i = 0; i < est.length; i++) {
-                const s = est[i];
-                if (!ESTRUTURAS_BLOQUEIO.has(s.type)) continue;
-                const dx = c.x - s.x, dy = c.y - s.y, min = c.r + (s.r || 24);
-                const d2 = dx * dx + dy * dy;
-                if (d2 >= min * min || d2 < 0.01) continue;
-                const d = Math.sqrt(d2);
-                c.x = s.x + dx / d * min; c.y = s.y + dy / d * min;
-            }
+            empurrarDeEstruturas(c, c.r, estruturasPerto(c.x, c.y, 170), ESTRUTURAS_BLOQUEIO);
         }
         c.x = clamp(c.x, c.r, MAP - c.r);
         c.y = clamp(c.y, c.r, MAP - c.r);

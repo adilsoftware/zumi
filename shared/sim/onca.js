@@ -1,4 +1,5 @@
 // IA COMPARTILHADA DA ONCA (Onca Comum, Dente-de-Sabre e Pantera Negra Mini-Boss)
+import { fatorDanoGenes } from "./genetica.js";
 
 export const ONCA = {
   NEUTRA: true,
@@ -463,7 +464,8 @@ function tick(j, env) {
         j.biteCooldown = j.isBlackMiniBoss ? 52 : 65;
         j.atk = 1;
         j.paw *= -1;
-        acoes.danoJogador(alvoP.id, j.isBlackMiniBoss ? 9 : 5, j.angle, j.isBlackMiniBoss ? { bleedMs: 1800, fromBlackMiniBoss: true } : null);
+        const danoBaby = Math.max(3, Math.round((j.isBlackMiniBoss ? 9 : 5) * fatorDanoGenes(j.genes)));
+        acoes.danoJogador(alvoP.id, danoBaby, j.angle, j.isBlackMiniBoss ? { bleedMs: 1800, fromBlackMiniBoss: true } : null);
       }
       return;
     }
@@ -906,7 +908,8 @@ function investir(j, alvo, d, ang, env) {
     j.lastDash = now;
     j.atk = 1;
     j.paw *= -1;
-    const danoMordida = j.ultraFurious ? 20 : ((j.isBlackMiniBoss || j.isSabertooth) ? 15 : (j.furious ? 12 : 10));
+    const danoBaseMordida = j.ultraFurious ? 20 : ((j.isBlackMiniBoss || j.isSabertooth) ? 15 : (j.furious ? 12 : 10));
+    const danoMordida = Math.max(7, Math.round(danoBaseMordida * fatorDanoGenes(j.genes)));
     env.acoes.danoJogador(alvo.id, danoMordida, ang, (j.furious || j.isBlackMiniBoss) ? { bleedMs: j.ultraFurious ? 2800 : 2200, fromBlackMiniBoss: Boolean(j.isBlackMiniBoss) } : null);
   }
 }
@@ -989,7 +992,8 @@ function impacto(j, alvo, kind, env) {
       return;
     }
 
-    acoes.danoCoelho(alvo, j.isSabertooth ? 130 : ONCA.DANO_PULO_COELHO);
+    const multG = fatorDanoGenes(j.genes);
+    acoes.danoCoelho(alvo, Math.round((j.isSabertooth ? 130 : ONCA.DANO_PULO_COELHO) * multG));
     if (alvo.alive) {
       alvo.crippled = true;
       j.prey = alvo;
@@ -1006,12 +1010,15 @@ function impacto(j, alvo, kind, env) {
       }
     }
   } else if (kind === "zombie") {
-    acoes.danoZumbi(alvo, j.isBlackMiniBoss ? 95 : (j.isSabertooth ? 75 : ONCA.DANO_PULO_ZUMBI));
+    const multG = fatorDanoGenes(j.genes);
+    acoes.danoZumbi(alvo, Math.round((j.isBlackMiniBoss ? 95 : (j.isSabertooth ? 75 : ONCA.DANO_PULO_ZUMBI)) * multG));
     j.nextPounceAt = now + (j.isBlackMiniBoss ? 2500 : ONCA.COOLDOWN_PULO_MS);
     mudarModo(j, "recover", now, j.isBlackMiniBoss ? 280 : 500);
   } else {
     j.angle = atan(alvo.y - j.y, alvo.x - j.x);
-    const danoPulo = j.ultraFurious ? 23 : (j.isBlackMiniBoss ? 20 : (j.isSabertooth ? 16 : (j.furious ? 15 : ONCA.DANO_PULO_JOGADOR)));
+    const multG = fatorDanoGenes(j.genes);
+    const danoBasePulo = j.ultraFurious ? 23 : (j.isBlackMiniBoss ? 20 : (j.isSabertooth ? 16 : (j.furious ? 15 : ONCA.DANO_PULO_JOGADOR)));
+    const danoPulo = Math.max(9, Math.round(danoBasePulo * multG));
     acoes.danoJogador(alvo.id, danoPulo, j.angle, {
       fromSaber: Boolean(j.isSabertooth || j.furious),
       bleedMs: (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 2800 : 1800,
@@ -1048,7 +1055,9 @@ function tickPin(j, env) {
     j.pinBiteT = j.ultraFurious ? 24 : (j.furious ? 30 : ONCA.PIN_MORDIDA_FRAMES);
     j.atk = 1;
     j.paw *= -1;
-    acoes.danoJogador(p.id, j.ultraFurious ? 7 : ((j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 5 : ONCA.PIN_MORDIDA_DANO), undefined, j.isBlackMiniBoss ? { fromBlackMiniBoss: true } : null);
+    const danoBasePin = j.ultraFurious ? 7 : ((j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 5 : ONCA.PIN_MORDIDA_DANO);
+    const danoPin = Math.max(3, Math.round(danoBasePin * fatorDanoGenes(j.genes)));
+    acoes.danoJogador(p.id, danoPin, undefined, j.isBlackMiniBoss ? { fromBlackMiniBoss: true } : null);
   }
 }
 

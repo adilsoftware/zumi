@@ -1,6 +1,7 @@
-// 🐺 IA DE MATILHA DOS LOBOS (Bioma de Frio)
-// Estados: patrol → stalk_howl → encircle ⇄ lunge → regroup → encircle | flee
+// IA DE MATILHA DOS LOBOS (Bioma de Frio)
+// Estados: patrol -> stalk_howl -> encircle <-> lunge -> regroup -> encircle | flee
 // Unidades: dt em frames (~1 a 60fps), velocidade em px/frame, `now` em ms.
+import { fatorDanoGenes } from "./genetica.js";
 
 const PI = Math.PI;
 const hip = Math.hypot;
@@ -567,7 +568,8 @@ function morder(w, alvo, dano, env, furia = false) {
     w.paw *= -1;
     const ehVeterano = Boolean(w.loneSurvivor || w.honored);
     const bonusVeterano = w.loneSurvivor ? 2 + (w.loneGrowLevel || 0) * 2 : 0;
-    env.acoes.danoJogador(alvo.id, dano + (furia ? 3 : 0) + bonusVeterano, atan(alvo.y - w.y, alvo.x - w.x), ehVeterano);
+    const danoFinal = Math.max(5, Math.round((dano + (furia ? 3 : 0) + bonusVeterano) * fatorDanoGenes(w.genes)));
+    env.acoes.danoJogador(alvo.id, danoFinal, atan(alvo.y - w.y, alvo.x - w.x), ehVeterano);
     w.packAlertUntil = Math.max(w.packAlertUntil, env.now + 10000);
 }
 
@@ -704,7 +706,7 @@ function cacarCoelho(w, m, env, zonas) {
         w.biteCooldown = 50;
         w.atk = 1;
         w.paw *= -1;
-        acoes.danoCoelho(c, 65);
+        acoes.danoCoelho(c, Math.round(65 * fatorDanoGenes(w.genes)));
     }
     return true;
 }

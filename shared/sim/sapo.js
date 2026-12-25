@@ -17,7 +17,8 @@
 // Para o jogo remover o inseto, passe ctx.comerInseto(inseto, sapoId) (ou ctx.sim.comerInseto);
 // sem o hook, o codigo apenas faz inseto.alive = false.
 import { MAP } from "../constants.js";
-import { empurrarDeCirculo } from "./colisaoObstaculos.js";
+import { empurrarDeEstruturas } from "./colisaoObstaculos.js";
+import { RACAS_SAPO, RACAS_SAPO_DARDO, fatorDanoGenes, herdarGenes, sortearGenes } from "./genetica.js";
 
 const MAX_SAPOS = 24;
 const DIST_ATIVACAO_2 = 1350 * 1350;
@@ -51,13 +52,6 @@ const ALTURA_MAX_LINGUA = 45;
 const FONTES_INSETO = ["abelhas", "vespas", "insetos"];
 const IDX_VESPAS = 1;
 const FOME_GORDO = 3;
-
-// 3 paletas neon de sapo-dardo venenoso (constantes de modulo = zero-GC)
-const VENENO_PALETAS = [
-    { b: "#ffea00", s: "#1565c0", ey: "#ff1744", ps: 1 },
-    { b: "#ff5722", s: "#1a1a1a", ey: "#00e5ff", ps: 1 },
-    { b: "#76ff03", s: "#d500f9", ey: "#ffea00", ps: 1 }
-];
 
 export function criarSaposSim(ctx) {
     const lista = new Array(MAX_SAPOS);
@@ -201,9 +195,15 @@ export function criarSaposSim(ctx) {
         e.isBaby = Boolean(comoFilhote);
         e.growAt = comoFilhote ? now + 90000 : 0;
         e.mateCdAt = now + 25000 + Math.random() * 30000;
-        e.poisonous = venenoArg !== null ? Boolean(venenoArg) : (Math.random() < 0.18);
-        e.r = comoFilhote ? 6 : 9;
-        e.hp = comoFilhote ? 2 : (e.poisonous ? 5 : 4);
+        e.poisonous = genesArg ? Boolean(genesArg.ps) : (venenoArg !== null ? Boolean(venenoArg) : (Math.random() < 0.18));
+        const genes = genesArg || sortearGenes(e.poisonous ? RACAS_SAPO_DARDO : RACAS_SAPO);
+        genes.ps = e.poisonous ? 1 : 0;
+        const sz = genes.sz || 1;
+        e.genes = genes;
+        e.speedMult = genes.sp || 1;
+        e.r = comoFilhote ? Math.max(5, Math.round(6 * sz)) : Math.max(7, Math.round(9 * sz));
+        e.adultMaxHp = Math.max(3, Math.round((e.poisonous ? 6 : 4) * sz));
+        e.hp = comoFilhote ? Math.max(2, Math.round(e.adultMaxHp * 0.5)) : e.adultMaxHp;
         e.maxHp = e.hp;
         e.angle = Math.random() * Math.PI * 2;
         e.vx = 0;
@@ -219,7 +219,6 @@ export function criarSaposSim(ctx) {
         e.crippled = false;
         e.burnTimer = 0;
         e.loveUntil = 0;
-        e.genes = e.poisonous ? (genesArg || VENENO_PALETAS[(Math.random() * VENENO_PALETAS.length) | 0]) : null;
         e.aviso = false;
         e.nextAvisoAt = 0;
         e.nextBlefeAt = now + 1500 + Math.random() * 3000;
@@ -243,7 +242,7 @@ export function criarSaposSim(ctx) {
     for (let i = 0; i < MAX_SAPOS; i++) {
         lista[i] = {
             id: "sap_" + i, alive: false, x: 0, y: 0, r: 9,
-            hp: 10, maxHp: 10, angle: 0, vx: 0, vy: 0,
+            hp: 10, maxHp: 10, adultMaxHp: 4, speedMult: 1, angle: 0, vx: 0, vy: 0,
             hopT: 0, hopDur: 0, nextHopAt: 0, nextCroakAt: 0,
             run: false, fleeUntil: 0, digging: false, submergedUntil: 0,
             crippled: false, burnTimer: 0, isBaby: false, growAt: 0, mateCdAt: 0, loveUntil: 0,
@@ -265,9 +264,10 @@ export function criarSaposSim(ctx) {
     }
 
     function iniciarPulo(e, ang, forca, dur, fugindo) {
+        const fReal = forca * (e.speedMult || 1) * (e.isBaby ? 0.85 : 1);
         e.angle = ang;
-        e.vx = Math.cos(ang) * forca;
-        e.vy = Math.sin(ang) * forca;
+        e.vx = Math.cos(ang) * fReal;
+        e.vy = Math.sin(ang) * fReal;
         e.hopT = 0;
         e.hopDur = dur;
         e.run = fugindo;
@@ -342,15 +342,15 @@ export function criarSaposSim(ctx) {
         }
 
         if (comerInseto) comerInseto(ins, e.id);
-        else ins.alive = false;
+        else { ins.active = false; ins.alive = false; }
         emitir("sapo_nham", ins.x, ins.y);
 
         e.fed++;
         if (e.fed >= FOME_GORDO && !e.gordo) {
             e.gordo = true;
-            e.r = 10;
-            e.maxHp += 1;
-            e.hp += 1;
+            e.r = Math.max(8, Math.round(10 * (e.genes?.sz || 1)));
+            e.maxHp += 2;
+            e.hp = Math.min(e.maxHp, e.hp + 2);
         }
     }
 
@@ -379,13 +379,8 @@ export function criarSaposSim(ctx) {
     function empurrarSapoDeSolidos(e) {
         let angCol = empurrarDeObstaculos ? empurrarDeObstaculos(e, e.r) : null;
         if (estruturasPerto && ESTRUTURAS_BLOQUEIO) {
-            const est = estruturasPerto(e.x, e.y, 120);
-            for (let i = 0; i < est.length; i++) {
-                const s = est[i];
-                if (!ESTRUTURAS_BLOQUEIO.has(s.type)) continue;
-                const ang = empurrarDeCirculo(e, s.x, s.y, e.r + (s.r || 24));
-                if (ang !== null) angCol = ang;
-            }
+            const angEst = empurrarDeEstruturas(e, e.r, estruturasPerto(e.x, e.y, 120), ESTRUTURAS_BLOQUEIO);
+            if (angEst !== null) angCol = angEst;
         }
         return angCol;
     }
@@ -409,7 +404,7 @@ export function criarSaposSim(ctx) {
                 if (now >= v.nextTick) {
                     v.nextTick = now + 900;
                     v.ticks--;
-                    emitFn("take-damage", { targetId: pid, damage: 5, fromFrog: true, fromFrogVenom: true });
+                    emitFn("take-damage", { targetId: pid, damage: v.dmg || 5, fromFrog: true, fromFrogVenom: true });
                 }
             }
         }
@@ -624,8 +619,9 @@ export function criarSaposSim(ctx) {
             if (e.isBaby && e.growAt > 0 && now >= e.growAt) {
                 e.isBaby = false;
                 e.growAt = 0;
-                e.r = e.gordo ? 10 : 9;
-                e.maxHp = (e.poisonous ? 5 : 4) + (e.gordo ? 1 : 0);
+                const szS = e.genes?.sz || 1;
+                e.r = Math.max(7, Math.round((e.gordo ? 10 : 9) * szS));
+                e.maxHp = (e.adultMaxHp || (e.poisonous ? 6 : 4)) + (e.gordo ? 2 : 0);
                 e.hp = e.maxHp;
             }
             if (e.hp < e.maxHp && e.fleeUntil <= now) {
@@ -651,7 +647,9 @@ export function criarSaposSim(ctx) {
                             e.mateCdAt = now + 95000;
                             o.mateCdAt = now + 95000;
                             const dardoFilho = e.poisonous ? (o.poisonous || Math.random() < 0.5) : (o.poisonous && Math.random() < 0.5);
-                            const genesFilho = dardoFilho ? (e.poisonous ? e.genes : o.genes) : null;
+                            const poolS = dardoFilho ? RACAS_SAPO_DARDO : RACAS_SAPO;
+                            const genesFilho = herdarGenes(e.genes, o.genes, poolS);
+                            genesFilho.ps = dardoFilho ? 1 : 0;
                             resetarSapo(lista[slotLivre], slotLivre, now, true,
                                 (e.x + o.x) * 0.5 + (Math.random() - 0.5) * 24,
                                 (e.y + o.y) * 0.5 + (Math.random() - 0.5) * 24,
@@ -707,14 +705,18 @@ export function criarSaposSim(ctx) {
         if (e.poisonous && killerId && ctx.sim && ctx.sim.players) {
             const p = ctx.sim.players[killerId];
             if (p && !p.dead && (p.weapon === 0 || p.weapon === undefined) && emitFn) {
-                emitFn("take-damage", { targetId: killerId, damage: 12, fromFrog: true });
+                const multD = fatorDanoGenes(e.genes);
+                const dmgContato = Math.max(8, Math.round(12 * multD));
+                const dmgTick = Math.max(3, Math.round(5 * multD));
+                emitFn("take-damage", { targetId: killerId, damage: dmgContato, fromFrog: true });
                 let v = frogVenoms.get(killerId);
                 if (!v) {
-                    v = { ticks: 5, nextTick: now + 900 };
+                    v = { ticks: 5, nextTick: now + 900, dmg: dmgTick };
                     frogVenoms.set(killerId, v);
                 } else {
                     v.ticks = 5;
                     v.nextTick = now + 900;
+                    v.dmg = dmgTick;
                 }
             }
         }

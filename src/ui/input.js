@@ -9,7 +9,7 @@ import { SpatialGrid } from '../world/spatialGrid.js';
 import { canvas, gpBotoesAnteriores, isMobile, state } from '../core/state.js';
 import { CONSUMIVEIS, ESTRUTURAS_BASE, alternarCasaco, calcularPosicaoEstrutura, camX, camY, cancelarPescaria, colocarEstruturaBase, corPicker, droparItemArrastado, droparItemDaMao, fecharAtaques, gastarDoInventario, pescaGame, pescaPuxar, player, resetPesca, tentarComerFruta } from '../entities/player.js';
 import { getHotbarLayout, getMobileHudLayout, hintSystem } from './hud.js';
-import { MENU_TOGGLE_COOLDOWN, abrirPainelConfig, bauMaisProximo, checkCraftClick, fecharInventario, getCraftItemPos, getDisplayRecipes, getInvLayout, getTakeAllBtnRect, handleChestSlotClick, handleSlotMovement, pegarTudoDoBau, renascerNaCama, selecionarCorMarker, solicitarAberturaBau, tentarAbrirBau, getCraftTotalPages, transferirSlotRapido, tratarCliqueSeletorCor, tryCraft } from './menus.js';
+import { MENU_TOGGLE_COOLDOWN, abrirPainelConfig, acionarBotaoDividir, bauMaisProximo, checkCraftClick, dividirSlotMetade, fecharInventario, getDisplayRecipes, getInvLayout, getSplitBtnRect, getTakeAllBtnRect, handleChestSlotClick, handleSlotMovement, isSplitMode, pegarTudoDoBau, renascerNaCama, resetSplitMode, selecionarCorMarker, solicitarAberturaBau, tentarAbrirBau, getCraftTotalPages, transferirSlotRapido, tratarCliqueSeletorCor, tryCraft } from './menus.js';
 import { abrirChat, abrirPainelCla, enviarEstrutura, estaOfflineMultiplayer, fecharPainelCla, gerarIdEstrutura, getMeuSocketId } from '../net/multiplayer.js';
 import { alternarRadioTatico, confirmarSelecaoRadio, enviarAcaoRadioPorIndice, estaRadioAberto, fecharRadioTatico, moverSelecaoRadio, trocarCategoriaRadio } from './radio.js';
 import { t } from '../lang/i18n.js';
@@ -105,13 +105,20 @@ function rotacionarEstruturaAtual(comAviso = false) {
 function tratarCliqueGradeInventario(px, py, shiftRapido = false) {
     const btnTake = getTakeAllBtnRect();
     if (btnTake && px >= btnTake.x && px <= btnTake.x + btnTake.w && py >= btnTake.y && py <= btnTake.y + btnTake.h) {
+        resetSplitMode();
         pegarTudoDoBau();
+        return true;
+    }
+    const btnSplit = getSplitBtnRect();
+    if (btnSplit && px >= btnSplit.x && px <= btnSplit.x + btnSplit.w && py >= btnSplit.y && py <= btnSplit.y + btnSplit.h) {
+        acionarBotaoDividir();
         return true;
     }
     const centerX = canvas.width / 2;
     const Linv = getInvLayout();
     const slotSize = Linv.S, gap = Linv.g, gridStartY = Linv.backY;
     const startX_M = centerX - (5 * (slotSize + gap)) / 2;
+    const dividindo = isSplitMode();
 
     if (Linv.chestOn) {
         const len = Linv.chestLen || 10;
@@ -119,7 +126,8 @@ function tratarCliqueGradeInventario(px, py, shiftRapido = false) {
             const cx = startX_M + (i % 5) * (slotSize + gap);
             const cy = Linv.chestY + Math.floor(i / 5) * (slotSize + gap);
             if (px >= cx && px <= cx + slotSize && py >= cy && py <= cy + slotSize) {
-                if (shiftRapido) transferirSlotRapido("chest", i);
+                if (dividindo) dividirSlotMetade("chest", i);
+                else if (shiftRapido) transferirSlotRapido("chest", i);
                 else handleChestSlotClick(i);
                 return true;
             }
@@ -129,7 +137,8 @@ function tratarCliqueGradeInventario(px, py, shiftRapido = false) {
         const sx = startX_M + (i % 5) * (slotSize + gap);
         const sy = gridStartY + Math.floor(i / 5) * (slotSize + gap);
         if (px >= sx && px <= sx + slotSize && py >= sy && py <= sy + slotSize) {
-            if (shiftRapido && Linv.chestOn) transferirSlotRapido("bag", i + 7);
+            if (dividindo) dividirSlotMetade("bag", i + 7);
+            else if (shiftRapido && Linv.chestOn) transferirSlotRapido("bag", i + 7);
             else handleSlotMovement(i + 7);
             return true;
         }
@@ -138,7 +147,8 @@ function tratarCliqueGradeInventario(px, py, shiftRapido = false) {
     for (let i = 0; i < hb.count; i++) {
         const sx = hb.startX + i * (hb.slotSize + hb.gap);
         if (px >= sx && px <= sx + hb.slotSize && py >= hb.y && py <= hb.y + hb.slotSize) {
-            if (shiftRapido && Linv.chestOn) transferirSlotRapido("hotbar", i);
+            if (dividindo) dividirSlotMetade("hotbar", i);
+            else if (shiftRapido && Linv.chestOn) transferirSlotRapido("hotbar", i);
             else handleSlotMovement(i);
             return true;
         }
@@ -298,20 +308,7 @@ if(isMobile){
               tocarSom(SONS.selecionar);
               continue;
           }
-          const arrowX = canvas.width - 58, arrowY = canvas.height / 2;
-          if (Math.hypot(tx - arrowX, ty - arrowY) <= 60) {
-              state.craftPage = (state.craftPage + 1) % getCraftTotalPages();
-              tocarSom(SONS.selecionar);
-              continue;
-          }
-          const displayKeys = getDisplayRecipes();
-          for (let i = 0; i < displayKeys.length; i++) {
-              const pos = getCraftItemPos(i);
-              if (tx >= pos.x && tx <= pos.x + pos.w && ty >= pos.y && ty <= pos.y + pos.h) {
-                  tryCraft(displayKeys[i]);
-                  break;
-              }
-          }
+          checkCraftClick(tx, ty);
           continue;
       }
 
@@ -711,11 +708,26 @@ window.addEventListener("contextmenu", e => {
         const Linv = getInvLayout();
         const slotSize = Linv.S, gap = Linv.g, gridStartY = Linv.backY;
         const startX_M = centerX - (5 * (slotSize + gap)) / 2;
+        if (Linv.chestOn) {
+            const len = Linv.chestLen || 10;
+            for (let i = 0; i < len; i++) {
+                const cx = startX_M + (i % 5) * (slotSize + gap);
+                const cy = Linv.chestY + Math.floor(i / 5) * (slotSize + gap);
+                if (mx >= cx && mx <= cx + slotSize && my >= cy && my <= cy + slotSize) {
+                    const cItem = state.activeChest && state.activeChest.slots[i];
+                    if (cItem && cItem.count > 1) dividirSlotMetade("chest", i);
+                    return;
+                }
+            }
+        }
         for (let i = 0; i < 20; i++) {
             const sx = startX_M + (i % 5) * (slotSize + gap);
             const sy = gridStartY + Math.floor(i / 5) * (slotSize + gap);
             if (mx >= sx && mx <= sx + slotSize && my >= sy && my <= sy + slotSize) {
-                usarOuComerNoSlot(i + 7);
+                if (!usarOuComerNoSlot(i + 7)) {
+                    const sItem = player.slots[i + 7];
+                    if (sItem && sItem.count > 1) dividirSlotMetade("bag", i + 7);
+                }
                 return;
             }
         }
@@ -723,7 +735,10 @@ window.addEventListener("contextmenu", e => {
         for (let i = 0; i < hbInv.count; i++) {
             const sx = hbInv.startX + i * (hbInv.slotSize + hbInv.gap);
             if (mx >= sx && mx <= sx + hbInv.slotSize && my >= hbInv.y && my <= hbInv.y + hbInv.slotSize) {
-                usarOuComerNoSlot(i);
+                if (!usarOuComerNoSlot(i)) {
+                    const hItem = player.slots[i];
+                    if (hItem && hItem.count > 1) dividirSlotMetade("hotbar", i);
+                }
                 return;
             }
         }
@@ -926,11 +941,29 @@ function navegarInventarioGP(dx, dy) {
         return;
     }
 
+    if (gpFocus.invZone === "split") {
+        if (dx > 0) {
+            gpFocus.invZone = chestOn ? "chest" : "bag";
+            gpFocus.invIndex = chestOn ? 0 : 7;
+            tocarSom(SONS.selecionar);
+        } else if (dy > 0) {
+            gpFocus.invZone = "bag";
+            gpFocus.invIndex = 7;
+            tocarSom(SONS.selecionar);
+        }
+        return;
+    }
+
     if (gpFocus.invZone === "chest") {
         const len = chestLen;
         let idx = Math.max(0, Math.min(len - 1, gpFocus.invIndex));
         let row = Math.floor(idx / 5), col = idx % 5;
         if (dx !== 0) {
+            if (dx < 0 && col === 0) {
+                gpFocus.invZone = "split";
+                tocarSom(SONS.selecionar);
+                return;
+            }
             if (dx > 0 && col === 4 && player.draggingItem) {
                 gpFocus.invZone = "drop";
                 tocarSom(SONS.selecionar);
@@ -953,6 +986,11 @@ function navegarInventarioGP(dx, dy) {
         const local = Math.max(0, Math.min(19, gpFocus.invIndex - 7));
         const row = Math.floor(local / 5), col = local % 5;
         if (dx !== 0) {
+            if (dx < 0 && col === 0) {
+                gpFocus.invZone = "split";
+                tocarSom(SONS.selecionar);
+                return;
+            }
             if (dx > 0 && col === 4 && row === 0 && player.draggingItem) {
                 gpFocus.invZone = "drop";
                 tocarSom(SONS.selecionar);
@@ -1078,15 +1116,31 @@ export function atualizarControleMenusEAcoes(gp, dt) {
 
             if (gp.confirmar) {
                 if (gpFocus.invZone === "drop") {
+                    resetSplitMode();
                     droparItemArrastado();
+                } else if (gpFocus.invZone === "split") {
+                    acionarBotaoDividir();
                 } else if (gpFocus.invZone === "chest" && state.activeChest) {
-                    handleChestSlotClick(gpFocus.invIndex);
+                    if (isSplitMode()) dividirSlotMetade("chest", gpFocus.invIndex);
+                    else handleChestSlotClick(gpFocus.invIndex);
                 } else if (gpFocus.invZone === "bag" || gpFocus.invZone === "hotbar") {
-                    handleSlotMovement(gpFocus.invIndex);
+                    if (isSplitMode()) dividirSlotMetade(gpFocus.invZone, gpFocus.invIndex);
+                    else handleSlotMovement(gpFocus.invIndex);
+                }
+            }
+            // L1 no Inventário/Baú: Dividir pilha pela metade direto
+            if (gp.slotAnterior) {
+                if (player.draggingItem) {
+                    acionarBotaoDividir();
+                } else if (gpFocus.invZone === "chest" || gpFocus.invZone === "bag" || gpFocus.invZone === "hotbar") {
+                    dividirSlotMetade(gpFocus.invZone, gpFocus.invIndex);
+                } else {
+                    acionarBotaoDividir();
                 }
             }
             // R1 no Baú/Lápide: Pegar Tudo rápido
             if (gp.proximoSlot && state.activeChest) {
+                resetSplitMode();
                 pegarTudoDoBau();
             }
             // Quadrado / X(Xbox): joga item segurado, transfere rápido se baú aberto, ou come/usa item focado

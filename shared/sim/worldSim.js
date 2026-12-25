@@ -20,7 +20,7 @@ import { criarZumbisSim } from "./zumbi.js";
 import { criarAbelhasSim } from "./abelha.js";
 import { ESTRUTURAS_PASSAVEIS, empurrarDeCirculo, rumoComDesvio } from "./colisaoObstaculos.js";
 import { criarFaunaSim } from "./fauna.js";
-import { RACAS_LOBO, RACAS_ONCA, RACAS_SABER, distCor, herdarGenes, sortearGenes } from "./genetica.js";
+import { RACAS_LOBO, RACAS_ONCA, RACAS_SABER, distCor, fatorDanoGenes, herdarGenes, sortearGenes } from "./genetica.js";
 
 export { ONCA };
 const FRUTAS_SEMENTE = ["apple", "grape", "pepper", "blueberry"];
@@ -403,9 +403,10 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
         sim.jaguars.push(novaOnca);
         return novaOnca;
     }
+    const _obsPushBuf = [];
     function empurrarDeObstaculos(ent, radiusEnt) {
         let colidiuAng = null;
-        const perto = gridNearby(sim.obsGrid, ent.x, ent.y);
+        const perto = gridNearby(sim.obsGrid, ent.x, ent.y, _obsPushBuf);
         for (let i = 0; i < perto.length; i++) {
             const obs = perto[i];
             if (obs._moved || sim.destroyedResources[obs.mapIdx]) continue;
@@ -435,7 +436,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
 
 
     function matarEntidade(kind, ent, killerId = null) {
-        emit("entity-killed", { kind, id: ent.id, killerId, x: ent.x, y: ent.y });
+        emit("entity-killed", { kind, id: ent.id, killerId, x: ent.x, y: ent.y, isBaby: Boolean(ent.isBaby) });
     }
 
     function soltarPresaDaOnca(j) {
@@ -914,12 +915,21 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
                 j.speed = (j.isBlackMiniBoss ? 3.65 : (j.isSabertooth ? 3.38 : 3.22)) * spJ;
             }
         }
-        // ❤️ 2. NAMORO E REPRODUÇÃO NATURAL (apenas Macho + Fêmea adultos)
+        const acharParceiroPorId = (lista, id) => {
+            if (!id) return null;
+            for (let i = 0; i < lista.length; i++) {
+                if (lista[i].id === id) return lista[i];
+            }
+            return null;
+        };
+
+        // NAMORO E REPRODUCAO NATURAL (apenas Macho + Femea adultos, Zero closure)
         const processarNamoro = (lista, maxPop, distPerto, cooldownMs, chance, aptoFn, aoNascerFn) => {
             if (lista.length >= maxPop) return;
-            for (const e of lista) {
+            for (let i = 0; i < lista.length; i++) {
+                const e = lista[i];
                 if (e.loveUntil > 0 && now >= e.loveUntil) {
-                    const parceiro = lista.find(o => o.id === e.courtWith);
+                    const parceiro = acharParceiroPorId(lista, e.courtWith);
                     e.loveUntil = 0; e.courtWith = null; e.courtSec = 0;
                     e.mateCooldownAt = now + cooldownMs;
                     if (parceiro) {
@@ -947,7 +957,6 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
                     if (a.courtWith === achou.id && achou.courtWith === a.id) {
                         a.courtSec = (a.courtSec || 0) + 1;
                         achou.courtSec = a.courtSec;
-                        // Ficam 10s juntos: aos 7s, se houver chance, entram no namoro (coração + olhos rosados por 3s) e nasce aos 10s!
                         if (a.courtSec === 7 && Math.random() < chance) {
                             a.loveUntil = now + 3000;
                             achou.loveUntil = now + 3000;
@@ -960,7 +969,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
                         a.courtSec = 1; achou.courtSec = 1;
                     }
                 } else if (a.courtWith) {
-                    const p = lista.find(o => o.id === a.courtWith);
+                    const p = acharParceiroPorId(lista, a.courtWith);
                     if (!p || Math.hypot(a.x - p.x, a.y - p.y) > distPerto * 1.4) {
                         a.courtWith = null; a.courtSec = 0;
                         if (p) { p.courtWith = null; p.courtSec = 0; }
@@ -1366,13 +1375,13 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
                 j1._wolfFightAt = _tickNow + 4500;
                 j1.angle = Math.atan2(w.y - j1.y, w.x - j1.x);
                 j1.atk = 1;
-                w.hp -= 16;
+                w.hp -= Math.round(16 * fatorDanoGenes(j1.genes));
                 if (w.hp <= 0) {
                     w.hp = 0; w.alive = false;
                     emit("entity-killed", { kind: "wolf", id: w.id, killerId: null, x: w.x, y: w.y, isAlpha: Boolean(w.isAlpha) });
                 } else {
                     w.atk = 1;
-                    danoNaOnca(j1, w.isAlpha ? 14 : 9, null, _tickNow);
+                    danoNaOnca(j1, Math.round((w.isAlpha ? 14 : 9) * fatorDanoGenes(w.genes)), null, _tickNow);
                 }
             }
         }
@@ -1529,7 +1538,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
                                 j.biteCooldown = 36;
                                 j.atk = 1;
                                 j.paw *= -1;
-                                danoEstrutura(res, 18);
+                                danoEstrutura(res, Math.round(18 * fatorDanoGenes(j.genes)));
                             } else if (j.mode === "wander" || j.mode === "flee") {
                                 j.angle = ang + (Math.random() - 0.5);
                             }
@@ -1585,7 +1594,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
                 if (w.mode !== "patrol" && w.mode !== "flee" && (res.type === "wall_wood" || res.type === "gate_wood") && w.biteCooldown <= 0) {
                     w.biteCooldown = 55;
                     w.atk = 1;
-                    danoEstrutura(res, w.isAlpha ? 14 : 9);
+                    danoEstrutura(res, Math.round((w.isAlpha ? 14 : 9) * fatorDanoGenes(w.genes)));
                 }
             }
             w.x = Math.max(w.r, Math.min(MAP - w.r, w.x));
@@ -1652,8 +1661,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
             for (let i = 0; i < sim.animals.length; i++) if (sim.animals[i].alive && !sim.animals[i].isInHole) onRecordPos(sim.animals[i], now);
             for (let i = 0; i < capsL.length; i++) if (capsL[i].alive) onRecordPos(capsL[i], now);
             for (let i = 0; i < jacsL.length; i++) if (jacsL[i].alive) onRecordPos(jacsL[i], now);
-            const sapsL = fauna.sapos ? fauna.sapos.lista : null;
-            if (sapsL) for (let i = 0; i < sapsL.length; i++) if (sapsL[i].alive) onRecordPos(sapsL[i], now);
+            for (let i = 0; i < sapsL.length; i++) if (sapsL[i].alive) onRecordPos(sapsL[i], now);
             for (let i = 0; i < sim.birds.length; i++) if (sim.birds[i].active && sim.birds[i]._perto) onRecordPos(sim.birds[i], now);
         }
     };

@@ -274,9 +274,10 @@ export default {
     },
     inventory: {
       title: "INVENTORY",
-      help: "Click to pick up and drop items · Right button: eat the held item",
+      help: "Click: move · Right click: eat/split · Split 1/2: split stack",
       space: "SPACE", closeKey: "E  ·  close", hotbar: "HOTBAR  ·  keys 1 to 7",
-      survival: "SURVIVAL", resources: "RESOURCES", quantity: "Quantity"
+      survival: "SURVIVAL", resources: "RESOURCES", quantity: "Quantity",
+      splitHalf: "SPLIT 1/2", splitPicking: "PICK A STACK", holding: "HELD"
     },
     container: { chest: "WOODEN CHEST", lootBag: "DROPPED ITEMS", gravestone: "GRAVESTONE", takeAll: "TAKE ALL" },
     marker: {

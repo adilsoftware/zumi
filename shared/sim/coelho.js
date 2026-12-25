@@ -2,7 +2,8 @@
 import { MAP } from "../constants.js";
 import { gridNearby } from "../grid.js";
 import { pontoEmPantano, pontoEmRioCongelado, pontoNoBiomaFrio } from "../world.js";
-import { RACAS_COELHO, RACAS_COELHO_FRIO, RACAS_COELHO_PANTANO, sortearGenes, herdarGenes, hexParaRgb } from "./genetica.js";
+import { empurrarDeEstruturas } from "./colisaoObstaculos.js";
+import { RACAS_COELHO, RACAS_COELHO_FRIO, RACAS_COELHO_PANTANO, fatorDanoGenes, sortearGenes, herdarGenes, hexParaRgb } from "./genetica.js";
 import { resolverColisoesGrupo } from "./colisoes.js";
 
 export const MAX_RABBITS = 64;
@@ -141,6 +142,7 @@ export function criarCoelhosSim(ctx) {
     const _tocasByIdCache = new Map();
     const _bushPertoBuf = [];
     const _obsPertoBuf = [];
+    const _alertaPos = { x: 0, y: 0 };
     const _aAtivo = (a) => a.alive && !a.isInHole;
     const _aRaio = (a) => a.r;
     let holeCountsCache = null;
@@ -295,7 +297,7 @@ export function criarCoelhosSim(ctx) {
                     const ehBravo = cruzBravo && !jaNasceuBravo && Math.random() < 0.30;
                     if (ehBravo) jaNasceuBravo = true;
                     const genesFilho = ehBravo
-                        ? { b: "#4a372d", s: "#24262b", pt: 5, f1: 1, f2: 0, ey: "#ff6d00", sz: 0.84, sp: 1.24 }
+                        ? { b: "#4a372d", s: "#24262b", pt: 5, f1: 1, f2: 0, ey: "#ff6d00", sz: 0.84, sp: 1.24, dm: 1.20 }
                         : herdarGenes(mae.genes, pai.genes, poolC);
                     criarCoelho({
                         genes: genesFilho,
@@ -448,7 +450,9 @@ export function criarCoelhosSim(ctx) {
             }
 
             if ((a.alertUntil || 0) > now && !amea && !contraAtacando) {
-                amea = { x: a.x - Math.cos(a.alertAngle || 0) * 120, y: a.y - Math.sin(a.alertAngle || 0) * 120 };
+                _alertaPos.x = a.x - Math.cos(a.alertAngle || 0) * 120;
+                _alertaPos.y = a.y - Math.sin(a.alertAngle || 0) * 120;
+                amea = _alertaPos;
                 distAm = 120;
             }
             const estavaCorrendo = Boolean(a.run);
@@ -524,7 +528,8 @@ export function criarCoelhosSim(ctx) {
                 a.run = true;
                 if (dB < a.r + 22 && now >= (a.biteAt || 0)) {
                     a.biteAt = now + 750;
-                    emit("take-damage", { targetId: alvoBravoPid, damage: 6, knockAngle: a.angle, knockForce: 3, fromRabbit: true });
+                    const danoBravo = Math.max(4, Math.round(6 * fatorDanoGenes(a.genes, 0.5)));
+                    emit("take-damage", { targetId: alvoBravoPid, damage: danoBravo, knockAngle: a.angle, knockForce: 3, fromRabbit: true });
                 }
             } else if (fugindo) {
                 const toca = podeUsarToca ? tocaPerto : null;
@@ -674,23 +679,8 @@ export function criarCoelhosSim(ctx) {
             a.y += Math.sin(a.angle) * spd * dt;
 
             let angCol = empurrarDeObstaculos(a, a.r + 2);
-            const estPerto = estruturasPerto(a.x, a.y, 170);
-            for (let ei = 0; ei < estPerto.length; ei++) {
-                const res = estPerto[ei];
-                if (ESTRUTURAS_BLOQUEIO_COELHO.has(res.type)) {
-                    const minD = a.r + (res.r || 24);
-                    const dxE = a.x - res.x, dyE = a.y - res.y;
-                    if (Math.abs(dxE) >= minD || Math.abs(dyE) >= minD) continue;
-                    const d2 = dxE * dxE + dyE * dyE;
-                    if (d2 < minD * minD && d2 > 0) {
-                        const d = Math.sqrt(d2);
-                        const inv = (minD - d) / d;
-                        a.x += dxE * inv;
-                        a.y += dyE * inv;
-                        angCol = Math.atan2(dyE, dxE);
-                    }
-                }
-            }
+            const angEst = empurrarDeEstruturas(a, a.r, estruturasPerto(a.x, a.y, 170), ESTRUTURAS_BLOQUEIO_COELHO);
+            if (angEst !== null) angCol = angEst;
 
             if (angCol !== null) {
                 const rumo = alvoToca ? Math.atan2(alvoToca.y - a.y, alvoToca.x - a.x)

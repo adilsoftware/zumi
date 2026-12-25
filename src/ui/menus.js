@@ -187,36 +187,74 @@ const UI_CRAFT = {
     startY: 120
 };
 
-function nomeDaPagina() {
-    const p = state.craftPage;
-    const lista = t(isMobile ? "ui.craft.pagesMobile" : "ui.craft.pagesDesktop");
-    return (Array.isArray(lista) && lista[p]) || "";
-}
+const CRAFT_PAGE_RECIPES = Object.freeze([
+    Object.freeze([
+        "axe_wood", "pickaxe_wood", "spear", "campfire",
+        "torch", "wood_convert", "wall_wood", "fishing_rod",
+        "bow", "arrow", "axe_stone", "pickaxe_stone"
+    ]),
+    Object.freeze([
+        "spear_stone", "axe_iron", "pickaxe_iron", "spear_iron",
+        "axe_gold", "pickaxe_gold", "spear_gold", "knife_gold",
+        "hoe_wood", "base_marker", "cabin", "bed"
+    ]),
+    Object.freeze([
+        "chest", "gate_wood", "campfire_coal", "repair_hammer_wood",
+        "repair_hammer", "repair_hammer_iron", "repair_hammer_gold", "axe_diamond",
+        "pickaxe_diamond", "spear_diamond", "knife_diamond", "repair_hammer_diamond"
+    ]),
+    Object.freeze(["winter_coat"])
+]);
+
 export function getCraftTotalPages() {
-    return 4;
+    return CRAFT_PAGE_RECIPES.length;
 }
 export function getDisplayRecipes() {
-    if (state.craftPage === 0) {
-        return [
-            "axe_wood", "pickaxe_wood", "spear", "campfire",
-            "torch", "wood_convert", "wall_wood", "fishing_rod",
-            "bow", "arrow", "axe_stone", "pickaxe_stone"
-        ];
-    } else if (state.craftPage === 1) {
-        return [
-            "spear_stone", "axe_iron", "pickaxe_iron", "spear_iron",
-            "axe_gold", "pickaxe_gold", "spear_gold", "knife_gold",
-            "hoe_wood", "base_marker", "cabin", "bed"
-        ];
-    } else if (state.craftPage === 2) {
-        return [
-            "chest", "gate_wood", "campfire_coal", "repair_hammer_wood",
-            "repair_hammer", "repair_hammer_iron", "repair_hammer_gold", "axe_diamond",
-            "pickaxe_diamond", "spear_diamond", "knife_diamond", "repair_hammer_diamond"
-        ];
-    } else {
-        return ["winter_coat"];
+    return CRAFT_PAGE_RECIPES[state.craftPage] || CRAFT_PAGE_RECIPES[0];
+}
+
+const _craftItemIconCache = new Map();
+const _CRAFT_ANIM_ITEMS = new Set(["campfire", "campfire_coal", "torch"]);
+function drawCraftItemCached(id, cx, cy, scale) {
+    if (_CRAFT_ANIM_ITEMS.has(id)) {
+        drawItemPreview(ctx, cx, cy, id, 1.1 * scale);
+        return;
     }
+    const esc = isLowPerf ? 1 : 2;
+    const key = id + "|" + esc;
+    let cv = _craftItemIconCache.get(key);
+    if (!cv) {
+        cv = document.createElement("canvas");
+        cv.width = 84 * esc;
+        cv.height = 84 * esc;
+        const g = cv.getContext("2d");
+        g.scale(esc, esc);
+        drawItemPreview(g, 42, 42, id, 1.1);
+        if (_craftItemIconCache.size >= 64) _craftItemIconCache.delete(_craftItemIconCache.keys().next().value);
+        _craftItemIconCache.set(key, cv);
+    }
+    const box = 84 * scale;
+    ctx.drawImage(cv, cx - box * 0.5, cy - box * 0.5, box, box);
+}
+
+const _resIconCache = new Map();
+function getResIconCanvas(id) {
+    const esc = isLowPerf ? 1 : 2;
+    const key = id + "|" + esc;
+    let cv = _resIconCache.get(key);
+    if (!cv) {
+        cv = document.createElement("canvas");
+        cv.width = 44 * esc;
+        cv.height = 44 * esc;
+        const g = cv.getContext("2d");
+        g.scale(esc, esc);
+        drawItemPreview(g, 22, 22, id, 1.05);
+        _resIconCache.set(key, cv);
+    }
+    return cv;
+}
+function drawResIconCached(id, x, y, size) {
+    ctx.drawImage(getResIconCanvas(id), x, y, size, size);
 }
 export const MENU_TOGGLE_COOLDOWN = 50; // Cooldown de 0.5 segundos para re-clicar nas telas
 // ===================== 🎨 VISUAL COMPARTILHADO (Crafting + Inventário) =====================
@@ -375,25 +413,35 @@ function barraStatus(x, y, w, h, frac, cor, extraFrac = 0) {
     ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
     rrect(x, y, w, h, h / 2); ctx.stroke();
 }
+const _menuBgCache = { w: 0, h: 0, grad: null };
 function fundoDeMenu() {
+    const w = canvas.width, h = canvas.height;
     ctx.fillStyle = "rgba(11, 18, 32, 0.52)";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const vg = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) * 0.25,
-        canvas.width / 2, canvas.height / 2, Math.max(canvas.width, canvas.height) * 0.75);
-    vg.addColorStop(0, "rgba(46, 204, 113, 0.05)");
-    vg.addColorStop(1, "rgba(0, 0, 0, 0.36)");
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, w, h);
+    if (!_menuBgCache.grad || _menuBgCache.w !== w || _menuBgCache.h !== h) {
+        const vg = ctx.createRadialGradient(
+            w * 0.5, h * 0.5, Math.min(w, h) * 0.25,
+            w * 0.5, h * 0.5, Math.max(w, h) * 0.75
+        );
+        vg.addColorStop(0, "rgba(46, 204, 113, 0.05)");
+        vg.addColorStop(1, "rgba(0, 0, 0, 0.36)");
+        _menuBgCache.w = w;
+        _menuBgCache.h = h;
+        _menuBgCache.grad = vg;
+    }
+    ctx.fillStyle = _menuBgCache.grad;
+    ctx.fillRect(0, 0, w, h);
 }
 function tituloDeMenu(texto, sub, isWindowed) {
     const cx = canvas.width / 2;
+    const ty = isMobile ? 55 : (isWindowed ? 66 : 85);
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#2ecc71";
     ctx.font = isMobile ? "bold 36px 'Arial Black'" : `bold ${isWindowed ? 44 : 56}px 'Arial Black'`;
-    if (!isLowPerf) { ctx.shadowBlur = 15; ctx.shadowColor = "#2ecc71"; }
-    ctx.fillText(texto, cx, isMobile ? 55 : (isWindowed ? 66 : 85));
-    ctx.shadowBlur = 0;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+    ctx.fillText(texto, cx, ty + 2);
+    ctx.fillStyle = "#2ecc71";
+    ctx.fillText(texto, cx, ty);
     if (sub) {
         ctx.fillStyle = "#9fb3c8";
         ctx.font = `600 ${isMobile ? 12 : 14}px 'Segoe UI', Arial`;
@@ -409,20 +457,32 @@ function botaoFecharMobile() {
     ctx.fillText(t("ui.mobile.close"), 98, 47);
     ctx.restore();
 }
+const _tipWrapCache = { desc: null, maxW: 0, lines: [] };
 // Caixa de dica flutuante (nome, categoria, descrição e linhas extras)
 function desenharCaixaDica(ptr, titulo, tag, tagCor, descricao, linhasExtra) {
-    const W = 300, pad = 12;
+    const W = 300, pad = 12, maxDescW = W - pad * 2;
     ctx.font = "12px 'Segoe UI', Arial";
-    const desc = descricao ? quebrarTexto(descricao, W - pad * 2) : [];
-    const extra = linhasExtra || [];
-    const H = pad + 18 + (desc.length ? desc.length * 15 + 6 : 0) + (extra.length ? 10 + extra.length * 17 : 0) + pad - 2;
+    let desc;
+    if (!descricao) {
+        desc = null;
+    } else {
+        if (_tipWrapCache.desc !== descricao || _tipWrapCache.maxW !== maxDescW) {
+            _tipWrapCache.desc = descricao;
+            _tipWrapCache.maxW = maxDescW;
+            _tipWrapCache.lines = quebrarTexto(descricao, maxDescW);
+        }
+        desc = _tipWrapCache.lines;
+    }
+    const extraLen = linhasExtra ? linhasExtra.length : 0;
+    const descLen = desc ? desc.length : 0;
+    const H = pad + 18 + (descLen ? descLen * 15 + 6 : 0) + (extraLen ? 10 + extraLen * 17 : 0) + pad - 2;
     const bx = Math.max(8, Math.min(canvas.width - W - 8, ptr.x + 18));
     const by = Math.max(8, Math.min(canvas.height - H - 8, ptr.y + 18));
     ctx.save();
-    if (!isLowPerf) { ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 16; }
+    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+    rrect(bx + 3, by + 4, W, H, 10); ctx.fill();
     ctx.fillStyle = "rgba(10, 18, 28, 0.97)";
     rrect(bx, by, W, H, 10); ctx.fill();
-    ctx.shadowBlur = 0;
     ctx.strokeStyle = tagCor || "#2ecc71"; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
@@ -434,20 +494,26 @@ function desenharCaixaDica(ptr, titulo, tag, tagCor, descricao, linhasExtra) {
         ctx.textAlign = "left";
     }
     let ty = by + pad + 18;
-    if (desc.length) {
+    if (descLen) {
         ctx.fillStyle = "#dfe9f3"; ctx.font = "12px 'Segoe UI', Arial";
         ty += 6;
-        for (const ln of desc) { ctx.fillText(ln, bx + pad, ty + 8); ty += 15; }
+        for (let i = 0; i < descLen; i++) { ctx.fillText(desc[i], bx + pad, ty + 8); ty += 15; }
     }
-    if (extra.length) {
+    if (extraLen) {
         ty += 4;
         ctx.strokeStyle = "rgba(255,255,255,0.15)"; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(bx + pad, ty); ctx.lineTo(bx + W - pad, ty); ctx.stroke();
         ty += 6;
-        for (const e of extra) {
-            if (e.cor) { ctx.fillStyle = e.cor; ctx.fillRect(bx + pad, ty + 2, 10, 10); ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1; ctx.strokeRect(bx + pad, ty + 2, 10, 10); }
+        for (let i = 0; i < extraLen; i++) {
+            const e = linhasExtra[i];
+            if (e.resId) {
+                drawResIconCached(e.resId, bx + pad - 1, ty, 14);
+            } else if (e.cor) {
+                ctx.fillStyle = e.cor; ctx.fillRect(bx + pad, ty + 2, 10, 10);
+                ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1; ctx.strokeRect(bx + pad, ty + 2, 10, 10);
+            }
             ctx.textAlign = "left"; ctx.fillStyle = "#c8d6e5"; ctx.font = "12px 'Segoe UI', Arial";
-            ctx.fillText(e.esq, bx + pad + (e.cor ? 16 : 0), ty + 11);
+            ctx.fillText(e.esq, bx + pad + (e.resId || e.cor ? 17 : 0), ty + 11);
             ctx.textAlign = "right"; ctx.fillStyle = e.corDir || "#fff"; ctx.font = "bold 12px 'Segoe UI', Arial";
             ctx.fillText(e.dir || "", bx + W - pad, ty + 11);
             ty += 17;
@@ -455,50 +521,215 @@ function desenharCaixaDica(ptr, titulo, tag, tagCor, descricao, linhasExtra) {
     }
     ctx.restore();
 }
-// Slot genérico (mochila/hotbar e baú compartilham o mesmo desenho)
+let _splitMode = false;
+const _splitBtnRect = { x: 0, y: 0, w: 0, h: 0 };
+
+export function isSplitMode() {
+    return _splitMode;
+}
+export function resetSplitMode() {
+    _splitMode = false;
+}
+
+export function getSplitBtnRect() {
+    if (!state.inventoryOpen) return null;
+    const L = getInvLayout();
+    const centerX = canvas.width * 0.5;
+    const startX_M = centerX - (5 * (L.S + L.g)) * 0.5;
+    const gridW = 5 * (L.S + L.g) - L.g;
+    const PW = 220, margem = 14;
+    const gridEsq = startX_M - 18, gridDir = startX_M + gridW + 18;
+    const xEsq = gridEsq - margem - PW, xDir = gridDir + margem;
+    const temLaterais = xEsq >= 8 && xDir + PW <= canvas.width - 8;
+
+    if (temLaterais) {
+        const topo = L.chestOn ? (L.chestY - 34) : (L.backY - 14);
+        _splitBtnRect.x = xEsq;
+        _splitBtnRect.y = topo + 238;
+        _splitBtnRect.w = PW;
+        _splitBtnRect.h = 44;
+    } else if (isMobile) {
+        if (gridEsq >= 190) {
+            _splitBtnRect.x = 18;
+            _splitBtnRect.y = 88;
+            _splitBtnRect.w = 160;
+            _splitBtnRect.h = 52;
+        } else {
+            _splitBtnRect.x = 188;
+            _splitBtnRect.y = 18;
+            _splitBtnRect.w = 154;
+            _splitBtnRect.h = 58;
+        }
+    } else {
+        _splitBtnRect.x = 18;
+        _splitBtnRect.y = 18;
+        _splitBtnRect.w = 168;
+        _splitBtnRect.h = 44;
+    }
+    return _splitBtnRect;
+}
+
+function guardarMetadeDividida(id, qtd, bauPreferencial) {
+    if (bauPreferencial && bauPreferencial.alive) {
+        const iOrig = player.draggingSourceChestIndex;
+        if (iOrig !== null && bauPreferencial.slots[iOrig] === null) {
+            bauPreferencial.slots[iOrig] = { id, count: qtd };
+            return true;
+        }
+        const livreBau = bauPreferencial.slots.indexOf(null);
+        if (livreBau !== -1) {
+            bauPreferencial.slots[livreBau] = { id, count: qtd };
+            return true;
+        }
+    }
+    const iSrc = player.draggingSourceIndex;
+    if (iSrc !== null && player.slots[iSrc] === null) {
+        player.slots[iSrc] = { id, count: qtd };
+        return true;
+    }
+    for (let i = 7; i < player.slots.length; i++) {
+        if (player.slots[i] === null) {
+            player.slots[i] = { id, count: qtd };
+            return true;
+        }
+    }
+    for (let i = 0; i < 7; i++) {
+        if (player.slots[i] === null) {
+            player.slots[i] = { id, count: qtd };
+            return true;
+        }
+    }
+    return false;
+}
+
+export function dividirSlotMetade(zona, idx) {
+    _splitMode = false;
+    if (player.draggingItem !== null) return false;
+    const bau = state.activeChest;
+
+    if (zona === "chest") {
+        if (!bau || !bau.alive) return false;
+        if (estaOfflineMultiplayer()) {
+            hintSystem.show(t("ui.msg.connectionLost"), "alert");
+            tocarSom(SONS.erro);
+            return false;
+        }
+        const item = bau.slots[idx];
+        if (!item || item.count <= 1) { tocarSom(SONS.erro); return false; }
+        const metade = Math.floor(item.count / 2);
+        item.count -= metade;
+        player.draggingItem = { id: item.id, count: metade };
+        player.draggingSourceIndex = null;
+        player.draggingFromChest = null;
+        player.draggingSourceChestIndex = null;
+        if (bau.id) enviarBauAtualizado(bau.id, bau.slots);
+        tocarSom(SONS.selecionar);
+        return true;
+    }
+
+    const item = player.slots[idx];
+    if (!item || item.count <= 1) { tocarSom(SONS.erro); return false; }
+    const metade = Math.floor(item.count / 2);
+    item.count -= metade;
+    player.draggingItem = { id: item.id, count: metade };
+    player.draggingSourceIndex = null;
+    player.draggingFromChest = null;
+    player.draggingSourceChestIndex = null;
+    if (idx < 7) {
+        const itemAtivo = player.slots[state.activeSlot];
+        player.weapon = getWeaponIndexFromKey(itemAtivo ? itemAtivo.id : "hand");
+    }
+    sincronizarRecursosDaMochila();
+    tocarSom(SONS.selecionar);
+    return true;
+}
+
+export function acionarBotaoDividir() {
+    if (player.draggingItem !== null) {
+        _splitMode = false;
+        const hand = player.draggingItem;
+        if (hand.count <= 1) {
+            tocarSom(SONS.erro);
+            return false;
+        }
+        const bauOrigem = (player.draggingFromChest && player.draggingFromChest.alive) ? player.draggingFromChest : null;
+        if (bauOrigem && estaOfflineMultiplayer()) {
+            hintSystem.show(t("ui.msg.connectionLost"), "alert");
+            tocarSom(SONS.erro);
+            return false;
+        }
+        const metadeSlot = Math.floor(hand.count / 2);
+        if (!guardarMetadeDividida(hand.id, metadeSlot, bauOrigem)) {
+            tocarInventarioCheio();
+            hintSystem.show(t("ui.alerts.bagFull"), "alert");
+            return false;
+        }
+        hand.count -= metadeSlot;
+        player.draggingSourceIndex = null;
+        player.draggingFromChest = null;
+        player.draggingSourceChestIndex = null;
+        if (bauOrigem && bauOrigem.id) enviarBauAtualizado(bauOrigem.id, bauOrigem.slots);
+        const itemAtivo = player.slots[state.activeSlot];
+        player.weapon = getWeaponIndexFromKey(itemAtivo ? itemAtivo.id : "hand");
+        sincronizarRecursosDaMochila();
+        tocarSom(SONS.selecionar);
+        return true;
+    }
+    _splitMode = !_splitMode;
+    tocarSom(SONS.selecionar);
+    return true;
+}
+
+// Slot genérico (mochila/hotbar e baú compartilham o mesmo desenho sem gradiente/shadowBlur)
 function desenharSlotGenerico(x, y, size, item, op) {
     const r = Math.max(8, size * 0.14);
     const bau = op.estilo === "bau";
     const tier = item ? corDoTier(item.id) : null;
-    ctx.save();
-    const g = ctx.createLinearGradient(0, y, 0, y + size);
-    if (bau) {
-        g.addColorStop(0, op.hover ? "rgba(255, 225, 170, 0.28)" : "rgba(255, 225, 170, 0.15)");
-        g.addColorStop(1, "rgba(90, 60, 25, 0.35)");
-    } else {
-        g.addColorStop(0, op.hover ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.10)");
-        g.addColorStop(1, "rgba(255, 255, 255, 0.03)");
-    }
-    ctx.fillStyle = g;
-    rrect(x, y, size, size, r); ctx.fill();
+    const splitAlvo = _splitMode && item && item.count > 1 && !op.selected;
 
-    let borda = bau ? "rgba(224, 184, 114, 0.55)" : "rgba(255,255,255,0.2)";
-    let lw = 2;
-    if (tier && !op.selected) { borda = tier; lw = 2.5; }
-    if (op.gpFocus) { borda = "#f1c40f"; lw = 4; if (!isLowPerf) { ctx.shadowColor = "#f1c40f"; ctx.shadowBlur = 14; } }
-    else if (op.active) { borda = "#2ecc71"; lw = 4; if (!isLowPerf) { ctx.shadowColor = "#2ecc71"; ctx.shadowBlur = 12; } }
-    else if (op.hover && !isLowPerf) { ctx.shadowColor = "rgba(255,255,255,0.6)"; ctx.shadowBlur = 8; }
-    ctx.strokeStyle = borda; ctx.lineWidth = lw;
-    rrect(x, y, size, size, r); ctx.stroke();
-    ctx.shadowBlur = 0;
+    ctx.fillStyle = bau
+        ? (op.hover ? "rgba(86, 58, 28, 0.92)" : "rgba(48, 32, 16, 0.86)")
+        : (op.hover ? "rgba(30, 46, 66, 0.92)" : "rgba(16, 25, 38, 0.86)");
+    rrect(x, y, size, size, r);
+    ctx.fill();
+
+    // Brilho superior discreto interno sem gradiente
+    ctx.fillStyle = bau ? "rgba(255, 224, 170, 0.08)" : "rgba(255, 255, 255, 0.05)";
+    ctx.fillRect(x + r * 0.45, y + 2, size - r * 0.9, 3);
+
+    let borda = bau ? "rgba(216, 174, 108, 0.50)" : "rgba(255, 255, 255, 0.18)";
+    let lw = 1.8;
+    if (tier && !op.selected) { borda = tier; lw = 2.4; }
+    if (splitAlvo) { borda = "#00e5ff"; lw = 2.6; }
+    else if (op.hover && !op.gpFocus && !op.active) { borda = "rgba(255, 255, 255, 0.62)"; lw = 2.4; }
+    if (op.active) { borda = "#2ecc71"; lw = 3.2; }
+    if (op.gpFocus) { borda = "#f1c40f"; lw = 3.6; }
+
+    ctx.strokeStyle = borda;
+    ctx.lineWidth = lw;
+    rrect(x, y, size, size, r);
+    ctx.stroke();
 
     if (item) {
         if (op.selected) ctx.globalAlpha = 0.35;
-        drawItemPreview(ctx, x + size / 2, y + size / 2, item.id, 1.1);
+        drawCraftItemCached(item.id, x + size * 0.5, y + size * 0.5, size / 78);
         ctx.globalAlpha = 1.0;
         if (item.count > 1) {
             ctx.font = "bold 13px Arial";
-            const txt = String(item.count);
-            const w = ctx.measureText(txt).width + 10, h = 18;
+            if (item._cntVal !== item.count) {
+                item._cntVal = item.count;
+                item._cntTxt = String(item.count);
+                item._cntW = ctx.measureText(item._cntTxt).width + 10;
+            }
+            const txt = item._cntTxt, w = item._cntW, h = 18;
             const px = x + size - w - 4, py = y + size - h - 4;
-            ctx.fillStyle = op.selected ? "rgba(0,0,0,0.3)" : "rgba(0,0,0,0.62)";
+            ctx.fillStyle = op.selected ? "rgba(0,0,0,0.3)" : "rgba(8,14,22,0.78)";
             rrect(px, py, w, h, 8); ctx.fill();
-            ctx.fillStyle = op.selected ? "rgba(255,255,255,0.4)" : "#ffffff";
+            ctx.fillStyle = op.selected ? "rgba(255,255,255,0.4)" : (splitAlvo ? "#7ceeff" : "#ffffff");
             ctx.textAlign = "center"; ctx.textBaseline = "middle";
-            ctx.fillText(txt, px + w / 2, py + h / 2 + 1);
+            ctx.fillText(txt, px + w * 0.5, py + h * 0.5 + 1);
         }
     }
-    ctx.restore();
 }
 const _custosCache = new Map();
 function custosDa(key) {
@@ -510,12 +741,19 @@ function custosDa(key) {
         for (let i = 0; i < RES_INFO.length; i++) {
             const info = RES_INFO[i];
             if ((r[info.k] || 0) > 0) {
-                lista.push({ k: info.k, nome: info.nome, cor: info.cor, need: r[info.k], have: 0 });
+                lista.push({ k: info.k, nome: info.nome, cor: info.cor, need: r[info.k], have: -1, _txt: "" });
             }
         }
         _custosCache.set(key, lista);
     }
-    for (let i = 0; i < lista.length; i++) lista[i].have = player[lista[i].k] || 0;
+    for (let i = 0; i < lista.length; i++) {
+        const c = lista[i];
+        const hv = player[c.k] || 0;
+        if (c.have !== hv) {
+            c.have = hv;
+            c._txt = hv + "/" + c.need;
+        }
+    }
     return lista;
 }
 // Feedback visual do último clique no Crafting (sucesso/falha)
@@ -1335,47 +1573,58 @@ export function transferirSlotRapido(zona, idx) {
     return true;
 }
 
-// Parte do desenho do inventário: o painel do baú (título + botão Pegar Tudo + slots)
+// Parte do desenho do inventário: o painel do baú (sem gradiente por frame + suporte a Lápide/Sacola/Baú)
 function desenharPainelBau(L, startX_M, centerX) {
     const S = L.S, g = L.g;
     const btnTake = getTakeAllBtnRect();
     const px = btnTake.px;
     const pw = btnTake.pw;
+    const tipo = state.activeChest.type;
+    const ehLapide = tipo === "gravestone";
 
-    ctx.save();
-    const grad = ctx.createLinearGradient(0, L.chestY - 34, 0, L.chestY + L.chestH + 12);
-    grad.addColorStop(0, "rgba(96, 62, 28, 0.60)");
-    grad.addColorStop(1, "rgba(52, 33, 14, 0.50)");
-    ctx.fillStyle = grad;
-    ctx.strokeStyle = "#c8a165";
-    ctx.lineWidth = 2.5;
+    ctx.fillStyle = ehLapide ? "rgba(24, 30, 40, 0.88)" : "rgba(40, 26, 13, 0.86)";
+    ctx.strokeStyle = ehLapide ? "#95a5a6" : "#c8a165";
+    ctx.lineWidth = 2;
     rrect(px, L.chestY - 34, pw, L.chestH + 46, 14);
     ctx.fill();
     ctx.stroke();
 
+    // Faixa sutil no topo do cabeçalho
+    ctx.fillStyle = ehLapide ? "#95a5a6" : "#c8a165";
+    ctx.fillRect(px + 14, L.chestY - 32, pw - 28, 2.5);
+
     const titleX = pw < 440 ? centerX - btnTake.w * 0.32 : centerX + 10;
     ctx.textAlign = "center";
-    ctx.fillStyle = state.activeChest.type === "gravestone" ? "#dfe6e9" : "#e0b872";
-    ctx.font = pw < 440 ? "bold 15px 'Arial Black', Arial" : "bold 20px 'Arial Black', Arial";
-    const tituloContainer = state.activeChest.type === "gravestone"
-        ? `${t("ui.container.gravestone")} · ${(state.activeChest.ownerName || "R.I.P").toUpperCase()}`
-        : (state.activeChest.type === "loot_bag" ? t("ui.container.lootBag") : t("ui.container.chest"));
-    ctx.fillText(tituloContainer, titleX, L.chestY - 10, pw - btnTake.w - 48);
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = ehLapide ? "#dfe6e9" : "#e0b872";
+    ctx.font = pw < 440 ? "bold 15px 'Arial Black', Arial" : "bold 19px 'Arial Black', Arial";
+    let tituloContainer;
+    if (ehLapide) {
+        if (state.activeChest._lapTitle !== state.activeChest.ownerName) {
+            state.activeChest._lapTitle = state.activeChest.ownerName;
+            state.activeChest._lapStr = t("ui.container.gravestone") + " · " + String(state.activeChest.ownerName || "R.I.P").toUpperCase();
+        }
+        tituloContainer = state.activeChest._lapStr;
+    } else {
+        tituloContainer = tipo === "loot_bag" ? t("ui.container.lootBag") : t("ui.container.chest");
+    }
+    const maxTitleW = pw - btnTake.w - 52;
+    ctx.fillText(tituloContainer, titleX, L.chestY - 10, maxTitleW);
 
     // Ícone do container aberto no cabeçalho
-    const twCont = Math.min(pw - btnTake.w - 48, ctx.measureText(tituloContainer).width);
+    const twCont = Math.min(maxTitleW, ctx.measureText(tituloContainer).width);
     ctx.save();
-    ctx.translate(titleX - twCont / 2 - 14, L.chestY - 16);
+    ctx.translate(titleX - twCont * 0.5 - 14, L.chestY - 16);
     ctx.scale(0.62, 0.62);
-    if (state.activeChest.type === "gravestone") desenharLapide(ctx);
-    else if (state.activeChest.type === "loot_bag") desenharSacola(ctx);
+    if (ehLapide) desenharLapide(ctx);
+    else if (tipo === "loot_bag") desenharSacola(ctx);
     else desenharBau(ctx, 1);
     ctx.restore();
 
     // Botão PEGAR TUDO
     const pBtn = ponteiro();
-    const hoverTake = pBtn.x >= btnTake.x && pBtn.x <= btnTake.x + btnTake.w && pBtn.y >= btnTake.y && pBtn.y <= btnTake.y + btnTake.h;
-    ctx.fillStyle = hoverTake ? "#2ecc71" : "rgba(46, 204, 113, 0.25)";
+    const hoverTake = !gpFocus.ativo && pBtn.x >= btnTake.x && pBtn.x <= btnTake.x + btnTake.w && pBtn.y >= btnTake.y && pBtn.y <= btnTake.y + btnTake.h;
+    ctx.fillStyle = hoverTake ? "#2ecc71" : "rgba(46, 204, 113, 0.24)";
     ctx.strokeStyle = "#2ecc71";
     ctx.lineWidth = 1.6;
     rrect(btnTake.x, btnTake.y, btnTake.w, btnTake.h, 7);
@@ -1384,7 +1633,13 @@ function desenharPainelBau(L, startX_M, centerX) {
     ctx.font = "bold 11px 'Segoe UI', Arial";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(t("ui.container.takeAll"), btnTake.x + btnTake.w / 2, btnTake.y + btnTake.h / 2 + 0.5);
+    ctx.fillText(t("ui.container.takeAll"), btnTake.x + btnTake.w * 0.5, btnTake.y + btnTake.h * 0.5 + 0.5);
+    if (gpFocus.ativo) {
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#f1c40f";
+        ctx.font = "bold 9px 'Segoe UI', Arial";
+        ctx.fillText("R1", btnTake.x - 5, btnTake.y + btnTake.h * 0.5 + 0.5);
+    }
     ctx.textBaseline = "alphabetic";
 
     const totalSlots = L.chestLen || 10;
@@ -1394,10 +1649,10 @@ function desenharPainelBau(L, startX_M, centerX) {
         desenharCaixaSlotBau(x, y, S, i);
     }
 
+    ctx.textAlign = "center";
     ctx.fillStyle = "#2ecc71";
-    ctx.font = "bold 18px 'Arial Black', Arial";
+    ctx.font = "bold 17px 'Arial Black', Arial";
     ctx.fillText(t("ui.inventory.title"), centerX, L.backLabelY);
-    ctx.restore();
 }
 // ===========================================================================
 
@@ -1449,48 +1704,64 @@ function drawCursorGamepad() {
     ctx.fillText(txt, canvas.width / 2, by + h / 2 + 1);
     ctx.restore();
 }
-// Painel lateral (cartão de vidro com título) usado no Inventário
+const _invStatV = new Int32Array(4).fill(-1);
+const _invStatM = new Int32Array(4).fill(-1);
+const _invStatTxt = ["0 / 100", "0 / 100", "0 / 100", "0 / 100"];
+const _invResV = new Int32Array(RES_INFO.length).fill(-1);
+const _invResTxt = new Array(RES_INFO.length).fill("0");
+const _invSpaceCache = { lang: null, usados: -1, txt: "" };
+const _invTipExtraPool = [{ resId: null, cor: null, esq: "", dir: "", corDir: "" }];
+const _invTipExtraView = [];
+const _invTipPtr = { x: 0, y: 0 };
+
+// Painel lateral (cartão limpo sem gradiente por frame) usado no Inventário
 function painelLateral(x, y, w, h, titulo, cor) {
-    ctx.save();
-    const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, "rgba(18, 30, 46, 0.68)");
-    g.addColorStop(1, "rgba(10, 18, 28, 0.70)");
-    ctx.fillStyle = g;
+    ctx.fillStyle = "rgba(12, 20, 32, 0.86)";
     rrect(x, y, w, h, 14); ctx.fill();
-    ctx.strokeStyle = cor; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = cor; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.fillRect(x + 2, y + 2, w - 4, 34);
     ctx.fillStyle = cor;
     ctx.fillRect(x + 14, y + 36, w - 28, 2);
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.font = "bold 14px 'Arial Black', Arial";
-    ctx.fillText(titulo, x + 14, y + 26);
-    ctx.restore();
+    ctx.fillText(titulo, x + 14, y + 25);
 }
+
+function desenharStatLateral(xEsq, PW, topo, nome, cor, v, m, idx) {
+    const yy = topo + 54 + idx * 44;
+    const rv = Math.round(v || 0);
+    const rm = Math.round(m || 100);
+    if (_invStatV[idx] !== rv || _invStatM[idx] !== rm) {
+        _invStatV[idx] = rv;
+        _invStatM[idx] = rm;
+        _invStatTxt[idx] = rv + " / " + rm;
+    }
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left"; ctx.fillStyle = "#c8d6e5"; ctx.font = "bold 11px 'Segoe UI', Arial";
+    ctx.fillText(nome, xEsq + 14, yy + 8);
+    ctx.textAlign = "right"; ctx.fillStyle = "#fff";
+    ctx.fillText(_invStatTxt[idx], xEsq + PW - 14, yy + 8);
+    const extraS = (idx === 1 && (v || 0) > m) ? ((v || 0) - m) / 50 : 0;
+    barraStatus(xEsq + 14, yy + 14, PW - 28, 12, (v || 0) / m, cor, extraS);
+}
+
 function desenharPaineisLaterais(L, startX_M, gridW, topo) {
     const PW = 220, margem = 14;
     const gridEsq = startX_M - 18, gridDir = startX_M + gridW + 18;
     const xEsq = gridEsq - margem - PW, xDir = gridDir + margem;
-    if (xEsq < 8 || xDir + PW > canvas.width - 8) return; // sem espaço: só a grade
+    if (xEsq < 8 || xDir + PW > canvas.width - 8) return false;
 
     // ---- Esquerda: sobrevivência ----
     const tempVal = Math.max(0, Math.min(100, player.temp || 0));
     const corTemp = tempVal < 40 ? "#74b9ff" : (tempVal < 70 ? "#55efc4" : (tempVal < 88 ? "#fdcb6e" : "#ff7675"));
-    painelLateral(xEsq, topo, PW, 48 + 4 * 44, t("ui.inventory.survival"), "#2ecc71");
-    const desenharStat = (nome, cor, v, m, idx) => {
-        const yy = topo + 54 + idx * 44;
-        ctx.textBaseline = "alphabetic";
-        ctx.textAlign = "left"; ctx.fillStyle = "#c8d6e5"; ctx.font = "bold 11px 'Segoe UI', Arial";
-        ctx.fillText(nome, xEsq + 14, yy + 8);
-        ctx.textAlign = "right"; ctx.fillStyle = "#fff";
-        ctx.fillText(Math.round(v || 0) + " / " + Math.round(m), xEsq + PW - 14, yy + 8);
-        const extraS = (idx === 1 && (v || 0) > m) ? ((v || 0) - m) / 50 : 0;
-        barraStatus(xEsq + 14, yy + 14, PW - 28, 12, (v || 0) / m, cor, extraS);
-    };
-    desenharStat(t("ui.hud.health"), "#e74c3c", player.hp, player.maxHp || 100, 0);
-    desenharStat(t("ui.hud.hunger"), "#ff9800", player.food, player.maxFood || 100, 1);
-    desenharStat(t("ui.hud.stamina"), player.exhausted ? "#95a5a6" : "#f1c40f", player.stamina, player.maxStamina || 100, 2);
-    desenharStat(t("ui.hud.temperature"), corTemp, tempVal, 100, 3);
+    painelLateral(xEsq, topo, PW, 224, t("ui.inventory.survival"), "#2ecc71");
+    desenharStatLateral(xEsq, PW, topo, t("ui.hud.health"), "#e74c3c", player.hp, player.maxHp || 100, 0);
+    desenharStatLateral(xEsq, PW, topo, t("ui.hud.hunger"), "#ff9800", player.food, player.maxFood || 100, 1);
+    desenharStatLateral(xEsq, PW, topo, t("ui.hud.stamina"), player.exhausted ? "#95a5a6" : "#f1c40f", player.stamina, player.maxStamina || 100, 2);
+    desenharStatLateral(xEsq, PW, topo, t("ui.hud.temperature"), corTemp, tempVal, 100, 3);
 
-    // ---- Direita: recursos ----
+    // ---- Direita: recursos com ícones cacheados ----
     const hD = 48 + RES_INFO.length * 34 + 6;
     painelLateral(xDir, topo, PW, hD, t("ui.inventory.resources"), "#f1c40f");
     for (let i = 0; i < RES_INFO.length; i++) {
@@ -1499,34 +1770,126 @@ function desenharPaineisLaterais(L, startX_M, gridW, topo) {
         const n = player[r.k] || 0;
         const porSlot = r.k === "feather" ? (LIMITES.penas || 100) : (LIMITES.recursos || 50);
         const fracaoSlot = n === 0 ? 0 : (((n - 1) % porSlot) + 1) / porSlot;
-        ctx.fillStyle = r.cor;
-        rrect(xDir + 14, yy + 2, 16, 16, 4); ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+        drawResIconCached(r.k, xDir + 13, yy, 18);
         ctx.textBaseline = "alphabetic";
         ctx.textAlign = "left"; ctx.fillStyle = "#dfe9f3"; ctx.font = "bold 13px 'Segoe UI', Arial";
-        const nomeRec = t("items." + r.k) !== ("items." + r.k) ? t("items." + r.k) : r.nome;
-        ctx.fillText(nomeRec, xDir + 38, yy + 15);
+        const nKey = "items." + r.k;
+        const nTrad = t(nKey);
+        ctx.fillText(nTrad !== nKey ? nTrad : r.nome, xDir + 38, yy + 14);
+        if (_invResV[i] !== n) {
+            _invResV[i] = n;
+            _invResTxt[i] = String(n);
+        }
         ctx.textAlign = "right"; ctx.fillStyle = n > 0 ? "#fff" : "#7f8c8d";
-        ctx.fillText(String(n), xDir + PW - 14, yy + 15);
-        barraStatus(xDir + 38, yy + 21, PW - 52, 5, fracaoSlot, r.cor);
+        ctx.fillText(_invResTxt[i], xDir + PW - 14, yy + 14);
+        barraStatus(xDir + 38, yy + 20, PW - 52, 5, fracaoSlot, r.cor);
     }
+    return true;
+}
+
+function desenharBotaoDividir(ptr) {
+    const sb = getSplitBtnRect();
+    if (!sb) return;
+    const itemMao = player.draggingItem;
+    const podeDividirMao = Boolean(itemMao && itemMao.count > 1);
+    const desabilitado = Boolean(itemMao && !podeDividirMao);
+    const gpFocado = gpFocus.ativo && gpFocus.invZone === "split";
+    const hover = gpFocado || (!gpFocus.ativo && ptr.x >= sb.x && ptr.x <= sb.x + sb.w && ptr.y >= sb.y && ptr.y <= sb.y + sb.h);
+
+    let bg = hover ? "rgba(26, 56, 78, 0.94)" : "rgba(14, 28, 44, 0.88)";
+    let borda = hover ? "#00e5ff" : "rgba(0, 229, 255, 0.55)";
+    let corTxt = "#dff8ff";
+
+    if (_splitMode) {
+        bg = "rgba(0, 128, 152, 0.90)";
+        borda = "#7ceeff";
+        corTxt = "#ffffff";
+    } else if (desabilitado) {
+        bg = "rgba(20, 24, 30, 0.72)";
+        borda = "rgba(255, 255, 255, 0.16)";
+        corTxt = "#6e7c8c";
+    }
+    if (gpFocado) {
+        borda = "#f1c40f";
+    }
+
+    ctx.fillStyle = bg;
+    rrect(sb.x, sb.y, sb.w, sb.h, 11);
+    ctx.fill();
+    ctx.strokeStyle = borda;
+    ctx.lineWidth = gpFocado ? 3.2 : (_splitMode ? 2.4 : 1.8);
+    ctx.stroke();
+
+    // Ícone vetorial de dividir (duas metades com seta/linha divisória)
+    const ix = sb.x + 18, iy = sb.y + sb.h * 0.5;
+    ctx.fillStyle = desabilitado ? "#6e7c8c" : "#00e5ff";
+    ctx.fillRect(ix - 8, iy - 6, 6, 12);
+    ctx.fillRect(ix + 2, iy - 6, 6, 12);
+    ctx.strokeStyle = desabilitado ? "#4a5562" : "#ffffff";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(ix, iy - 9);
+    ctx.lineTo(ix, iy + 9);
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = corTxt;
+    const lbl = _splitMode ? t("ui.inventory.splitPicking") : t("ui.inventory.splitHalf");
+    ctx.font = _splitMode ? "bold 11px 'Segoe UI', Arial" : "bold 13px 'Segoe UI', Arial";
+    ctx.fillText(lbl, sb.x + sb.w * 0.5 + 10, iy + 0.5, sb.w - 36);
+
+    if (gpFocus.ativo) {
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#f1c40f";
+        ctx.font = "bold 10px 'Segoe UI', Arial";
+        ctx.fillText("L1", sb.x + sb.w - 8, iy + 0.5);
+    }
+
+    // Cartão compacto do item atualmente segurado (útil em mobile, gamepad e PC)
+    if (itemMao) {
+        const cx = sb.x, cy = sb.y + sb.h + 10, cw = sb.w, ch = 56;
+        if (cy + ch < canvas.height - 108) {
+            ctx.fillStyle = "rgba(12, 20, 32, 0.88)";
+            rrect(cx, cy, cw, ch, 11); ctx.fill();
+            ctx.strokeStyle = "#f1c40f"; ctx.lineWidth = 1.6; ctx.stroke();
+            drawCraftItemCached(itemMao.id, cx + 28, cy + ch * 0.5, 0.62);
+            ctx.textAlign = "left";
+            ctx.textBaseline = "alphabetic";
+            ctx.fillStyle = "#f1c40f";
+            ctx.font = "bold 10px 'Segoe UI', Arial";
+            ctx.fillText(t("ui.inventory.holding"), cx + 52, cy + 19);
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 12px 'Segoe UI', Arial";
+            const nomeMao = nomeDoItem(itemMao.id);
+            ctx.fillText(nomeMao, cx + 52, cy + 37, cw - 60);
+            if (itemMao.count > 1) {
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#2ecc71";
+                ctx.font = "bold 13px Arial";
+                ctx.fillText("x" + itemMao.count, cx + cw - 10, cy + 20);
+            }
+        }
+    }
+    ctx.textBaseline = "alphabetic";
 }
 
 export function drawFullscreenInventory() {
     if (!state.inventoryOpen) return;
     const ptr = ponteiro();
+    const langAtual = getLanguage();
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     fundoDeMenu();
 
-    const centerX = canvas.width / 2;
+    const centerX = canvas.width * 0.5;
     const isWindowed = canvas.height < 750;
-    const L = getInvLayout(); // com baú aberto o layout muda (baú em cima, inventário embaixo)
+    const L = getInvLayout();
     const slotSize = L.S;
     const gap = L.g;
     const gridStartY = L.backY;
-    const startX_M = centerX - (5 * (slotSize + gap)) / 2;
+    const startX_M = centerX - (5 * (slotSize + gap)) * 0.5;
     const gridW = 5 * (slotSize + gap) - gap;
 
     // TÍTULO
@@ -1537,11 +1900,9 @@ export function drawFullscreenInventory() {
     // Moldura da grade principal (4x5 - slots 7 ao 26)
     const topoPainel = L.chestOn ? gridStartY - 8 : gridStartY - 14;
     const altPainel = 4 * (slotSize + gap) - gap + (L.chestOn ? 8 : 14) + 12;
-    ctx.save();
-    ctx.fillStyle = "rgba(10, 18, 30, 0.58)";
+    ctx.fillStyle = "rgba(12, 20, 32, 0.78)";
     rrect(startX_M - 16, topoPainel, gridW + 32, altPainel, 16); ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.lineWidth = 2; ctx.stroke();
-    ctx.restore();
+    ctx.strokeStyle = "rgba(255,255,255,0.16)"; ctx.lineWidth = 1.8; ctx.stroke();
 
     // Grade (slots 7 ao 26)
     for (let i = 0; i < 20; i++) {
@@ -1551,69 +1912,76 @@ export function drawFullscreenInventory() {
         desenharCaixaSlot(x, y, slotSize, idx);
     }
 
-    // Contador de espaço usado na grade
+    // Contador de espaço usado na grade (Zero string por frame)
     {
         let usados = 0;
         for (let i = 7; i < 27; i++) if (player.slots[i]) usados++;
         const yc = topoPainel + altPainel + 16;
         if (yc < canvas.height - 112) {
-            ctx.save();
+            if (_invSpaceCache.lang !== langAtual || _invSpaceCache.usados !== usados) {
+                _invSpaceCache.lang = langAtual;
+                _invSpaceCache.usados = usados;
+                _invSpaceCache.txt = t("ui.inventory.space") + ": " + usados + " / 20";
+            }
             ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
             ctx.font = "bold 12px 'Segoe UI', Arial";
             ctx.fillStyle = usados >= 20 ? "#ff6b6b" : "#9fb3c8";
-            ctx.fillText(`${t("ui.inventory.space")}: ${usados} / 20`, startX_M + gridW + 16, yc);
+            ctx.fillText(_invSpaceCache.txt, startX_M + gridW + 16, yc);
             ctx.textAlign = "left"; ctx.fillStyle = "#6f8296";
             ctx.fillText(t("ui.inventory.closeKey"), startX_M - 16, yc);
-            ctx.restore();
         }
     }
 
-    // 📦 Painel do baú (10 slots em 2 linhas de 5)
+    // Painel do baú / sacola / lápide
     if (L.chestOn) desenharPainelBau(L, startX_M, centerX);
 
-    // Painéis laterais (status do jogador + recursos), quando a tela comporta
+    // Painéis laterais (status do jogador + recursos)
     desenharPaineisLaterais(L, startX_M, gridW, L.chestOn ? L.chestY - 34 : topoPainel);
+
+    // Botão DIVIDIR 1/2
+    desenharBotaoDividir(ptr);
 
     const hbInv = getHotbarLayout();
     const hotY = hbInv.y;
     if (hotY - 8 > topoPainel + altPainel + 6) {
-        ctx.save();
         ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
         ctx.fillStyle = "#9fb3c8"; ctx.font = "bold 12px 'Segoe UI', Arial";
         ctx.fillText(t("ui.inventory.hotbar"), centerX, hotY - 8);
-        ctx.restore();
     }
 
-    // Centro do slot focado no Gamepad (para preview do item carregado e dica flutuante)
+    // Centro do slot focado no Gamepad
     let gpFocusPtr = null;
     if (gpFocus.ativo) {
         if (gpFocus.invZone === "drop") {
             gpFocusPtr = { x: canvas.width - 107, y: 47 };
+        } else if (gpFocus.invZone === "split") {
+            const sb = getSplitBtnRect();
+            if (sb) gpFocusPtr = { x: sb.x + sb.w * 0.5, y: sb.y + sb.h * 0.5 };
         } else if (gpFocus.invZone === "chest" && L.chestOn) {
             const ci = gpFocus.invIndex;
             gpFocusPtr = {
-                x: startX_M + (ci % 5) * (slotSize + gap) + slotSize / 2,
-                y: L.chestY + Math.floor(ci / 5) * (slotSize + gap) + slotSize / 2
+                x: startX_M + (ci % 5) * (slotSize + gap) + slotSize * 0.5,
+                y: L.chestY + Math.floor(ci / 5) * (slotSize + gap) + slotSize * 0.5
             };
         } else if (gpFocus.invZone === "bag") {
             const bi = gpFocus.invIndex - 7;
             gpFocusPtr = {
-                x: startX_M + (bi % 5) * (slotSize + gap) + slotSize / 2,
-                y: gridStartY + Math.floor(bi / 5) * (slotSize + gap) + slotSize / 2
+                x: startX_M + (bi % 5) * (slotSize + gap) + slotSize * 0.5,
+                y: gridStartY + Math.floor(bi / 5) * (slotSize + gap) + slotSize * 0.5
             };
         } else if (gpFocus.invZone === "hotbar") {
             gpFocusPtr = {
-                x: hbInv.startX + gpFocus.invIndex * (hbInv.slotSize + hbInv.gap) + hbInv.slotSize / 2,
-                y: hbInv.y + hbInv.slotSize / 2
+                x: hbInv.startX + gpFocus.invIndex * (hbInv.slotSize + hbInv.gap) + hbInv.slotSize * 0.5,
+                y: hbInv.y + hbInv.slotSize * 0.5
             };
         }
     }
 
-    // Item sendo arrastado (acompanha mouse no PC ou o slot focado no Gamepad)
+    // Item sendo arrastado com ícone cacheado
     if (player.draggingItem && (!isMobile || gpFocus.ativo)) {
         const dragP = gpFocusPtr || ptr;
-        ctx.globalAlpha = 0.85;
-        drawItemPreview(ctx, dragP.x, dragP.y - (gpFocusPtr ? 14 : 0), player.draggingItem.id, 1.2);
+        ctx.globalAlpha = 0.88;
+        drawCraftItemCached(player.draggingItem.id, dragP.x, dragP.y - (gpFocusPtr ? 14 : 0), 1.08);
         ctx.globalAlpha = 1.0;
     }
 
@@ -1621,7 +1989,6 @@ export function drawFullscreenInventory() {
 
     if (player.draggingItem) {
         const dropFocado = gpFocus.ativo && gpFocus.invZone === "drop";
-        ctx.save();
         ctx.fillStyle = "#e67e22";
         rrect(canvas.width - 196, 18, 178, 58, 14); ctx.fill();
         ctx.strokeStyle = dropFocado ? "#f1c40f" : "rgba(255,255,255,0.8)";
@@ -1629,17 +1996,18 @@ export function drawFullscreenInventory() {
         ctx.stroke();
         ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(t("ui.mobile.dropGround"), canvas.width - 107, 47);
-        ctx.restore();
     }
 
-    // --- DICA DO ITEM (PC ou Gamepad na TV) ---
+    // --- DICA DO ITEM (Zero GC) ---
     if (!isMobile || gpFocus.ativo) {
         let itemHover = null;
-        let dicaPtr = ptr;
         if (gpFocus.ativo) {
             if (gpFocus.invZone === "chest" && L.chestOn) itemHover = state.activeChest.slots[gpFocus.invIndex];
             else if (gpFocus.invZone === "bag" || gpFocus.invZone === "hotbar") itemHover = player.slots[gpFocus.invIndex];
-            if (gpFocusPtr) dicaPtr = { x: gpFocusPtr.x + 18, y: gpFocusPtr.y - 12 };
+            if (gpFocusPtr) {
+                _invTipPtr.x = gpFocusPtr.x + 18;
+                _invTipPtr.y = gpFocusPtr.y - 12;
+            }
         } else {
             for (let i = 0; i < 27; i++) {
                 let sx, sy, ss;
@@ -1667,11 +2035,22 @@ export function drawFullscreenInventory() {
             const catKey = categoriaDe(itemHover.id);
             const cat = CATEGORIAS[catKey];
             const catNome = t("ui.category." + catKey) || cat.nome;
-            const extra = [];
-            if (itemHover.count > 1 || max > 1) extra.push({ esq: t("ui.inventory.quantity"), dir: itemHover.count + (max > 1 ? " / " + max : "") });
+            _invTipExtraView.length = 0;
+            if (itemHover.count > 1 || max > 1) {
+                const row = _invTipExtraPool[0];
+                row.resId = null; row.cor = null;
+                row.esq = t("ui.inventory.quantity");
+                if (row._cnt !== itemHover.count || row._max !== max) {
+                    row._cnt = itemHover.count;
+                    row._max = max;
+                    row.dir = max > 1 ? (itemHover.count + " / " + max) : String(itemHover.count);
+                }
+                row.corDir = "#ffffff";
+                _invTipExtraView.push(row);
+            }
             const descTrad = t("descriptions." + itemHover.id);
             const descFinal = descTrad !== ("descriptions." + itemHover.id) ? descTrad : (DESCRICOES[itemHover.id] || "");
-            desenharCaixaDica(dicaPtr, nomeDoItem(itemHover.id), recipes[itemHover.id] ? catNome : "", tier || cat.cor, descFinal, extra);
+            desenharCaixaDica(gpFocus.ativo ? _invTipPtr : ptr, nomeDoItem(itemHover.id), recipes[itemHover.id] ? catNome : "", tier || cat.cor, descFinal, _invTipExtraView);
         }
     }
     drawCursorGamepad();
@@ -1687,15 +2066,19 @@ function desenharCaixaSlot(x, y, size, index) {
     const active = (index === state.activeSlot && index < 7);
     desenharSlotGenerico(x, y, size, item, { estilo: "mochila", hover, gpFocus: gpFocado, active, selected: isSelected });
 }
-export function getCraftItemPos(index) {
-    const isWindowed = canvas.height < 750;
-    const startY = isMobile ? 84 : (isWindowed ? 102 : 122);
-    const total = getDisplayRecipes().length;
-    const rows = Math.max(1, Math.ceil(total / UI_CRAFT.cols));
+const _craftMetrics = { startY: 122, cardW: 220, cardH: 110, gap: 15, s: 1, margemEsq: 0, totalMenuWidth: 925, tabY: 76, tabH: 34, titleY: 60, isWindowed: false };
+const _craftPosPool = Array.from({ length: 12 }, () => ({ x: 0, y: 0, w: 0, h: 0, s: 1 }));
+const _craftTabRects = Array.from({ length: 4 }, () => ({ x: 0, y: 0, w: 0, h: 0 }));
+
+function getCraftMetrics() {
+    const cw = canvas.width, ch = canvas.height;
+    const isWindowed = ch < 750;
+    const startY = isMobile ? 120 : (isWindowed ? 102 : 124);
+    const rows = 3;
     const folgaBaixo = isMobile ? 76 : 152;
     const folgaDir = isMobile ? 132 : 160;
-    const alturaDisp = Math.max(240, canvas.height - startY - folgaBaixo);
-    const larguraDisp = Math.max(360, canvas.width - folgaDir - 28);
+    const alturaDisp = Math.max(240, ch - startY - folgaBaixo);
+    const larguraDisp = Math.max(360, cw - folgaDir - 28);
     const alturaBase = rows * UI_CRAFT.cardH + (rows - 1) * UI_CRAFT.gap;
     const larguraBase = UI_CRAFT.cols * UI_CRAFT.cardW + (UI_CRAFT.cols - 1) * UI_CRAFT.gap;
     let scale = Math.min(
@@ -1709,42 +2092,78 @@ export function getCraftItemPos(index) {
     const cardW = UI_CRAFT.cardW * scale;
     const cardH = UI_CRAFT.cardH * scale;
     const gap = UI_CRAFT.gap * scale;
-
     const totalMenuWidth = (UI_CRAFT.cols * (cardW + gap)) - gap;
-    const margemEsq = isMobile ? Math.max(14, (canvas.width - 116 - totalMenuWidth) / 2) : (canvas.width - totalMenuWidth) / 2;
+    const margemEsq = isMobile ? Math.max(14, (cw - 116 - totalMenuWidth) / 2) : (cw - totalMenuWidth) / 2;
 
+    _craftMetrics.isWindowed = isWindowed;
+    _craftMetrics.startY = startY;
+    _craftMetrics.cardW = cardW;
+    _craftMetrics.cardH = cardH;
+    _craftMetrics.gap = gap;
+    _craftMetrics.s = scale;
+    _craftMetrics.margemEsq = margemEsq;
+    _craftMetrics.totalMenuWidth = totalMenuWidth;
+    _craftMetrics.titleY = isMobile ? 46 : (isWindowed ? 44 : 58);
+    _craftMetrics.tabH = isMobile ? 30 : (isWindowed ? 31 : 35);
+    _craftMetrics.tabY = isMobile ? 82 : (isWindowed ? 59 : 76);
+
+    const totalPages = CRAFT_PAGE_RECIPES.length;
+    const tabGap = Math.max(6, Math.round(8 * scale));
+    const tabW = (totalMenuWidth - tabGap * (totalPages - 1)) / totalPages;
+    for (let p = 0; p < totalPages; p++) {
+        const tr = _craftTabRects[p];
+        tr.x = margemEsq + p * (tabW + tabGap);
+        tr.y = _craftMetrics.tabY;
+        tr.w = tabW;
+        tr.h = _craftMetrics.tabH;
+    }
+    return _craftMetrics;
+}
+
+export function getCraftItemPos(index) {
+    const m = getCraftMetrics();
     const col = index % UI_CRAFT.cols;
     const row = Math.floor(index / UI_CRAFT.cols);
-
-    return {
-        x: margemEsq + col * (cardW + gap),
-        y: startY + row * (cardH + gap),
-        w: cardW,
-        h: cardH,
-        s: scale
-    };
+    const out = _craftPosPool[index] || { x: 0, y: 0, w: 0, h: 0, s: 1 };
+    out.x = m.margemEsq + col * (m.cardW + m.gap);
+    out.y = m.startY + row * (m.cardH + m.gap);
+    out.w = m.cardW;
+    out.h = m.cardH;
+    out.s = m.s;
+    return out;
 }
 export function checkCraftClick(mx, my) {
     if (!state.craftingOpen) return;
     getAudioContext();
+    getCraftMetrics();
+
+    const totalPages = getCraftTotalPages();
+    for (let p = 0; p < totalPages; p++) {
+        const tr = _craftTabRects[p];
+        if (mx >= tr.x && mx <= tr.x + tr.w && my >= tr.y && my <= tr.y + tr.h) {
+            if (state.craftPage !== p) {
+                state.craftPage = p;
+                gpFocus.craftIdx = 0;
+                tocarSom(SONS.selecionar);
+            }
+            return;
+        }
+    }
 
     // Clique na seta de mudar de pagina ajustado para Mobile e PC
     const arrowX = canvas.width - (isMobile ? 58 : 80);
     const arrowY = canvas.height / 2;
     const arrowRadius = isMobile ? 60 : 45;
-    
-    const totalPages = getCraftTotalPages();
     if (Math.hypot(mx - arrowX, my - arrowY) <= arrowRadius) {
         state.craftPage = (state.craftPage + 1) % totalPages;
+        gpFocus.craftIdx = 0;
         tocarSom(SONS.selecionar);
         return;
     }
-    
-    const displayKeys = getDisplayRecipes();
 
+    const displayKeys = getDisplayRecipes();
     for (let i = 0; i < displayKeys.length; i++) {
         const pos = getCraftItemPos(i);
-
         if (mx >= pos.x && mx <= pos.x + pos.w && my >= pos.y && my <= pos.y + pos.h) {
             tryCraft(displayKeys[i]);
             return;
@@ -1822,7 +2241,7 @@ export function tryCraft(id) {
 }
 export function devolverItemArrastado() {
     if (player.draggingItem !== null) {
-        // 📦 Item que veio de um baú volta para o baú (slot de origem, ou qualquer slot livre dele)
+        // Item que veio de um baú volta para o baú (slot de origem, ou qualquer slot livre dele)
         if (player.draggingFromChest && player.draggingFromChest.alive) {
             const bauOrigem = player.draggingFromChest;
             const iOrigem = player.draggingSourceChestIndex;
@@ -1839,8 +2258,15 @@ export function devolverItemArrastado() {
         else if (player.draggingSourceIndex !== null && player.slots[player.draggingSourceIndex] === null) {
             player.slots[player.draggingSourceIndex] = player.draggingItem;
         } else {
-            // Se o slot foi ocupado por uma troca, guarda no primeiro slot livre da mochila:
-            adicionarAoInventario(player.draggingItem.id, player.draggingItem.count);
+            // Guarda na mochila (ou devolve ao baú aberto caso tenha sido dividido e a mochila esteja lotada):
+            const sobrou = !adicionarAoInventario(player.draggingItem.id, player.draggingItem.count);
+            if (sobrou && state.activeChest && state.activeChest.alive) {
+                const livre = state.activeChest.slots.indexOf(null);
+                if (livre !== -1) {
+                    state.activeChest.slots[livre] = player.draggingItem;
+                    if (state.activeChest.id) enviarBauAtualizado(state.activeChest.id, state.activeChest.slots);
+                }
+            }
         }
         player.draggingItem = null;
         player.draggingSourceIndex = null;
@@ -1915,6 +2341,7 @@ export function handleSlotMovement(index) {
 export function fecharInventario() {
     const bauFechado = state.activeChest;
     const tinhaBau = Boolean(bauFechado && bauFechado.type === "chest");
+    _splitMode = false;
     if (state.inventoryOpen) {
         devolverItemArrastado();
         state.inventoryOpen = false;
@@ -1924,30 +2351,101 @@ export function fecharInventario() {
     if (tinhaBau) tocarSom(SONS.bau_fechar);
 }
 const _craftNomeCache = new Map();
+const _craftTabTxtCache = Array.from({ length: 4 }, () => ({ lang: null, mob: null, w: 0, txt: "", fs: 12 }));
+const _craftStatusCache = { lang: null, pronta: "", falta: "", gratis: "", wPronta: 0, wFalta: 0 };
+const _craftResBarVal = new Int32Array(RES_INFO.length).fill(-1);
+const _craftResBarTxt = new Array(RES_INFO.length).fill("0");
+const _craftTipExtraPool = Array.from({ length: 12 }, () => ({ resId: null, cor: null, esq: "", dir: "", corDir: "" }));
+const _craftTipExtraView = [];
+const _craftTipPtr = { x: 0, y: 0 };
+
 export function drawCraftingMenu() {
     if (!state.craftingOpen) return;
     const agora = Date.now();
     const langAtual = getLanguage();
     const ptr = ponteiro();
-    const isWindowed = canvas.height < 750;
+    const m = getCraftMetrics();
+    const isWindowed = m.isWindowed;
+    const totalPages = getCraftTotalPages();
+
+    if (_craftStatusCache.lang !== langAtual) {
+        _craftStatusCache.lang = langAtual;
+        _craftStatusCache.pronta = t("ui.craft.ready");
+        _craftStatusCache.falta = t("ui.craft.missing");
+        _craftStatusCache.gratis = t("ui.craft.free");
+        ctx.font = "bold 9px 'Segoe UI', Arial";
+        _craftStatusCache.wPronta = ctx.measureText(_craftStatusCache.pronta).width;
+        _craftStatusCache.wFalta = ctx.measureText(_craftStatusCache.falta).width;
+    }
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     fundoDeMenu();
 
-    const totalPages = getCraftTotalPages();
-    const acaoHint = isMobile ? t("ui.craft.tapHint") : t("ui.craft.clickHint");
-    const subTituloCraft = `${nomeDaPagina()} · ${t("ui.craft.page")} ${state.craftPage + 1} ${t("ui.craft.of")} ${totalPages} · ${acaoHint}`;
-    tituloDeMenu(t("ui.craft.title"), subTituloCraft, isWindowed);
+    // Título limpo (sem shadowBlur)
+    const titleX = (isMobile && canvas.width < 860) ? (184 + (canvas.width - 184) * 0.5) : canvas.width * 0.5;
+    const titleFs = isMobile ? 26 : (isWindowed ? 32 : 40);
+    const titleStr = t("ui.craft.title");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `bold ${titleFs}px 'Arial Black', Arial`;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+    ctx.fillText(titleStr, titleX, m.titleY + 2);
+    ctx.fillStyle = "#2ecc71";
+    ctx.fillText(titleStr, titleX, m.titleY);
+
+    // Abas clicáveis das 4 páginas no topo
+    const listaPaginas = t(isMobile ? "ui.craft.pagesMobile" : "ui.craft.pagesDesktop");
+    for (let p = 0; p < totalPages; p++) {
+        const tr = _craftTabRects[p];
+        const ativa = state.craftPage === p;
+        const hoverTab = !gpFocus.ativo && ptr.x >= tr.x && ptr.x <= tr.x + tr.w && ptr.y >= tr.y && ptr.y <= tr.y + tr.h;
+        ctx.fillStyle = ativa ? "rgba(22, 62, 42, 0.92)" : (hoverTab ? "rgba(22, 36, 52, 0.90)" : "rgba(12, 20, 32, 0.82)");
+        rrect(tr.x, tr.y, tr.w, tr.h, 8);
+        ctx.fill();
+        ctx.strokeStyle = ativa ? "#2ecc71" : (hoverTab ? "rgba(46, 204, 113, 0.65)" : "rgba(255, 255, 255, 0.14)");
+        ctx.lineWidth = ativa ? 2 : 1.2;
+        ctx.stroke();
+
+        if (ativa) {
+            ctx.fillStyle = "#2ecc71";
+            ctx.fillRect(tr.x + 10, tr.y + tr.h - 3, tr.w - 20, 3);
+        }
+
+        const tc = _craftTabTxtCache[p];
+        const trW = Math.round(tr.w);
+        if (tc.lang !== langAtual || tc.mob !== isMobile || tc.w !== trW) {
+            const nomePag = (Array.isArray(listaPaginas) && listaPaginas[p]) ? listaPaginas[p] : "";
+            tc.lang = langAtual;
+            tc.mob = isMobile;
+            tc.w = trW;
+            tc.txt = (p + 1) + " · " + nomePag;
+            let fs = isMobile ? 11.5 : 12;
+            ctx.font = `bold ${fs}px 'Segoe UI', Arial`;
+            const maxTW = tr.w - 14;
+            while (ctx.measureText(tc.txt).width > maxTW && fs > 8) {
+                fs -= 0.5;
+                ctx.font = `bold ${fs}px 'Segoe UI', Arial`;
+            }
+            tc.fs = fs;
+        } else {
+            ctx.font = `bold ${tc.fs}px 'Segoe UI', Arial`;
+        }
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = ativa ? "#ffffff" : (hoverTab ? "#dfe9f3" : "#8fa4ba");
+        ctx.fillText(tc.txt, tr.x + tr.w * 0.5, tr.y + tr.h * 0.5 + (ativa ? -0.5 : 0.5));
+    }
 
     const displayKeys = getDisplayRecipes();
     let hoverKey = null;
-    let hoverPos = null;
+    let hoverX = 0, hoverY = 0, hoverW = 0;
     let gridBottom = 0;
 
-    displayKeys.forEach((key, i) => {
+    for (let i = 0; i < displayKeys.length; i++) {
+        const key = displayKeys[i];
         const item = recipes[key];
-        if (!item) return;
+        if (!item) continue;
         const pos = getCraftItemPos(i);
         const s = pos.s;
         const canAfford = checkResources(key);
@@ -1956,45 +2454,44 @@ export function drawCraftingMenu() {
         const catNome = t("ui.category." + catKey) || cat.nome;
         const gpFocado = gpFocus.ativo && gpFocus.craftIdx === i;
         const hover = gpFocado || (!gpFocus.ativo && ptr.x >= pos.x && ptr.x <= pos.x + pos.w && ptr.y >= pos.y && ptr.y <= pos.y + pos.h);
-        if (hover) { hoverKey = key; hoverPos = pos; }
-        gridBottom = Math.max(gridBottom, pos.y + pos.h);
-        const cx = pos.x + pos.w / 2;
-        const rgb = canAfford ? "46, 204, 113" : "231, 76, 60";
+        if (hover) {
+            hoverKey = key;
+            hoverX = pos.x; hoverY = pos.y; hoverW = pos.w;
+        }
+        if (pos.y + pos.h > gridBottom) gridBottom = pos.y + pos.h;
+        const cx = pos.x + pos.w * 0.5;
 
-        // corpo do cartão
-        ctx.save();
-        if (hover && !isLowPerf) { ctx.shadowColor = gpFocado ? "#f1c40f" : (canAfford ? "#2ecc71" : "#e74c3c"); ctx.shadowBlur = 18; }
-        const g = ctx.createLinearGradient(0, pos.y, 0, pos.y + pos.h);
-        g.addColorStop(0, `rgba(${rgb}, ${hover ? 0.30 : 0.18})`);
-        g.addColorStop(1, "rgba(10, 16, 26, 0.66)");
-        ctx.fillStyle = g;
-        ctx.strokeStyle = gpFocado ? "#f1c40f" : (canAfford ? "#2ecc71" : "rgba(231, 76, 60, 0.85)");
-        ctx.lineWidth = (gpFocado ? 4.5 : (hover ? 3.5 : 2.5)) * s;
+        // corpo do cartão (sem gradiente e sem shadowBlur)
+        ctx.fillStyle = canAfford
+            ? (hover ? "rgba(22, 48, 37, 0.94)" : "rgba(14, 30, 26, 0.88)")
+            : (hover ? "rgba(42, 22, 26, 0.94)" : "rgba(20, 18, 27, 0.88)");
+        ctx.strokeStyle = gpFocado ? "#f1c40f" : (canAfford ? (hover ? "#52f095" : "#2ecc71") : (hover ? "#ff7675" : "rgba(231, 76, 60, 0.72)"));
+        ctx.lineWidth = (gpFocado ? 3.8 : (hover ? 3 : 2)) * s;
         rrect(pos.x, pos.y, pos.w, pos.h, 12 * s);
-        ctx.fill(); ctx.stroke();
-        ctx.restore();
+        ctx.fill();
+        ctx.stroke();
 
-        // faixa de categoria no topo
-        ctx.save();
-        rrect(pos.x, pos.y, pos.w, pos.h, 12 * s); ctx.clip();
+        // barra de categoria no topo (sem clip)
         ctx.fillStyle = cat.cor;
-        ctx.fillRect(pos.x, pos.y, pos.w, 4 * s);
-        ctx.restore();
+        ctx.fillRect(pos.x + 12 * s, pos.y + 5 * s, pos.w - 24 * s, 3 * s);
 
         ctx.textBaseline = "alphabetic";
-        // etiqueta de categoria + situação
         ctx.textAlign = "left";
-        ctx.fillStyle = cat.cor; ctx.font = `bold ${Math.round(9 * s)}px 'Segoe UI', Arial`;
-        ctx.fillText(catNome, pos.x + 12 * s, pos.y + 18 * s);
+        ctx.fillStyle = cat.cor;
+        ctx.font = `bold ${Math.round(9 * s)}px 'Segoe UI', Arial`;
+        ctx.fillText(catNome, pos.x + 12 * s, pos.y + 20 * s);
+
         ctx.textAlign = "right";
         ctx.fillStyle = canAfford ? "#2ecc71" : "#ff6b6b";
-        const status = canAfford ? t("ui.craft.ready") : t("ui.craft.missing");
-        ctx.fillText(status, pos.x + pos.w - 12 * s, pos.y + 18 * s);
-        const sw = ctx.measureText(status).width;
-        ctx.beginPath(); ctx.arc(pos.x + pos.w - 12 * s - sw - 7 * s, pos.y + 15.5 * s, 3 * s, 0, Math.PI * 2); ctx.fill();
+        const statusTxt = canAfford ? _craftStatusCache.pronta : _craftStatusCache.falta;
+        const sw = canAfford ? _craftStatusCache.wPronta : _craftStatusCache.wFalta;
+        ctx.fillText(statusTxt, pos.x + pos.w - 12 * s, pos.y + 20 * s);
+        ctx.beginPath();
+        ctx.arc(pos.x + pos.w - 12 * s - sw * s - 7 * s, pos.y + 17 * s, 3 * s, 0, Math.PI * 2);
+        ctx.fill();
 
-        // nome (encolhe se não couber — cacheado para zero measureText por frame)
-        const cKey = key + "|" + s + "|" + Math.round(pos.w);
+        // nome (cacheado para zero measureText por frame)
+        const cKey = key + "|" + s.toFixed(2) + "|" + Math.round(pos.w);
         let nc = _craftNomeCache.get(cKey);
         if (!nc || nc.lang !== langAtual) {
             const nomeKey = "items." + key;
@@ -2008,137 +2505,174 @@ export function drawCraftingMenu() {
         } else {
             ctx.font = `bold ${nc.fs}px Arial`;
         }
-        ctx.textAlign = "center"; ctx.fillStyle = "#fff";
-        ctx.fillText(nc.nome, cx, pos.y + 37 * s);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#fff";
+        ctx.fillText(nc.nome, cx, pos.y + 38 * s);
 
-        // ícone do item (flutua quando está sob o cursor)
-        const bob = hover ? Math.sin(agora / 180) * 2 * s : 0;
-        drawItemPreview(ctx, cx, pos.y + pos.h / 2 + 3 * s + bob, key, 1.1 * s);
+        // ícone do item cacheado
+        const bob = hover ? Math.sin(agora * 0.006) * 2 * s : 0;
+        drawCraftItemCached(key, cx, pos.y + pos.h * 0.5 + 3 * s + bob, s);
 
-        // rendimento (ex.: x5 flechas)
+        // rendimento (ex.: x3 flechas)
         if ((item.yield || 1) > 1) {
-            ctx.textAlign = "right"; ctx.fillStyle = "#f1c40f"; ctx.font = `bold ${Math.round(15 * s)}px Arial`;
-            ctx.fillText("x" + item.yield, pos.x + pos.w - 14 * s, pos.y + pos.h / 2 + 8 * s);
+            ctx.textAlign = "right";
+            ctx.fillStyle = "#f1c40f";
+            ctx.font = `bold ${Math.round(15 * s)}px Arial`;
+            ctx.fillText("x" + item.yield, pos.x + pos.w - 14 * s, pos.y + pos.h * 0.5 + 8 * s);
         }
 
-        // custos
+        // custos com ícones cacheados
         const custos = custosDa(key);
-        const cy = pos.y + pos.h - 24 * s;
-        const iconS = 12 * s;
+        const cy = pos.y + pos.h - 25 * s;
+        const iconS = 15 * s;
         if (custos.length === 0) {
-            ctx.textAlign = "center"; ctx.fillStyle = "#2ecc71"; ctx.font = `bold ${Math.round(11 * s)}px Arial`;
-            ctx.fillText(t("ui.craft.free"), cx, cy + iconS - 2 * s);
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#2ecc71";
+            ctx.font = `bold ${Math.round(11 * s)}px Arial`;
+            ctx.fillText(_craftStatusCache.gratis, cx, cy + iconS - 2 * s);
         } else {
-            const passo = Math.min(58 * s, (pos.w - 20 * s) / custos.length);
-            let costX = cx - (passo * custos.length) / 2 + 2 * s;
-            custos.forEach(c => {
-                ctx.fillStyle = c.cor; ctx.fillRect(costX, cy, iconS, iconS);
-                ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 1; ctx.strokeRect(costX, cy, iconS, iconS);
-                ctx.fillStyle = c.have >= c.need ? "#fff" : "#ff4d4d";
-                ctx.font = `bold ${Math.round(11 * s)}px Arial`;
-                ctx.textAlign = "left";
-                ctx.fillText(`${c.have}/${c.need}`, costX + iconS + 3 * s, cy + iconS - 2 * s);
+            const passo = Math.min(62 * s, (pos.w - 18 * s) / custos.length);
+            let costX = cx - (passo * custos.length) * 0.5 + 2 * s;
+            ctx.font = `bold ${Math.round(11 * s)}px Arial`;
+            ctx.textAlign = "left";
+            for (let ci = 0; ci < custos.length; ci++) {
+                const c = custos[ci];
+                drawResIconCached(c.k, costX, cy - 1 * s, iconS);
+                ctx.fillStyle = c.have >= c.need ? "#ffffff" : "#ff5e5e";
+                ctx.fillText(c._txt, costX + iconS + 3 * s, cy + iconS - 3 * s);
                 costX += passo;
-            });
+            }
         }
 
-        // brilho de feedback ao fabricar (verde) ou falhar (vermelho)
+        // feedback visual ao fabricar ou faltar recurso (sem shadowBlur)
         if (efeitoCraft.key === key) {
             const dt = agora - efeitoCraft.t;
             if (dt < 800) {
                 const a = 1 - dt / 800;
                 ctx.save();
-                ctx.globalAlpha = a * 0.35;
-                ctx.fillStyle = efeitoCraft.ok ? "#ffffff" : "#e74c3c";
+                ctx.globalAlpha = a * 0.28;
+                ctx.fillStyle = efeitoCraft.ok ? "#2ecc71" : "#e74c3c";
                 rrect(pos.x, pos.y, pos.w, pos.h, 12 * s); ctx.fill();
                 ctx.globalAlpha = Math.min(1, a * 1.6);
-                ctx.fillStyle = efeitoCraft.ok ? "#2ecc71" : "#ff6b6b";
                 ctx.font = `bold ${Math.round(15 * s)}px 'Arial Black', Arial`;
                 ctx.textAlign = "center";
-                ctx.shadowColor = "#000"; ctx.shadowBlur = 6;
-                ctx.fillText(efeitoCraft.ok ? t("ui.craft.crafted") : efeitoCraft.motivo, cx, pos.y + pos.h / 2 - dt * 0.04);
+                const fTxt = efeitoCraft.ok ? t("ui.craft.crafted") : efeitoCraft.motivo;
+                const fy = pos.y + pos.h * 0.5 - dt * 0.04;
+                ctx.lineWidth = 3.5;
+                ctx.strokeStyle = "rgba(0,0,0,0.85)";
+                ctx.strokeText(fTxt, cx, fy);
+                ctx.fillStyle = efeitoCraft.ok ? "#2ecc71" : "#ff6b6b";
+                ctx.fillText(fTxt, cx, fy);
                 ctx.restore();
             }
         }
-    });
-
-    if (isMobile) botaoFecharMobile();
-    else {
-        ctx.save();
-        ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-        ctx.fillStyle = "#6f8296"; ctx.font = "bold 12px 'Segoe UI', Arial";
-        ctx.fillText(t("ui.craft.closeKey"), canvas.width / 2, canvas.height - 14);
-        ctx.restore();
     }
 
-    // seta de proxima pagina (maior no celular para facilitar o toque) + indicador de paginas
+    if (isMobile) {
+        botaoFecharMobile();
+    } else {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "alphabetic";
+        ctx.fillStyle = "#6f8296";
+        ctx.font = "bold 12px 'Segoe UI', Arial";
+        ctx.fillText(t("ui.craft.closeKey"), canvas.width * 0.5, canvas.height - 14);
+    }
+
+    // seta lateral de próxima página (sem shadowBlur)
     const arrowX = canvas.width - (isMobile ? 58 : 80);
-    const arrowY = canvas.height / 2;
+    const arrowY = canvas.height * 0.5;
     const arrowR = isMobile ? 44 : 36;
     const hoverSeta = Math.hypot(ptr.x - arrowX, ptr.y - arrowY) <= (isMobile ? 60 : 45);
-    ctx.save();
-    if (!isLowPerf) { ctx.shadowColor = "#2ecc71"; ctx.shadowBlur = hoverSeta ? 22 : 10; }
     ctx.fillStyle = hoverSeta ? "#3ddc84" : "#2ecc71";
     ctx.beginPath(); ctx.arc(arrowX, arrowY, arrowR, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
     ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = isMobile ? 3 : 2.5; ctx.stroke();
-    ctx.fillStyle = "#fff"; ctx.font = `bold ${isMobile ? 34 : 28}px Arial`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-    const lastPage = totalPages - 1;
-    ctx.fillText(state.craftPage === lastPage ? "←" : "→", arrowX, arrowY + (isMobile ? 12 : 10));
-    // bolinhas de página
+    ctx.fillStyle = "#fff"; ctx.font = `bold ${isMobile ? 34 : 28}px Arial`;
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.fillText(state.craftPage === totalPages - 1 ? "←" : "→", arrowX, arrowY + (isMobile ? 12 : 10));
     for (let p = 0; p < totalPages; p++) {
-        const dx = arrowX + (p - (totalPages - 1) / 2) * 14;
+        const dx = arrowX + (p - (totalPages - 1) * 0.5) * 14;
         ctx.fillStyle = p === state.craftPage ? "#2ecc71" : "rgba(255,255,255,0.3)";
         ctx.beginPath(); ctx.arc(dx, arrowY + arrowR + 18, p === state.craftPage ? 5 : 3.5, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.restore();
 
-    // barra de recursos do jogador (PC e celular)
+    // barra inferior de recursos com ícones cacheados
     if (gridBottom) {
         const maxBarW = Math.max(280, canvas.width - 24);
-        const iw = Math.min(82, Math.floor((maxBarW - 20) / RES_INFO.length));
-        const bh = isMobile ? 32 : 34;
+        const iw = Math.min(84, Math.floor((maxBarW - 20) / RES_INFO.length));
+        const bh = isMobile ? 34 : 36;
         const bw = RES_INFO.length * iw + 20;
-        const bx = Math.max(8, (canvas.width - bw) / 2);
+        const bx = Math.max(8, (canvas.width - bw) * 0.5);
         const by = Math.min(canvas.height - bh - 10, gridBottom + (isMobile ? 14 : (isWindowed ? 14 : 18)));
-        const iconS = iw < 64 ? 11 : 14;
-        ctx.save();
-        ctx.fillStyle = "rgba(10, 18, 28, 0.82)";
-        rrect(bx, by, bw, bh, bh / 2); ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.15)"; ctx.lineWidth = 1.5; ctx.stroke();
+        const iconS = iw < 64 ? 15 : 18;
+        ctx.fillStyle = "rgba(10, 18, 28, 0.86)";
+        rrect(bx, by, bw, bh, bh * 0.5); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.16)"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.font = `bold ${iw < 64 ? 11 : 13}px 'Segoe UI', Arial`;
         for (let i = 0; i < RES_INFO.length; i++) {
             const r = RES_INFO[i];
-            const ix = bx + 14 + i * iw;
-            ctx.fillStyle = r.cor; rrect(ix, by + bh / 2 - iconS / 2, iconS, iconS, 3); ctx.fill();
-            ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1; ctx.stroke();
-            ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff";
-            ctx.font = `bold ${iw < 64 ? 11 : 13}px 'Segoe UI', Arial`;
-            ctx.fillText(String(player[r.k] || 0), ix + iconS + 5, by + bh / 2 + 1);
+            const val = player[r.k] || 0;
+            if (_craftResBarVal[i] !== val) {
+                _craftResBarVal[i] = val;
+                _craftResBarTxt[i] = String(val);
+            }
+            const ix = bx + 12 + i * iw;
+            drawResIconCached(r.k, ix, by + bh * 0.5 - iconS * 0.5, iconS);
+            ctx.fillStyle = val > 0 ? "#ffffff" : "#7f8c8d";
+            ctx.fillText(_craftResBarTxt[i], ix + iconS + 4, by + bh * 0.5 + 1);
         }
-        ctx.restore();
     }
 
-    // dica detalhada da receita sob o cursor (PC ou Gamepad na TV)
+    // dica detalhada da receita sob o cursor (Zero GC)
     if ((!isMobile || gpFocus.ativo) && hoverKey) {
         const item = recipes[hoverKey];
         const catKey = categoriaDe(hoverKey);
         const cat = CATEGORIAS[catKey];
         const catNome = t("ui.category." + catKey) || cat.nome;
-        const extra = custosDa(hoverKey).map(c => {
-            const nRec = t("items." + c.k) !== ("items." + c.k) ? t("items." + c.k) : c.nome;
-            return {
-                cor: c.cor, esq: nRec, dir: `${c.have} / ${c.need}`, corDir: c.have >= c.need ? "#2ecc71" : "#ff6b6b"
-            };
-        });
-        if (!extra.length) extra.push({ esq: t("ui.craft.cost"), dir: t("ui.craft.freeCost"), corDir: "#2ecc71" });
-        if ((item.yield || 1) > 1) extra.push({ esq: t("ui.craft.yields"), dir: "x" + item.yield, corDir: "#f1c40f" });
+        const custos = custosDa(hoverKey);
+        _craftTipExtraView.length = 0;
+        let poolIdx = 0;
+        for (let ci = 0; ci < custos.length; ci++) {
+            const c = custos[ci];
+            const nKey = "items." + c.k;
+            const nTrad = t(nKey);
+            const row = _craftTipExtraPool[poolIdx++];
+            row.resId = c.k;
+            row.cor = c.cor;
+            row.esq = nTrad !== nKey ? nTrad : c.nome;
+            row.dir = c._txt;
+            row.corDir = c.have >= c.need ? "#2ecc71" : "#ff6b6b";
+            _craftTipExtraView.push(row);
+        }
+        if (custos.length === 0) {
+            const row = _craftTipExtraPool[poolIdx++];
+            row.resId = null; row.cor = null;
+            row.esq = t("ui.craft.cost");
+            row.dir = t("ui.craft.freeCost");
+            row.corDir = "#2ecc71";
+            _craftTipExtraView.push(row);
+        }
+        if ((item.yield || 1) > 1) {
+            const row = _craftTipExtraPool[poolIdx++];
+            row.resId = null; row.cor = null;
+            row.esq = t("ui.craft.yields");
+            row.dir = "x" + item.yield;
+            row.corDir = "#f1c40f";
+            _craftTipExtraView.push(row);
+        }
         const nItemKey = "items." + hoverKey;
         const nItemTrad = t(nItemKey);
         const nItemFinal = nItemTrad !== nItemKey ? nItemTrad : item.name;
         const descTrad = t("descriptions." + hoverKey);
         const descFinal = descTrad !== ("descriptions." + hoverKey) ? descTrad : (DESCRICOES[hoverKey] || "");
-        const dicaPtr = (gpFocus.ativo && hoverPos) ? { x: hoverPos.x + hoverPos.w + 8, y: hoverPos.y } : ptr;
-        desenharCaixaDica(dicaPtr, nItemFinal, catNome, cat.cor, descFinal, extra);
+        if (gpFocus.ativo) {
+            _craftTipPtr.x = hoverX + hoverW + 8;
+            _craftTipPtr.y = hoverY;
+            desenharCaixaDica(_craftTipPtr, nItemFinal, catNome, cat.cor, descFinal, _craftTipExtraView);
+        } else {
+            desenharCaixaDica(ptr, nItemFinal, catNome, cat.cor, descFinal, _craftTipExtraView);
+        }
     }
 
     drawCursorGamepad();

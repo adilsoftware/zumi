@@ -2,7 +2,7 @@
 import { MAP } from "../constants.js";
 import { gridNearby } from "../grid.js";
 import { pontoEmPantano, pontoNoBiomaFrio } from "../world.js";
-import { RACAS_PASSARO, RACAS_PASSARO_FRIO, RACAS_PASSARO_PANTANO, sortearGenes, herdarGenes } from "./genetica.js";
+import { RACAS_PASSARO, RACAS_PASSARO_FRIO, RACAS_PASSARO_PANTANO, fatorDanoGenes, sortearGenes, herdarGenes } from "./genetica.js";
 import { resolverColisoesGrupo } from "./colisoes.js";
 import { itemDoPeixe } from "./peixe.js";
 
@@ -459,7 +459,8 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
           b.angle = Math.atan2(dyD, dxD);
           b.speed = b.maxSpeed * 1.95;
           if (dDive < b.r + 15) {
-            emit("take-damage", { targetId: divePid, damage: 8, knockAngle: b.angle, knockForce: 4, fromBird: true });
+            const danoFalcao = Math.max(5, Math.round(8 * fatorDanoGenes(b.genes)));
+            emit("take-damage", { targetId: divePid, damage: danoFalcao, knockAngle: b.angle, knockForce: 4, fromBird: true });
             b.diveCdAt = now + 2600;
             b.diveFase = "climb";
           } else if (now >= (b.diveEndAt || 0)) {
@@ -553,7 +554,7 @@ for (let bi = 0; bi < sim.birds.length; bi++) {
             b.angle = Math.atan2(dyr, dxr);
             b.speed = b.maxSpeed * 1.95;
             if (dr < b.r + (a.r || 15) + 8) {
-              const dmgR = papel === "owl" ? 28 : 22;
+              const dmgR = Math.max(14, Math.round((papel === "owl" ? 28 : 22) * fatorDanoGenes(b.genes)));
               if (danoCoelho) danoCoelho(a, dmgR);
               else {
                 a.hp -= dmgR;

@@ -1,6 +1,6 @@
 // 🐟 PEIXES: criação, crescimento, reprodução e IA — extraído de worldSim.js
 import { pontoAleatorioNaAgua, pontoEmPantano, pontoEmRioCongelado, pontoNoBiomaFrio } from "../world.js";
-import { RACAS_PEIXE, RACAS_PEIXE_FRIO, RACAS_PEIXE_PANTANO, sortearGenes, herdarGenes } from "./genetica.js";
+import { RACAS_PEIXE, RACAS_PEIXE_FRIO, RACAS_PEIXE_PANTANO, fatorDanoGenes, sortearGenes, herdarGenes } from "./genetica.js";
 import { resolverColisoesGrupo } from "./colisoes.js";
 
 export const MAX_FISH = 320;
@@ -347,13 +347,16 @@ export function criarPeixesSim(ctx) {
                 f.shockUntil = now + 850;
                 f.isBoosting = true;
                 f.boostUntil = now + 850;
+                const multGChoque = fatorDanoGenes(f.genes, 0.6);
+                const danoChoqueP = Math.max(8, Math.round(12 * multGChoque));
+                const danoChoquePr = Math.max(14, Math.round(20 * multGChoque));
                 for (let vi = 0; vi < vivos.length; vi++) {
                     const p = vivos[vi][1];
                     if (p.inCabin) continue;
                     const dx = p.x - f.x, dy = p.y - f.y;
                     if (dx * dx + dy * dy < 27225) { // 165px
                         emit("take-damage", {
-                            targetId: vivos[vi][0], damage: 12,
+                            targetId: vivos[vi][0], damage: danoChoqueP,
                             knockAngle: Math.atan2(dy, dx), knockForce: 7,
                             fromFish: true, fromElectric: true
                         });
@@ -363,7 +366,7 @@ export function criarPeixesSim(ctx) {
                     const pr = predatorFish[pi];
                     const dx = pr.x - f.x, dy = pr.y - f.y;
                     if (dx * dx + dy * dy < 27225) {
-                        pr.hp -= 20;
+                        pr.hp -= danoChoquePr;
                         pr.angle = Math.atan2(dy, dx);
                         pr.isBoosting = true; pr.boostUntil = now + 600;
                         if (pr.hp <= 0) {
@@ -463,14 +466,17 @@ export function criarPeixesSim(ctx) {
                             virarPeixe(f, angA, dt, 0.22);
                             velDesejada = 4.1;
                             if (ds < f.r + 22) {
+                                const multGS = fatorDanoGenes(f.genes, 0.5);
+                                const dmgEsp = Math.max(2, Math.round(3 * multGS));
                                 emit("take-damage", {
-                                    targetId: f.spikyTargetPid || pPid, damage: 3,
+                                    targetId: f.spikyTargetPid || pPid, damage: dmgEsp,
                                     knockAngle: angA, knockForce: 4,
                                     fromFish: true, fromFishVenom: true
                                 });
                                 const vPid = f.spikyTargetPid || pPid;
                                 let v = _fishVenoms.get(vPid);
-                                if (!v) { v = { stacks: 0, until: 0, nextTick: 0 }; _fishVenoms.set(vPid, v); }
+                                if (!v) { v = { stacks: 0, until: 0, nextTick: 0, mult: multGS }; _fishVenoms.set(vPid, v); }
+                                else { v.mult = multGS; }
                                 v.stacks = Math.min(3, v.stacks + 1);
                                 v.until = now + 3600;
                                 if (!v.nextTick || v.nextTick < now) v.nextTick = now + 1100;
@@ -510,7 +516,8 @@ export function criarPeixesSim(ctx) {
                     if (dP < f.r + 14 && f.biteCooldown <= 0) {
                         f.biteCooldown = f.isGoldenPred ? 90 : 110;
                         f.isBoosting = false;
-                        const dano = f.isGoldenPred ? 10 : ((f.genes?.sz || 1) > 1.05 ? 7 : 4);
+                        const baseD = f.isGoldenPred ? 10 : (((f.genes?.sz || 1) >= 1.12 || f.forma === 3 || f.genes?.f2 === 4) ? 7 : 4);
+                        const dano = Math.max(3, Math.round(baseD * fatorDanoGenes(f.genes, 0.6)));
                         emit("take-damage", { targetId: pPid, damage: dano, knockAngle: angP, knockForce: 5, fromFish: true });
                         f.angle = angP + Math.PI + (Math.random() - 0.5) * 0.8;
                     }
@@ -546,7 +553,7 @@ export function criarPeixesSim(ctx) {
                         if (mdFil < f.r + (filhoteAgua.r || 10) + 5 && f.biteCooldown <= 0) {
                             f.biteCooldown = 95;
                             f.isBoosting = false;
-                            filhoteAgua.hp -= 6;
+                            filhoteAgua.hp -= Math.max(4, Math.round(6 * fatorDanoGenes(f.genes, 0.6)));
                             if (filhoteAgua.hp <= 0) {
                                 filhoteAgua.hp = 0; filhoteAgua.alive = false;
                                 f.hp = Math.min(f.maxHp || 65, (f.hp ?? f.maxHp ?? 65) + 20);
@@ -780,9 +787,10 @@ export function criarPeixesSim(ctx) {
              }
              if (now >= v.nextTick) {
                  v.nextTick = now + 1100;
+                 const dmgV = v.stacks >= 2 ? Math.max(2, Math.round(2 * (v.mult || 1))) : 1;
                  emit("take-damage", {
                      targetId: pid,
-                     damage: v.stacks >= 2 ? 2 : 1,
+                     damage: dmgV,
                      fromFish: true,
                      fromFishVenom: true
                  });

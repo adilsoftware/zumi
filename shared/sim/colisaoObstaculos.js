@@ -3,7 +3,7 @@ import { gridNearby } from "../grid.js";
 
 export const ESTRUTURAS_PASSAVEIS = new Set(["base_marker", "cabin", "bed", "loot_bag", "gravestone", "dropped_item"]);
 
-// Empurra a entidade para fora de um círculo. Retorna o ângulo do empurrão, ou null se não encostou.
+// Empurra a entidade para fora de um circulo. Retorna o angulo do empurrao, ou null se nao encostou.
 export function empurrarDeCirculo(ent, cx, cy, minD) {
     const dx = ent.x - cx, dy = ent.y - cy;
     if (Math.abs(dx) >= minD || Math.abs(dy) >= minD) return null;
@@ -13,6 +13,24 @@ export function empurrarDeCirculo(ent, cx, cy, minD) {
     ent.x += Math.cos(ang) * (minD - d);
     ent.y += Math.sin(ang) * (minD - d);
     return ang;
+}
+
+export function empurrarDeEstruturas(ent, raio, estruturas, tiposBloqueio) {
+    let angCol = null;
+    for (let i = 0; i < estruturas.length; i++) {
+        const s = estruturas[i];
+        if (!tiposBloqueio.has(s.type)) continue;
+        const ang = empurrarDeCirculo(ent, s.x, s.y, raio + (s.r || 24));
+        if (ang !== null) angCol = ang;
+    }
+    return angCol;
+}
+
+export function girarPara(ent, alvo, taxa, dt) {
+    let d = alvo - ent.angle;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    ent.angle += d * Math.min(1, taxa * dt);
 }
 
 const _desvioRes = { rumo: 0, desviou: false, bateuEstrutura: false };

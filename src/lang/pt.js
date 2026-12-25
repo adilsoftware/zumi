@@ -274,9 +274,10 @@ export default {
     },
     inventory: {
       title: "INVENTÁRIO",
-      help: "Clique para pegar e soltar itens · Botão direito: comer o item da mão",
+      help: "Clique: mover · Botão dir.: comer/dividir · Dividir 1/2: separar pilha",
       space: "ESPAÇO", closeKey: "E  ·  fechar", hotbar: "BARRA RÁPIDA  ·  teclas 1 a 7",
-      survival: "SOBREVIVÊNCIA", resources: "RECURSOS", quantity: "Quantidade"
+      survival: "SOBREVIVÊNCIA", resources: "RECURSOS", quantity: "Quantidade",
+      splitHalf: "DIVIDIR 1/2", splitPicking: "ESCOLHA A PILHA", holding: "NA MÃO"
     },
     container: { chest: "BAÚ DE MADEIRA", lootBag: "ITENS CAÍDOS", gravestone: "LÁPIDE", takeAll: "PEGAR TUDO" },
     marker: {

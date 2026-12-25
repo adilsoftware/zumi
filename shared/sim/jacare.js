@@ -4,6 +4,7 @@
 // Flags no snapshot: run = investida, digging = boca aberta, crippled = submerso.
 import { MAP } from "../constants.js";
 import { pontoEmPantano, raioPantano } from "../world.js";
+import { empurrarDeEstruturas, girarPara } from "./colisaoObstaculos.js";
 import { RACAS_JACARE, distCor, herdarGenes, sortearGenes } from "./genetica.js";
 
 export const JAC = {
@@ -30,13 +31,6 @@ const EMBOSCAR = 0, PATRULHAR = 1, SOLEAR = 2, ESPREITAR = 3, AVISAR = 4, BOTE =
 const P_NENHUMA = 0, P_JOGADOR = 1, P_CAPIVARA = 2, P_COELHO = 3, P_PEIXE = 4, P_ZUMBI = 5;
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
-
-function girarPara(k, alvo, taxa, dt) {
-    let d = alvo - k.angle;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    k.angle += d * Math.min(1, taxa * dt);
-}
 
 export function criarJacaresSim(ctx, capivaras) {
     const { sim, emit, isInRiver, inMountain, empurrarDeObstaculos, estruturasPerto, ESTRUTURAS_BLOQUEIO, danoCoelho, danoZumbi } = ctx;
@@ -553,9 +547,10 @@ export function criarJacaresSim(ctx, capivaras) {
                 k.rancorPid = pid;
                 k.rancorAte = now + JAC.RANCOR_MS;
                 const multAlb = k.isAlbinoBoss ? 1.32 : 1.0;
+                const multDm = 0.72 + 0.28 * (k.genes?.dm || 1);
                 emit("fauna-event", { id: k.id, x: k.x, y: k.y, ev: "jacare_mordida" });
                 emit("take-damage", {
-                    targetId: pid, damage: Math.round(JAC.MORDIDA_DANO * k.porte * multAlb),
+                    targetId: pid, damage: Math.round(JAC.MORDIDA_DANO * k.porte * multAlb * multDm),
                     knockAngle: k.angle, knockForce: 7,
                     fromCaiman: true, fromAlbinoCaiman: Boolean(k.isAlbinoBoss)
                 });
@@ -615,7 +610,8 @@ export function criarJacaresSim(ctx, capivaras) {
                     k.biteAnimUntil = now + 420;
                     emit("fauna-event", { id: k.id, x: k.x, y: k.y, ev: "jacare_mordida" });
                     const multAlb = k.isAlbinoBoss ? 1.32 : 1.0;
-                    const morreu = ferirPresa(k, JAC.MORDIDA_DANO * k.porte * multAlb, env);
+                    const multDm = 0.72 + 0.28 * (k.genes?.dm || 1);
+                    const morreu = ferirPresa(k, Math.round(JAC.MORDIDA_DANO * k.porte * multAlb * multDm), env);
                     if (morreu) { soltar(k); mudar(k, COMER, now, 7000); }
                     else if (k.presaTipo === P_CAPIVARA) {
                         k.presa.agarrada = true;
@@ -637,7 +633,8 @@ export function criarJacaresSim(ctx, capivaras) {
                     if (now >= k.giroAt) {
                         k.giroAt = now + 650;
                         emit("fauna-event", { id: k.id, x: k.x, y: k.y, ev: "jacare_giro" });
-                        if (ferirPresa(k, JAC.GIRO_DANO * 5, env)) { soltar(k); mudar(k, COMER, now, 7000); break; }
+                        const multDmG = 0.72 + 0.28 * (k.genes?.dm || 1);
+                        if (ferirPresa(k, Math.round(JAC.GIRO_DANO * 5 * k.porte * multDmG), env)) { soltar(k); mudar(k, COMER, now, 7000); break; }
                     }
                 } else irAte(k, k.casaX, k.casaY, JAC.VEL_TERRA * 1.5, dt, 10, 0.1);
                 p.x = k.x + Math.cos(k.angle) * (k.r + p.r * 0.45);
@@ -678,7 +675,8 @@ export function criarJacaresSim(ctx, capivaras) {
                     const dx = o.x - k.x, dy = o.y - k.y, m = k.r + o.r + 25;
                     if (dx * dx + dy * dy < m * m) {
                         k.mordidaAt = now + rand(900, 1500);
-                        o.hp = Math.min(o.hp, Math.max(o.maxHp * 0.3, o.hp - 38 * k.porte)); // duelo ritual, não é até a morte
+                        const multDmD = 0.72 + 0.28 * (k.genes?.dm || 1);
+                        o.hp = Math.min(o.hp, Math.max(o.maxHp * 0.3, o.hp - 38 * k.porte * multDmD)); // duelo ritual, nao e ate a morte
                     }
                 }
                 break;
@@ -701,16 +699,7 @@ export function criarJacaresSim(ctx, capivaras) {
         }
         if (k.estado !== EMBOSCAR || ((frame + k.fase) & 3) === 0) {
             empurrarDeObstaculos(k, k.r);
-            const est = estruturasPerto(k.x, k.y, 175);
-            for (let i = 0; i < est.length; i++) {
-                const s = est[i];
-                if (!ESTRUTURAS_BLOQUEIO.has(s.type)) continue;
-                const dx = k.x - s.x, dy = k.y - s.y, min = k.r + (s.r || 24);
-                const d2 = dx * dx + dy * dy;
-                if (d2 >= min * min || d2 < 0.01) continue;
-                const d = Math.sqrt(d2);
-                k.x = s.x + dx / d * min; k.y = s.y + dy / d * min;
-            }
+            empurrarDeEstruturas(k, k.r, estruturasPerto(k.x, k.y, 175), ESTRUTURAS_BLOQUEIO);
         }
         if (((frame + k.fase) & 31) === 0) {
             const quer = k.estado === VOLTAR || k.estado === RECUAR || k.estado === ESPREITAR;
