@@ -28,12 +28,11 @@ export function getCamY(playerY, canvasHeight, isGameStarted, menuCamY) {
     return targetCam(playerY, canvasHeight, isGameStarted, menuCamY);
 }
 
-const REF_WORLD_AREA = 1280 * 720;
 export function getWorldZoom(canvasWidth, canvasHeight) {
     const w = num(canvasWidth, 1280);
     const h = num(canvasHeight, 720);
     if (w <= 0 || h <= 0) return 1;
-    const z = Math.sqrt((w * h) / REF_WORLD_AREA);
+    const z = Math.max(w / 1280, h / 720);
     return z < 0.65 ? 0.65 : (z > 3.2 ? 3.2 : z);
 }
 
