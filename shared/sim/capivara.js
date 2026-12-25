@@ -656,9 +656,9 @@ export function criarCapivarasSim(ctx) {
                 if (c.hp <= 0) { matar(c, null, env.now); return; }
             }
         }
-        if (((frame + c.fase) & 3) === 0) {
+        if (c.estado !== DORMIR || ((frame + c.fase) & 3) === 0) {
             empurrarDeObstaculos(c, c.r);
-            const est = estruturasPerto(c.x, c.y, 140);
+            const est = estruturasPerto(c.x, c.y, 170);
             for (let i = 0; i < est.length; i++) {
                 const s = est[i];
                 if (!ESTRUTURAS_BLOQUEIO.has(s.type)) continue;
@@ -871,7 +871,6 @@ export function criarCapivarasSim(ctx) {
             // decisões escalonadas: cada capivara pensa 1 a cada 6 frames
             if ((frame + c.fase) % 6 === 0) decidir(c, env);
             agir(c, env);
-            if (((frame + c.fase) & 1) === 0) separar(c, env.dt * 2);
             corpoEMundo(c, env);
         }
     }

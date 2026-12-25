@@ -584,7 +584,7 @@ export function sanitizarSlotsBau(slots, tamEsperado = 10) {
 }
 
 
-export function validarDanoEstrutura(st, p, socketId, novoHp, agora) {
+export function validarDanoEstrutura(st, p, socketId, novoHp, agora, dmg = 0) {
     if (!st || !p || !Number.isFinite(novoHp)) return null;
     const w = armaDoJogador(p);
     const tiroRecente = p.weapon === 8 || (agora - (p._lastShotAt || 0) <= 2500);
@@ -593,19 +593,21 @@ export function validarDanoEstrutura(st, p, socketId, novoHp, agora) {
 
     const maxHp = st.maxHp || 1000;
     const clamped = Math.max(0, Math.min(maxHp, novoHp));
+    const querReparar = MARTELOS_REPARO.has(p.weapon) && w.repairAmount && clamped > st.hp;
 
-    if (clamped < st.hp) {
-        const aliado = st.ownerId === socketId || (p.clanId && st.clanId && p.clanId === st.clanId);
-        if (aliado) return null;
+    if (querReparar) {
+        if (!validarCooldownMelee(p, "rep:" + st.id, agora)) return null;
+        return Math.min(clamped, st.hp + w.repairAmount);
+    }
+
+    if (clamped < st.hp || (!MARTELOS_REPARO.has(p.weapon) && Number.isFinite(dmg) && dmg > 0 && st.hp > 0)) {
         if (w.style === "fishing_rod" && !tiroRecente) return null;
         if (!validarCooldownMelee(p, "st:" + st.id, agora)) return null;
         const maxDmg = tiroRecente ? 40 : ((w.damage || 3) + 1);
-        return Math.max(clamped, st.hp - maxDmg);
-    }
-    if (clamped > st.hp) {
-        if (!MARTELOS_REPARO.has(p.weapon) || !w.repairAmount) return null;
-        if (!validarCooldownMelee(p, "rep:" + st.id, agora)) return null;
-        return Math.min(clamped, st.hp + w.repairAmount);
+        const danoAplicado = (Number.isFinite(dmg) && dmg > 0)
+            ? Math.min(maxDmg, dmg)
+            : Math.min(maxDmg, Math.max(0, st.hp - clamped));
+        return Math.max(0, st.hp - danoAplicado);
     }
     return null;
 }

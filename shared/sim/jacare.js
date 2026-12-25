@@ -699,9 +699,9 @@ export function criarJacaresSim(ctx, capivaras) {
                 if (k.hp <= 0) { matar(k, null); return; }
             }
         }
-        if (((frame + k.fase) & 3) === 0) {
+        if (k.estado !== EMBOSCAR || ((frame + k.fase) & 3) === 0) {
             empurrarDeObstaculos(k, k.r);
-            const est = estruturasPerto(k.x, k.y, 160);
+            const est = estruturasPerto(k.x, k.y, 175);
             for (let i = 0; i < est.length; i++) {
                 const s = est[i];
                 if (!ESTRUTURAS_BLOQUEIO.has(s.type)) continue;

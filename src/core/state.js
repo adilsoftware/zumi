@@ -104,7 +104,13 @@ export const lCtx = lightCanvas.getContext('2d');
 export const breuCanvas = document.createElement('canvas');
 export const bCtx = breuCanvas.getContext('2d');
 export const ctx = canvas.getContext("2d");
-export const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const _ua = navigator.userAgent || "";
+const _temToque = (navigator.maxTouchPoints || 0) > 0;
+const _ponteiroToque = typeof window !== "undefined" && window.matchMedia
+  ? window.matchMedia("(pointer: coarse)").matches
+  : false;
+const _ehIpadOS = _temToque && navigator.maxTouchPoints > 1 && /Macintosh|MacIntel/i.test(_ua);
+export const isMobile = /Android|iPhone|iPad|iPod|Tablet/i.test(_ua) || _ehIpadOS || (_temToque && _ponteiroToque);
 export const isTV = /SmartTV|SMART-TV|Tizen|Web0S|WebOS|BRAVIA|Android TV|GoogleTV|AFT|CrKey|Xbox|PlayStation|Nintendo/i.test(navigator.userAgent);
 export const isArmBoard = /armv[678]|aarch64|raspbian/i.test(navigator.userAgent);
 const _lowPerfSalvo = lerStorage("zumi_low_perf", null);

@@ -17,6 +17,7 @@
 // Para o jogo remover o inseto, passe ctx.comerInseto(inseto, sapoId) (ou ctx.sim.comerInseto);
 // sem o hook, o codigo apenas faz inseto.alive = false.
 import { MAP } from "../constants.js";
+import { empurrarDeCirculo } from "./colisaoObstaculos.js";
 
 const MAX_SAPOS = 24;
 const DIST_ATIVACAO_2 = 1350 * 1350;
@@ -91,6 +92,9 @@ export function criarSaposSim(ctx) {
     const isInMud = ctx.isInMud || null;
     const isInRiver = ctx.isInRiver || null;
     const inMountain = ctx.inMountain || null;
+    const empurrarDeObstaculos = ctx.empurrarDeObstaculos || null;
+    const estruturasPerto = ctx.estruturasPerto || null;
+    const ESTRUTURAS_BLOQUEIO = ctx.ESTRUTURAS_BLOQUEIO || null;
     const comerInseto = ctx.comerInseto || (ctx.sim && ctx.sim.comerInseto) || null;
 
     // Resultado da ultima busca de inseto (evita alocar objeto)
@@ -371,7 +375,23 @@ export function criarSaposSim(ctx) {
         }
     }
 
+    let _sapoFrame = 0;
+    function empurrarSapoDeSolidos(e) {
+        let angCol = empurrarDeObstaculos ? empurrarDeObstaculos(e, e.r) : null;
+        if (estruturasPerto && ESTRUTURAS_BLOQUEIO) {
+            const est = estruturasPerto(e.x, e.y, 120);
+            for (let i = 0; i < est.length; i++) {
+                const s = est[i];
+                if (!ESTRUTURAS_BLOQUEIO.has(s.type)) continue;
+                const ang = empurrarDeCirculo(e, s.x, s.y, e.r + (s.r || 24));
+                if (ang !== null) angCol = ang;
+            }
+        }
+        return angCol;
+    }
+
     function tick(env) {
+        _sapoFrame++;
         const dt = env.dt;
         const now = env.now;
         const vivos = env.vivos;
@@ -551,8 +571,18 @@ export function criarSaposSim(ctx) {
                     const ny = e.y + e.vy * dt;
                     if (nx > 60 && nx < MAP - 60) e.x = nx;
                     if (ny > 60 && ny < MAP - 60) e.y = ny;
+                    const angCol = empurrarSapoDeSolidos(e);
+                    if (angCol !== null) {
+                        const spdAtual = Math.hypot(e.vx, e.vy);
+                        const novoAng = angCol + (Math.random() < 0.5 ? 0.65 : -0.65);
+                        e.angle = novoAng;
+                        e.vx = Math.cos(novoAng) * spdAtual;
+                        e.vy = Math.sin(novoAng) * spdAtual;
+                    }
                 }
-            } else if (!e.aviso && now >= e.nextHopAt) {
+            } else {
+                if (((_sapoFrame + i) & 3) === 0) empurrarSapoDeSolidos(e);
+                if (!e.aviso && now >= e.nextHopAt) {
                 let ang = e.angle + (Math.random() - 0.5) * 1.8;
                 const px = e.x + Math.cos(ang) * 44;
                 const py = e.y + Math.sin(ang) * 44;
@@ -566,6 +596,7 @@ export function criarSaposSim(ctx) {
                     iniciarPulo(e, ang, saltoAlegre ? 2.9 : 2.3, saltoAlegre ? 13 : 11, false);
                 } else {
                     iniciarPulo(e, ang, 1.85, 11, false);
+                }
                 }
             }
         }

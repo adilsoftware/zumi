@@ -15,7 +15,7 @@ import { desenharNinhos, desenharTocas } from './render/tocas.js';
 import { desenharNoite, desenharSombrasNuvens, desenharVagalumes, desenharVinhetaVidaBaixa } from './render/noite.js';
 import { desenharOutrosJogadores } from '../net/multiplayer.js';
 import { desenharProjeteis } from './render/projeteis.js';
-import { drawAimJoystick, drawBloodMoonText, drawHints, drawHotbar, drawJoystick, drawLuaBanner, drawLuaIndicador, drawMinigamePesca, drawMobileHUD, drawTemperatureUI } from '../ui/hud.js';
+import { desenharAlertaStatusMenus, drawAimJoystick, drawBloodMoonText, drawHints, drawHotbar, drawJoystick, drawLuaBanner, drawLuaIndicador, drawMinigamePesca, drawMobileHUD, drawTemperatureUI } from '../ui/hud.js';
 import { drawAtmosphereEffects, drawWeather } from '../world/weather.js';
 import { drawCraftingMenu, drawFullscreenInventory, drawSeletorCorMarker } from '../ui/menus.js';
 import { drawExplosoes, drawGroundEffects, drawParticles } from '../entities/particles.js';
@@ -116,6 +116,9 @@ export function draw() {
       } else if (state.inventoryOpen) {
         drawFullscreenInventory();
       }
+    }
+    if (isConfigAberto || state.craftingOpen || state.inventoryOpen) {
+      desenharAlertaStatusMenus(now);
     }
   }
   if (state.isGameStarted) {

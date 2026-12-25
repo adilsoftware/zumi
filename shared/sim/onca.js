@@ -4,20 +4,20 @@ export const ONCA = {
   NEUTRA: true,
   VER_COELHO: 380,
   ALCANCE_PULO_COELHO: 200,
-  ALCANCE_PULO_ALVO: 235,
-  PULO_MAX: 250,
+  ALCANCE_PULO_ALVO: 205,
+  PULO_MAX: 220,
   PULO_FRAMES: 22,
-  AGACHAR_MS: 580,
+  AGACHAR_MS: 680,
   DANO_PULO_COELHO: 95,
   DANO_PULO_ZUMBI: 50,
-  DANO_PULO_JOGADOR: 18,
-  PIN_MS: 2600,
-  PIN_MORDIDA_FRAMES: 34,
-  PIN_MORDIDA_DANO: 6,
-  SERIA_MS: 20000,
+  DANO_PULO_JOGADOR: 13,
+  PIN_MS: 2000,
+  PIN_MORDIDA_FRAMES: 40,
+  PIN_MORDIDA_DANO: 4,
+  SERIA_MS: 15000,
   PACIENCIA_MS: 4500,
   COOLDOWN_CACA_MS: 25000,
-  COOLDOWN_PULO_MS: 9000
+  COOLDOWN_PULO_MS: 11500
 };
 
 const PI = Math.PI;
@@ -497,8 +497,10 @@ function tick(j, env) {
 
   if (!j.seriousUntil && now >= (j.fireIgnoreUntil || 0) && alvoP && !alvoP.inCabin) {
     const alcMato = (j.furious || j.isBlackMiniBoss) ? 95 : (j.r + (alvoP.r || 20) + 12);
+    const distAtaque = j.isBlackMiniBoss ? 370 : (j.isSabertooth ? 285 : 235);
+    const distAlerta = j.isBlackMiniBoss ? 430 : (j.isSabertooth ? 360 : 310);
     const contatoMato = alvoP.hidden && distP <= alcMato;
-    const abertoPerto = !alvoP.hidden && distP < (j.isBlackMiniBoss ? 430 : 360);
+    const abertoPerto = !alvoP.hidden && distP < distAtaque;
     if ((contatoMato || abertoPerto) && j.mode !== "chase" && j.mode !== "crouch" && j.mode !== "pounce" && j.mode !== "pin" && j.mode !== "recover") {
       if (j.isBlackMiniBoss) {
         provocarOnca(j, { kind: "player", id: alvoP.id }, now);
@@ -509,14 +511,14 @@ function tick(j, env) {
         mudarModo(j, "chase", now);
       }
     } else if (alvoP.moving && j.mode === "wander") {
-      if (alvoP.hidden && distP <= 215 && distP > alcMato) {
+      if (alvoP.hidden && distP <= 185 && distP > alcMato) {
         j.angle = atan(alvoP.y - j.y, alvoP.x - j.x);
         andar(j, j.angle, j.speed * 0.65, env);
         return;
       }
-      if (!alvoP.hidden && distP < 480 && distP >= (j.isBlackMiniBoss ? 430 : 360)) {
+      if (!alvoP.hidden && distP < distAlerta && distP >= distAtaque) {
         j.angle = atan(alvoP.y - j.y, alvoP.x - j.x);
-        andar(j, j.angle, j.speed * 0.85, env);
+        andar(j, j.angle, j.speed * 0.80, env);
         return;
       }
     }
@@ -766,7 +768,7 @@ function tickSerio(j, env) {
     return;
   }
 
-  const alcPulo = j.isBlackMiniBoss ? 295 : (j.isSabertooth ? 285 : ONCA.ALCANCE_PULO_ALVO);
+  const alcPulo = j.isBlackMiniBoss ? 260 : (j.isSabertooth ? 245 : ONCA.ALCANCE_PULO_ALVO);
   const visaoLimpa = !env.caminhoLivre || env.caminhoLivre(j.x, j.y, alvo.x, alvo.y, j.r * 0.55);
   const podePular = d <= alcPulo && now >= j.nextPounceAt && visaoLimpa;
   if (kind === "zombie") {
@@ -824,7 +826,7 @@ function tickPerseguir(j, env) {
   j.angle = ang;
   rastrear(j, alvo, dt, now);
 
-  const alcPulo = j.isSabertooth ? 265 : ONCA.ALCANCE_PULO_ALVO;
+  const alcPulo = j.isBlackMiniBoss ? 260 : (j.isSabertooth ? 245 : ONCA.ALCANCE_PULO_ALVO);
   if ((j.isSabertooth || j.isBlackMiniBoss) && d <= alcPulo && d > j.r + (alvo.r || 20) + 25 && now >= j.nextPounceAt &&
       (!env.caminhoLivre || env.caminhoLivre(j.x, j.y, alvo.x, alvo.y, j.r * 0.55))) {
     const chancePulo = (condicaoFavoravel(alvo) ? 0.045 : 0.009) * dt;
@@ -858,7 +860,7 @@ function tickAgachar(j, env) {
   const d = hip(alvo.x - j.x, alvo.y - j.y);
   j.angle = atan(alvo.y - j.y, alvo.x - j.x);
   rastrear(j, alvo, dt, now);
-  const alcance = kind === "rabbit" ? ONCA.ALCANCE_PULO_COELHO : (j.isBlackMiniBoss ? 295 : (j.isSabertooth ? 285 : ONCA.ALCANCE_PULO_ALVO));
+  const alcance = kind === "rabbit" ? ONCA.ALCANCE_PULO_COELHO : (j.isBlackMiniBoss ? 260 : (j.isSabertooth ? 245 : ONCA.ALCANCE_PULO_ALVO));
 
   if (!j.armed) {
     if (d > alcance) {
@@ -878,14 +880,14 @@ function tickAgachar(j, env) {
     j.armed = true;
     j.armedAt = now;
   }
-  const agacharMs = j.ultraFurious ? 360 : ((j.furious || j.isBlackMiniBoss) ? 460 : ONCA.AGACHAR_MS);
+  const agacharMs = j.ultraFurious ? 440 : ((j.furious || j.isBlackMiniBoss) ? 540 : ONCA.AGACHAR_MS);
   if (now - j.armedAt >= agacharMs) iniciarPulo(j, alvo, kind, env);
 }
 
 function investir(j, alvo, d, ang, env) {
   const { now } = env;
-  const dashInterval = j.ultraFurious ? 1050 : (j.furious ? (j.isSabertooth ? 1600 : 1400) : (j.isSabertooth ? 1950 : 2400));
-  const dashDur = j.ultraFurious ? 460 : (j.furious ? 420 : (j.isSabertooth ? 380 : 350));
+  const dashInterval = j.ultraFurious ? 1200 : (j.furious ? (j.isSabertooth ? 1850 : 1650) : (j.isSabertooth ? 2300 : 2800));
+  const dashDur = j.ultraFurious ? 420 : (j.furious ? 380 : (j.isSabertooth ? 350 : 320));
   if (now - (j.lastDash || 0) > dashInterval && !j.isDashing) {
     j.isDashing = true; j.lastDash = now; j.dashEndTime = now + dashDur;
   }
@@ -893,31 +895,31 @@ function investir(j, alvo, d, ang, env) {
 
   const contato = j.r + (alvo.r || 20);
   if (d > j.r + 10) {
-    const dashMult = j.ultraFurious ? 1.75 : (j.furious ? (j.isSabertooth ? 1.66 : 1.68) : (j.isSabertooth ? 1.62 : 1.55));
+    const dashMult = j.ultraFurious ? 1.62 : (j.furious ? (j.isSabertooth ? 1.54 : 1.56) : (j.isSabertooth ? 1.48 : 1.42));
     const angMove = env.desviar ? env.desviar(j, ang, d) : ang;
     andar(j, angMove, j.isDashing ? j.speed * dashMult : j.speed, env);
   }
 
   if (d <= contato && j.biteCooldown <= 0) {
-    j.biteCooldown = j.ultraFurious ? 30 : (j.furious ? 40 : 45);
+    j.biteCooldown = j.ultraFurious ? 36 : (j.furious ? 46 : 52);
     j.isDashing = false;
     j.lastDash = now;
     j.atk = 1;
     j.paw *= -1;
-    const danoMordida = j.ultraFurious ? 24 : ((j.isBlackMiniBoss || j.isSabertooth) ? 18 : (j.furious ? 14 : 12));
-    env.acoes.danoJogador(alvo.id, danoMordida, ang, (j.furious || j.isBlackMiniBoss) ? { bleedMs: j.ultraFurious ? 3400 : 2600, fromBlackMiniBoss: Boolean(j.isBlackMiniBoss) } : null);
+    const danoMordida = j.ultraFurious ? 20 : ((j.isBlackMiniBoss || j.isSabertooth) ? 15 : (j.furious ? 12 : 10));
+    env.acoes.danoJogador(alvo.id, danoMordida, ang, (j.furious || j.isBlackMiniBoss) ? { bleedMs: j.ultraFurious ? 2800 : 2200, fromBlackMiniBoss: Boolean(j.isBlackMiniBoss) } : null);
   }
 }
 
 function iniciarPulo(j, alvo, kind, env) {
   let tx = alvo.x, ty = alvo.y;
-  const durPulo = j.ultraFurious ? 15 : (j.furious ? 18 : ONCA.PULO_FRAMES);
+  const durPulo = j.ultraFurious ? 16 : (j.furious ? 19 : ONCA.PULO_FRAMES);
   if (kind !== "rabbit") {
-    const lead = durPulo * 0.72;
+    const lead = durPulo * 0.65;
     tx += (j._vx || 0) * lead;
     ty += (j._vy || 0) * lead;
   }
-  const puloMax = j.isBlackMiniBoss ? 320 : (j.isSabertooth ? 310 : ONCA.PULO_MAX);
+  const puloMax = j.isBlackMiniBoss ? 275 : (j.isSabertooth ? 260 : ONCA.PULO_MAX);
   const dd = hip(tx - j.x, ty - j.y);
   if (dd > puloMax) {
     tx = j.x + (tx - j.x) / dd * puloMax;
@@ -1009,10 +1011,10 @@ function impacto(j, alvo, kind, env) {
     mudarModo(j, "recover", now, j.isBlackMiniBoss ? 280 : 500);
   } else {
     j.angle = atan(alvo.y - j.y, alvo.x - j.x);
-    const danoPulo = j.ultraFurious ? 28 : (j.isBlackMiniBoss ? 24 : (j.isSabertooth ? 20 : (j.furious ? 19 : ONCA.DANO_PULO_JOGADOR)));
+    const danoPulo = j.ultraFurious ? 23 : (j.isBlackMiniBoss ? 20 : (j.isSabertooth ? 16 : (j.furious ? 15 : ONCA.DANO_PULO_JOGADOR)));
     acoes.danoJogador(alvo.id, danoPulo, j.angle, {
       fromSaber: Boolean(j.isSabertooth || j.furious),
-      bleedMs: (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 3800 : 2400,
+      bleedMs: (j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 2800 : 1800,
       fromBlackMiniBoss: Boolean(j.isBlackMiniBoss)
     });
     acoes.prenderJogador(alvo.id, j, ONCA.PIN_MS);
@@ -1043,10 +1045,10 @@ function tickPin(j, env) {
   j.y = p.y - sin(j.angle) * 22;
   j.pinBiteT -= dt;
   if (j.pinBiteT <= 0) {
-    j.pinBiteT = j.ultraFurious ? 18 : (j.furious ? 22 : ONCA.PIN_MORDIDA_FRAMES);
+    j.pinBiteT = j.ultraFurious ? 24 : (j.furious ? 30 : ONCA.PIN_MORDIDA_FRAMES);
     j.atk = 1;
     j.paw *= -1;
-    acoes.danoJogador(p.id, j.ultraFurious ? 10 : ((j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 7 : ONCA.PIN_MORDIDA_DANO), undefined, j.isBlackMiniBoss ? { fromBlackMiniBoss: true } : null);
+    acoes.danoJogador(p.id, j.ultraFurious ? 7 : ((j.isSabertooth || j.isBlackMiniBoss || j.furious) ? 5 : ONCA.PIN_MORDIDA_DANO), undefined, j.isBlackMiniBoss ? { fromBlackMiniBoss: true } : null);
   }
 }
 

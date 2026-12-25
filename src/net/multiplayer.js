@@ -1211,9 +1211,9 @@ export function enviarEstrutura(obj) {
     if (obj) emitir("place-structure", obj);
 }
 
-export function enviarDanoEstrutura(id, hp) {
+export function enviarDanoEstrutura(id, hp, dmg = 0) {
     if (!state.isMultiplayer) { localBridge?.damageStructure(id, hp); return; }
-    if (id) emitir("damage-structure", { id, hp });
+    if (id) emitir("damage-structure", { id, hp, dmg });
 }
 
 export function enviarEstruturaDestruida(id) {

@@ -831,28 +831,10 @@ io.on("connection", (socket) => {
         socket.to(room.id).emit("chest-updated", { id, slots: st.slots });
     });
     
-    socket.on("damage-structure", ({ id, hp } = {}) => {
-        const room = rooms[socket.data.roomId];
-        const p = room?.players[socket.id];
-        const st = (idSeguro(id) && Object.hasOwn(room?.sim.structures || {}, id)) ? room.sim.structures[id] : null;
-        if (!room || !p || p.dead || !st || !checkRate(socket, "dmgSt", 16, 1000)) return;
-        const hpSeguro = validarDanoEstrutura(st, p, socket.id, Number(hp), Date.now());
-        if (hpSeguro === null) return;
-        room.sim.damageStructure(id, hpSeguro);
-        socket.to(room.id).emit("structure-damaged", { id, hp: st.hp });
-    });
-
-    socket.on("destroy-structure", ({ id } = {}) => {
-        const room = rooms[socket.data.roomId];
-        const p = room?.players[socket.id];
-        const st = (idSeguro(id) && Object.hasOwn(room?.sim.structures || {}, id)) ? room.sim.structures[id] : null;
-        if (!room || !p || p.dead || !st || !checkRate(socket, "dstSt", 10, 2000)) return;
-        const w = armaDoJogador(p);
-        if (Math.hypot(p.x - st.x, p.y - st.y) > (st.r || 24) + (w.range || 30) + 120) { registrarStrikeCheat(socket, 2); return; }
-        if (!podeDestruirEstrutura(st, p)) { registrarStrikeCheat(socket, 3); return; }
+    function finalizarDestruicaoEstrutura(room, id, st) {
         delete room.chestLocks[id];
         room.sim.destroyStructure(id);
-        socket.to(room.id).emit("structure-destroyed", { id });
+        io.to(room.id).emit("structure-destroyed", { id });
         if (st.type === "chest" && Array.isArray(st.slots) && st.slots.some(s => s)) {
             const bag = {
                 type: "loot_bag",
@@ -863,6 +845,32 @@ io.on("connection", (socket) => {
             room.sim.structures[bag.id] = bag;
             io.to(room.id).emit("structure-placed", bag);
         }
+    }
+
+    socket.on("damage-structure", ({ id, hp, dmg } = {}) => {
+        const room = rooms[socket.data.roomId];
+        const p = room?.players[socket.id];
+        const st = (idSeguro(id) && Object.hasOwn(room?.sim.structures || {}, id)) ? room.sim.structures[id] : null;
+        if (!room || !p || p.dead || !st || !checkRate(socket, "dmgSt", 16, 1000)) return;
+        const hpSeguro = validarDanoEstrutura(st, p, socket.id, Number(hp), Date.now(), Number(dmg) || 0);
+        if (hpSeguro === null) return;
+        room.sim.damageStructure(id, hpSeguro);
+        if (st.hp <= 0) {
+            finalizarDestruicaoEstrutura(room, id, st);
+        } else {
+            io.to(room.id).emit("structure-damaged", { id, hp: st.hp });
+        }
+    });
+
+    socket.on("destroy-structure", ({ id } = {}) => {
+        const room = rooms[socket.data.roomId];
+        const p = room?.players[socket.id];
+        const st = (idSeguro(id) && Object.hasOwn(room?.sim.structures || {}, id)) ? room.sim.structures[id] : null;
+        if (!room || !p || p.dead || !st || !checkRate(socket, "dstSt", 10, 2000)) return;
+        const w = armaDoJogador(p);
+        if (Math.hypot(p.x - st.x, p.y - st.y) > (st.r || 24) + (w.range || 30) + 120) { registrarStrikeCheat(socket, 2); return; }
+        if (!podeDestruirEstrutura(st, p)) { registrarStrikeCheat(socket, 3); return; }
+        finalizarDestruicaoEstrutura(room, id, st);
     });
 
     // 🌲 RECURSOS E ARBUSTOS

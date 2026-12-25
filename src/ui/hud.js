@@ -775,6 +775,53 @@ export function drawStarterMissions() {
     ctx.restore();
 }
 
+export function desenharAlertaStatusMenus(now = Date.now()) {
+    if (!state.isGameStarted || player.dead) return;
+    const dano = player.hitTimer > 0 || state.flashSangue > 0.05 || player.burnTimer > 0 || (player.bleedUntil || 0) > now || player.radTimer > 0;
+    const frio = (player.temp ?? 100) < 25;
+    const fome = (player.food ?? 100) < 18;
+    if (!dano && !frio && !fome) return;
+
+    const w = canvas.width, h = canvas.height;
+    const pulso = 0.45 + 0.55 * Math.abs(Math.sin(now * 0.008));
+    let cor = "#ff3b30";
+    let msg = t("ui.hud.health");
+    if (dano) {
+        cor = "#ff3b30";
+        msg = "HP " + Math.ceil(player.hp || 0) + "/" + Math.round(player.maxHp || 100);
+    } else if (frio) {
+        cor = "#74b9ff";
+        msg = t("ui.alerts.coldWarning");
+    } else if (fome) {
+        cor = "#ff9800";
+        msg = t("ui.alerts.hungryWarning");
+    }
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.35 + 0.45 * pulso;
+    ctx.strokeStyle = cor;
+    ctx.lineWidth = isMobile ? 12 : 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+
+    ctx.globalAlpha = 0.85 + 0.15 * pulso;
+    ctx.font = isMobile ? "bold 12px 'Segoe UI', Arial" : "bold 13px 'Segoe UI', Arial";
+    const tw = Math.min(w - 40, ctx.measureText(msg).width + 26);
+    const bx = (w - tw) * 0.5, by = 8;
+    ctx.fillStyle = "rgba(12, 16, 24, 0.90)";
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, tw, 24, 12); else ctx.rect(bx, by, tw, 24);
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.fillStyle = cor;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(msg, w * 0.5, by + 12.5, tw - 16);
+    ctx.restore();
+}
+
 export function drawHints() {
     drawStarterMissions();
     if (!state.isGameStarted || hintSystem.opacity <= 0) return;

@@ -409,8 +409,12 @@ export function atualizarCombate({ agora, dtSafe, preso, isMoving, offlineNet, c
                         res._hpSom = res.hp;
                         if (res.hp > 0) tocarSom(SONS.estrutura_dano);
                         createParticles(hx, hy, (res.type === "campfire" || res.type === "campfire_coal") ? "#e67e22" : "#8d6e63", 5, 1.0, player.angle);
-                        if (res.hp <= 0) destruirEstrutura(res);
-                        else if (res.id) enviarDanoEstrutura(res.id, res.hp);
+                        if (res.hp <= 0) {
+                            if (state.isMultiplayer && res.id) enviarDanoEstrutura(res.id, 0, w.damage);
+                            destruirEstrutura(res);
+                        } else if (res.id) {
+                            enviarDanoEstrutura(res.id, res.hp, w.damage);
+                        }
                     }
                 }
             }

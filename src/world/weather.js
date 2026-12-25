@@ -3,7 +3,7 @@ import { SNOW_BIOME_Y } from '../../shared/constants.js';
 import { tocarSomTrovao } from '../audio/sounds.js';
 import { SpatialGrid } from './spatialGrid.js';
 import { isInColdBiome, isInRiver } from './map.js';
-import { isLowPerf } from '../core/state.js';
+import { isLowPerf, isMobile } from '../core/state.js';
 import { t } from '../lang/i18n.js';
 
 // Guarda o estado de todo o clima do jogo
@@ -266,7 +266,7 @@ export function drawWeather(ctx, canvas, camX, camY) {
         ctx.save();
         const isStorm = (weatherState.current === "storm");
         const naNeveCentro = isInColdBiome(camX + canvas.width * 0.5, camY + canvas.height * 0.5);
-        const numDrops = isLowPerf ? (isStorm ? 65 : 35) : (isStorm ? 120 : 65);
+        const numDrops = (isMobile || isLowPerf) ? (isStorm ? 48 : 26) : (isStorm ? 120 : 65);
         const windTilt = isStorm ? 9 : 4;
         const dropLen = isStorm ? 24 : 16;
 
@@ -293,7 +293,7 @@ export function drawWeather(ctx, canvas, camX, camY) {
             d.ry = d.ry + (velQueda * dtClima) / ch;
             if (d.ry >= 1) {
                 d.ry -= 1;
-                if (!naNeveGota && !isLowPerf && Math.random() < 0.35) {
+                if (!naNeveGota && !isLowPerf && !isMobile && Math.random() < 0.35) {
                     for (let si = 0; si < weatherState.rainSplashes.length; si++) {
                         const sp = weatherState.rainSplashes[si];
                         if (!sp.active) {
@@ -415,7 +415,8 @@ export function drawAtmosphereEffects(ctx, canvas, dt, isGameStarted, player, is
 
     if (weatherState.isRaining) {
         ctx.save();
-        for (let i = 0; i < weatherState.mistClouds.length; i++) {
+        const maxMist = (isMobile || isLowPerf) ? 3 : weatherState.mistClouds.length;
+        for (let i = 0; i < maxMist; i++) {
             const c = weatherState.mistClouds[i];
             c.x += c.vx * dt;
             c.y += c.vy * dt;

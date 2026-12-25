@@ -746,11 +746,11 @@ export function tratarEventoSim(ev, d, ctx = {}) {
             const idx = acharRecursoDinamico(d.id);
             if (idx !== -1 && state.resources[idx].alive) {
                 const res = state.resources[idx];
-                // _hpSom = último hp já "ouvido": reparo não soa como dano e o meu golpe não soa duas vezes
                 const antes = res._hpSom ?? (ehRede ? res.hp : (res.maxHp || Infinity));
                 if (d.hp < antes && d.hp > 0) somEm(SONS.estrutura_dano, res.x, res.y, 850);
                 res._hpSom = d.hp;
                 res.hp = d.hp;
+                if (d.hp <= 0) destruirEstrutura(res, true);
             }
             break;
         }

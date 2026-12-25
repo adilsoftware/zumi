@@ -33,6 +33,7 @@ const MAX_STRUCTURES_TOTAL = 1200;
 const MAX_STRUCTURES_PER_PLAYER = 180;
 const TEMPO_CRESCIMENTO_ONCA_MS = 210000;   // 3,5 min
 const ESTRUTURAS_BLOQUEIO = new Set(["wall_wood", "gate_wood", "campfire", "campfire_coal", "chest"]);
+const ESTRUTURAS_ANIMAL_BLOQUEIO = new Set(["wall_wood", "gate_wood", "campfire", "campfire_coal", "chest", "cabin", "bed"]);
 const ESTRUTURAS_DROP_SEGURO = new Set(["loot_bag", "gravestone", "dropped_item"]);
 
 function gerarObstaculos(seed) {
@@ -280,7 +281,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
     const estadoLobos = criarEstadoLobos();
     const fauna = criarFaunaSim({
         sim, emit, isInRiver, isInSwamp, isInMud, inMountain, acharSpawnLivre,
-        empurrarDeObstaculos, estruturasPerto, ESTRUTURAS_BLOQUEIO, danoCoelho,
+        empurrarDeObstaculos, estruturasPerto, ESTRUTURAS_BLOQUEIO: ESTRUTURAS_ANIMAL_BLOQUEIO, danoCoelho,
         danoZumbi: (z, d) => zumbis.danoZumbi(z, d)
     });
     sim.fauna = fauna;
@@ -371,10 +372,10 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
         }
         const isBlackMiniBoss = Boolean(opts.isBlackMiniBoss);
         const szJ = genes.sz || 1;
-        const hpBase = isBlackMiniBoss ? 1080 : (isSabertooth ? 920 : 620);
-        const hpAdulto = isBlackMiniBoss ? 1080 : Math.round(hpBase * (0.88 + (szJ - 0.88) * 0.85));
-        const hpOnca = isBaby ? (isBlackMiniBoss ? 340 : Math.round((isSabertooth ? 260 : 200) * szJ)) : hpAdulto;
-        const velBase = isBaby ? (isBlackMiniBoss ? 2.85 : 2.55) : (isBlackMiniBoss ? 3.88 : (isSabertooth ? 3.58 : 3.45));
+        const hpBase = isBlackMiniBoss ? 900 : (isSabertooth ? 720 : 460);
+        const hpAdulto = isBlackMiniBoss ? 900 : Math.round(hpBase * (0.88 + (szJ - 0.88) * 0.85));
+        const hpOnca = isBaby ? (isBlackMiniBoss ? 290 : Math.round((isSabertooth ? 220 : 170) * szJ)) : hpAdulto;
+        const velBase = isBaby ? (isBlackMiniBoss ? 2.75 : 2.45) : (isBlackMiniBoss ? 3.65 : (isSabertooth ? 3.38 : 3.22));
         const novaOnca = {
             id: "j_" + (sim.nextEntityId++),
             x: pos.x, y: pos.y, r: isBaby ? (isBlackMiniBoss ? 18 : Math.round(16 * szJ)) : (isBlackMiniBoss ? 28 : Math.round((isSabertooth ? 26 : 25) * szJ)),
@@ -908,9 +909,9 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
                 const spJ = j.genes?.sp || 1;
                 j.isBaby = false;
                 j.r = j.isBlackMiniBoss ? 28 : Math.round((j.isSabertooth ? 26 : 25) * szJ);
-                j.maxHp = j.adultMaxHp || (j.isBlackMiniBoss ? 1080 : (j.isSabertooth ? 920 : 620));
-                j.hp = j.isBlackMiniBoss ? j.maxHp : Math.min(j.maxHp, j.hp + 420);
-                j.speed = (j.isBlackMiniBoss ? 3.88 : (j.isSabertooth ? 3.58 : 3.45)) * spJ;
+                j.maxHp = j.adultMaxHp || (j.isBlackMiniBoss ? 900 : (j.isSabertooth ? 720 : 460));
+                j.hp = j.isBlackMiniBoss ? j.maxHp : Math.min(j.maxHp, j.hp + 300);
+                j.speed = (j.isBlackMiniBoss ? 3.65 : (j.isSabertooth ? 3.38 : 3.22)) * spJ;
             }
         }
         // ❤️ 2. NAMORO E REPRODUÇÃO NATURAL (apenas Macho + Fêmea adultos)
@@ -1292,7 +1293,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
         const est = estruturasPerto(px, py, raio + 70);
         for (let i = 0; i < est.length; i++) {
             const st = est[i];
-            if (!ESTRUTURAS_BLOQUEIO.has(st.type)) continue;
+            if (!ESTRUTURAS_ANIMAL_BLOQUEIO.has(st.type)) continue;
             const rLim = (st.r || 24) + raio;
             const dx = px - st.x, dy = py - st.y;
             if (Math.abs(dx) < rLim && Math.abs(dy) < rLim && dx * dx + dy * dy < rLim * rLim) return true;
@@ -1340,6 +1341,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
     const cAtivo = (c) => c.alive && !c.agarrada;
     const jacAtivo = (k) => k.alive;
     const coeAtivo = (a) => a.alive && !a.isInHole;
+    const sapAtivo = (s) => s.alive && !s.digging;
 
     function deslizarNoGelo(lista, ativoFn, dt) {
         for (let i = 0; i < lista.length; i++) {
@@ -1520,7 +1522,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
                 const estJ = estruturasPerto(j.x, j.y, 170);
                 for (let ei = 0; ei < estJ.length; ei++) {
                     const res = estJ[ei];
-                    if (ESTRUTURAS_BLOQUEIO.has(res.type)) {
+                    if (ESTRUTURAS_ANIMAL_BLOQUEIO.has(res.type)) {
                         const ang = empurrarDeCirculo(j, res.x, res.y, j.r + (res.r || 24));
                         if (ang !== null) {
                             if (j.furious && (res.type === "wall_wood" || res.type === "gate_wood") && j.biteCooldown <= 0) {
@@ -1578,7 +1580,7 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
             const estW = estruturasPerto(w.x, w.y, 170);
             for (let ei = 0; ei < estW.length; ei++) {
                 const res = estW[ei];
-                if (!sim.structures[res.id] || !ESTRUTURAS_BLOQUEIO.has(res.type)) continue;
+                if (!sim.structures[res.id] || !ESTRUTURAS_ANIMAL_BLOQUEIO.has(res.type)) continue;
                 if (empurrarDeCirculo(w, res.x, res.y, w.r + (res.r || 24)) === null) continue;
                 if (w.mode !== "patrol" && w.mode !== "flee" && (res.type === "wall_wood" || res.type === "gate_wood") && w.biteCooldown <= 0) {
                     w.biteCooldown = 55;
@@ -1607,9 +1609,14 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
         peixes.tick(_envEspecies);
         fauna.tick(dt, now, vivos, _firesOncaBuf, chovendo);
 
-        // 💥 Colisões cruzadas centralizadas em shared/sim/colisoes.js (zero GC)
+        // Colisoes dentro de cada especie e entre especies (Zero GC Sweep-and-Prune)
         const capsL = fauna.capivaras.lista;
         const jacsL = fauna.jacares.lista;
+        const sapsL = fauna.sapos.lista;
+
+        resolverColisoesGrupo(jacsL, jacAtivo, rEnt, 0.5);
+        resolverColisoesGrupo(capsL, cAtivo, rEnt, 0.45);
+        resolverColisoesGrupo(sapsL, sapAtivo, rEnt, 0.5);
 
         resolverColisoesEntre(sim.zombies, zAtivo, rEnt, jacsL, jacAtivo, rEnt);
         resolverColisoesEntre(sim.zombies, zAtivo, rEnt, capsL, cAtivo, rEnt);
@@ -1620,6 +1627,15 @@ export function createWorldSim({ seed, onEmit, onRecordPos = null }) {
         resolverColisoesEntre(sim.jaguars, jAtivo, rEnt, capsL, cAtivo, rEnt);
         resolverColisoesEntre(sim.jaguars, jAtivo, rEnt, jacsL, jacAtivo, rEnt);
         resolverColisoesEntre(sim.jaguars, jAtivo, rEnt, sim.animals, coeAtivo, rEnt);
+        resolverColisoesEntre(jacsL, jacAtivo, rEnt, capsL, cAtivo, rEnt);
+        resolverColisoesEntre(capsL, cAtivo, rEnt, sim.animals, coeAtivo, rEnt);
+        resolverColisoesEntre(jacsL, jacAtivo, rEnt, sim.animals, coeAtivo, rEnt);
+        resolverColisoesEntre(sapsL, sapAtivo, rEnt, capsL, cAtivo, rEnt);
+        resolverColisoesEntre(sapsL, sapAtivo, rEnt, jacsL, jacAtivo, rEnt);
+        resolverColisoesEntre(sapsL, sapAtivo, rEnt, sim.animals, coeAtivo, rEnt);
+        resolverColisoesEntre(sapsL, sapAtivo, rEnt, sim.wolves, wAtivo, rEnt);
+        resolverColisoesEntre(sapsL, sapAtivo, rEnt, sim.jaguars, jAtivo, rEnt);
+        resolverColisoesEntre(sapsL, sapAtivo, rEnt, sim.zombies, zAtivo, rEnt);
 
         // 🧊 Deslizamento suave no rio congelado para animais e zumbis no Norte (zero alocação)
         deslizarNoGelo(sim.wolves, wAtivo, dt);

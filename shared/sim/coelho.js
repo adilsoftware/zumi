@@ -7,7 +7,7 @@ import { resolverColisoesGrupo } from "./colisoes.js";
 
 export const MAX_RABBITS = 64;
 const TEMPO_CRESCIMENTO_COELHO_MS = 120000; // 2 min
-const ESTRUTURAS_BLOQUEIO_COELHO = new Set(["wall_wood", "gate_wood", "campfire", "campfire_coal", "chest"]);
+const ESTRUTURAS_BLOQUEIO_COELHO = new Set(["wall_wood", "gate_wood", "campfire", "campfire_coal", "chest", "cabin", "bed"]);
 
 function ehCoelhoNegro(c) {
     const g = c?.genes;

@@ -1,5 +1,6 @@
 // Chuva e goteiras
 import { ctxAudio, getAudioContext, getNoiseBuffer, getWhiteBuffer, rnd, sfxAtivo } from './nucleo.js';
+import { isLowPerf, isMobile } from '../../core/state.js';
 import { prepararTrovoes } from './trovao.js';
 import { livre, ruido, saida, tom } from './sintese.js';
 
@@ -70,33 +71,39 @@ export function iniciarSomChuva() {
     rainAudioNode.connect(rainFilterNode);
     rainFilterNode.connect(rainGainNode);
 
-    const mid = ctx.createBufferSource();
-    mid.buffer = getWhiteBuffer(ctx);
-    mid.loop = true;
-    const midF = ctx.createBiquadFilter();
-    midF.type = 'bandpass';
-    midF.frequency.setValueAtTime(2400, t);
-    midF.Q.setValueAtTime(0.5, t);
-    const midG = ctx.createGain();
-    midG.gain.setValueAtTime(0.07, t);
-    mid.connect(midF); midF.connect(midG); midG.connect(rainGainNode);
+    if (!isMobile && !isLowPerf) {
+        const mid = ctx.createBufferSource();
+        mid.buffer = getWhiteBuffer(ctx);
+        mid.loop = true;
+        const midF = ctx.createBiquadFilter();
+        midF.type = 'bandpass';
+        midF.frequency.setValueAtTime(2400, t);
+        midF.Q.setValueAtTime(0.5, t);
+        const midG = ctx.createGain();
+        midG.gain.setValueAtTime(0.07, t);
+        mid.connect(midF); midF.connect(midG); midG.connect(rainGainNode);
 
-    const hi = ctx.createBufferSource();
-    hi.buffer = getWhiteBuffer(ctx);
-    hi.loop = true;
-    hi.playbackRate.setValueAtTime(1.07, t);
-    const hiF = ctx.createBiquadFilter();
-    hiF.type = 'highpass';
-    hiF.frequency.setValueAtTime(5200, t);
-    const hiG = ctx.createGain();
-    hiG.gain.setValueAtTime(0.03, t);
-    hi.connect(hiF); hiF.connect(hiG); hiG.connect(rainGainNode);
+        const hi = ctx.createBufferSource();
+        hi.buffer = getWhiteBuffer(ctx);
+        hi.loop = true;
+        hi.playbackRate.setValueAtTime(1.07, t);
+        const hiF = ctx.createBiquadFilter();
+        hiF.type = 'highpass';
+        hiF.frequency.setValueAtTime(5200, t);
+        const hiG = ctx.createGain();
+        hiG.gain.setValueAtTime(0.03, t);
+        hi.connect(hiF); hiF.connect(hiG); hiG.connect(rainGainNode);
 
-    rainExtras = [mid, midF, midG, hi, hiF, hiG];
-    saida(ctx, rainGainNode, 'sfx', 0.08);
-    rainAudioNode.start();
-    mid.start(0, 0.4);
-    hi.start(0, 0.7);
+        rainExtras = [mid, midF, midG, hi, hiF, hiG];
+        saida(ctx, rainGainNode, 'sfx', 0.08);
+        rainAudioNode.start();
+        mid.start(0, 0.4);
+        hi.start(0, 0.7);
+    } else {
+        rainExtras = [];
+        saida(ctx, rainGainNode, 'sfx', 0.05);
+        rainAudioNode.start();
+    }
     if (chuvaDentro) aplicarAbafoChuva(ctx, 0.05); // começou a chover com o jogador já dentro da cabana
 }
 

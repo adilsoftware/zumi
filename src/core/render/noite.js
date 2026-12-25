@@ -1,6 +1,6 @@
 // 🎨 Céu noturno, máscara de luz, vaga-lumes, sombras de nuvens e vinhetas
 import { DAY_DURATION, NIGHT_DURATION } from '../constants.js';
-import { bCtx, breuCanvas, ctx, fireflies, isLowPerf, lCtx, lightCanvas, state } from '../state.js';
+import { bCtx, breuCanvas, ctx, fireflies, isLowPerf, isMobile, lCtx, lightCanvas, state } from '../state.js';
 import { clamp01, criarCanvas, rndSeed } from './utils.js';
 import { fireflyGlowCanvas, flickerFogo, flickerTocha, smokeSprite, warmGlowCanvas } from './sprites.js';
 import { weapons } from '../../data/weapons.js';
@@ -127,8 +127,8 @@ export function desenharSombrasNuvens(now, cLeft, cTop, cW, cH) {
   ctx.translate(ox, oy);
   ctx.fillRect(-ox, -oy, cW, cH);
   ctx.translate(-ox, -oy);
-  // camada 2 (maior e mais lenta) quebra a repetição
-  if (!isLowPerf) {
+  // camada 2 (maior e mais lenta) quebra a repeticao
+  if (!isLowPerf && !isMobile) {
     ctx.globalAlpha = alfa * 0.7;
     ox = -cLeft * 0.9 + now * 0.011 + 190;
     oy = -cTop * 0.9 + now * 0.005 + 70;
