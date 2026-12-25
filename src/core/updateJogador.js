@@ -30,6 +30,19 @@ export function finalizarMorteJogador() {
     }
     state.inventoryOpen = false;
     state.craftingOpen = false;
+    state.placingStructure = null;
+    state.chatOpen = false;
+    try {
+        const chatBox = document.getElementById("chatContainer");
+        if (chatBox) chatBox.style.display = "none";
+        const mobileKb = document.getElementById("mobileKb");
+        if (mobileKb) mobileKb.style.display = "none";
+        const clanBox = document.getElementById("clanPanel");
+        if (clanBox) clanBox.style.display = "none";
+        const radioBox = document.getElementById("radioPanel");
+        if (radioBox) radioBox.style.display = "none";
+        if (state.configPanel) state.configPanel.style.display = "none";
+    } catch (e) {}
 
     player.hp = 0;
     player.dead = true;

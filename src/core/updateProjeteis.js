@@ -129,7 +129,11 @@ export function atualizarProjeteis(verificarColisoes, playerNaAgua = false) {
             const pRaio = player.r + 6;
             if (Math.abs(pdx) < pRaio && Math.abs(pdy) < pRaio && pdx * pdx + pdy * pdy < pRaio * pRaio) {
                 player.hp -= s.damage;
+                player.hitTimer = 10;
                 player.lastDamageCause = s.isRadioactive ? t("death.zombie_radioactive") : (s.isFire ? t("death.fire") : t("death.zombie_spitter"));
+                state._hitDirAngle = Math.atan2(s.y - player.y, s.x - player.x);
+                state._hitDirUntil = Date.now() + 650;
+                state.screenShake = Math.max(state.screenShake, s.isFire ? 8 : 5);
                 s.active = false;
                 createParticles(player.x, player.y, s.isFire ? "#ff5722" : (s.isRadioactive ? "#76ff03" : "#2ecc71"), 8, 0.9);
                 tocarSom(SONS.cuspe_acerto, { x: s.x, y: s.y });
